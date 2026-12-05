@@ -16,7 +16,7 @@
 //!
 //! This module is governed by the import-direction law and names no storage
 //! adapter, so its laws that need a store that really stages and commits
-//! live beside that store, in `src/reference/pipeline_law_tests.rs`.
+//! live beside that store, in `src/adapters/reference/pipeline_law_tests.rs`.
 
 mod cancellation;
 mod copy;
