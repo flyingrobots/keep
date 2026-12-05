@@ -12,9 +12,12 @@ use super::{
 
 /// Exact failed phase of complete-stage recovery execution.
 ///
-/// No variant is a receipt. A directory-synchronization variant carries the
-/// outcome its preceding capability returned in this invocation, with
-/// directory durability unconfirmed. A variant whose own capability returned
+/// No variant is a receipt. `SynchronizePool` carries the outcome that
+/// `link_stage_or_admit_pool` returned in this invocation (`verify_pool` runs
+/// between it and the failed sync and returns no outcome), and
+/// `SynchronizeStaging` carries the outcome that `remove_stage_if_matching`
+/// returned immediately before the failed sync. Both leave directory
+/// durability unconfirmed. A variant whose own capability returned
 /// the error makes no claim that the capability had, or did not have, effects;
 /// a retry must observe the names again.
 #[derive(Debug)]
@@ -44,7 +47,8 @@ pub enum RecoveryStageCompletionError {
     SynchronizePool {
         /// Selected immutable pool.
         pool: RecoveryStageCompletionPool,
-        /// Link or prior presence established before the failed sync.
+        /// Link or prior presence returned by `link_stage_or_admit_pool`, before
+        /// pool verification and the failed sync.
         /// This is not a durable receipt; directory durability is unconfirmed.
         outcome: RecoveryStagePoolOutcome,
         /// Exact underlying synchronization failure.
@@ -52,7 +56,7 @@ pub enum RecoveryStageCompletionError {
     },
     /// Removing the exact stage or admitting its absence returned an error.
     RemoveStage {
-        /// Exact semantic removal refusal.
+        /// Exact underlying removal error.
         source: RecoveryStageDiscardStorageError,
     },
     /// Synchronizing the staging directory failed after removal or absent retry.

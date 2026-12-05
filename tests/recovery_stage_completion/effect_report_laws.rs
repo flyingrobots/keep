@@ -202,3 +202,40 @@ fn link_or_admission_error_claims_neither_a_link_nor_its_absence() -> Result<(),
     );
     Ok(())
 }
+
+#[test]
+fn link_error_after_the_link_took_effect_does_not_deny_the_link() -> Result<(), Box<dyn Error>> {
+    let bytes = fixture(SEGMENT_HEX)?;
+    let request = completion_request(RecoveryStage::Segment, &bytes)?;
+    let mut storage = StageCompletionDouble::new(Some(request.evidence()), None)
+        .fail_next_link_after_its_effect();
+
+    let error = execute_recovery_stage_completion(&mut storage, request)
+        .err()
+        .ok_or("injected post-link failure was ignored")?;
+
+    assert_eq!(
+        storage.pool(),
+        Some(request),
+        "the double must have linked before failing, or this law proves nothing"
+    );
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageCompletionError::LinkOrAdmit { target, source }
+                if *target == request.target()
+                    && matches!(
+                        source.as_ref(),
+                        RecoveryStageCompletionStorageError::Storage { .. }
+                    )
+        ),
+        "the post-link failure must stay typed, got {error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "segments recovery target link or admission stopped (effects unconfirmed): \
+         recovery stage completion failed: injected failure after the link took effect",
+        "a link that took effect must not be reported as a link that failed"
+    );
+    Ok(())
+}

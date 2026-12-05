@@ -35,6 +35,7 @@ pub struct StageCompletionDouble {
     fail_pool_synchronizations: usize,
     fail_staging_synchronizations: usize,
     fail_stage_removals: usize,
+    fail_after_links: usize,
 }
 
 impl StageCompletionDouble {
@@ -51,6 +52,7 @@ impl StageCompletionDouble {
             fail_pool_synchronizations: 0,
             fail_staging_synchronizations: 0,
             fail_stage_removals: 0,
+            fail_after_links: 0,
         }
     }
 
@@ -79,6 +81,13 @@ impl StageCompletionDouble {
     #[must_use]
     pub const fn fail_next_stage_removal(mut self) -> Self {
         self.fail_stage_removals = 1;
+        self
+    }
+
+    /// Configures the next stage-to-pool link to take effect and then fail once.
+    #[must_use]
+    pub const fn fail_next_link_after_its_effect(mut self) -> Self {
+        self.fail_after_links = 1;
         self
     }
 
@@ -132,6 +141,11 @@ impl RecoveryStageCompletionStorage for StageCompletionDouble {
         match self.stage {
             Some(observed) if observed == request.evidence() => {
                 self.pool = Some(request);
+                fail_once(
+                    &mut self.fail_after_links,
+                    "injected failure after the link took effect",
+                )
+                .map_err(|source| RecoveryStageCompletionStorageError::Storage { source })?;
                 Ok(RecoveryStagePoolOutcome::Linked)
             }
             Some(observed) => Err(RecoveryStageCompletionStorageError::EvidenceMismatch {

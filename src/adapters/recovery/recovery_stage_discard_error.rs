@@ -12,7 +12,7 @@ pub enum RecoveryStageDiscardError {
     /// Exact-evidence removal or absence admission returned an error.
     /// This makes no claim that the capability had, or did not have, effects.
     Remove {
-        /// Exact storage refusal.
+        /// Exact underlying removal error.
         source: RecoveryStageDiscardStorageError,
     },
     /// Synchronizing the name-selected parent directory failed.
