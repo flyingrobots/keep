@@ -4,6 +4,7 @@
 //! are known by construction (`Policy` and `ReadError` live in `adapters`);
 //! the expected set is stated by hand, never computed by the resolver.
 
+mod evasions;
 mod exception_list;
 mod refusals;
 
@@ -14,7 +15,7 @@ use super::observed_adapter_imports;
 
 /// A crate root that declares every governed module, re-exports two
 /// adapter-owned names and one core name, and aliases itself as `keep`.
-const ROOT: &str = "extern crate self as keep;\n\
+pub(super) const ROOT: &str = "extern crate self as keep;\n\
     mod adapters;\nmod authenticated_read;\nmod layout;\nmod pipeline;\nmod reference;\nmod store;\n\
     pub use adapters::{Policy, ReadError};\npub use layout::LayoutId;\n";
 
@@ -35,7 +36,7 @@ pub(super) fn crate_with(overrides: &[(&str, &str)]) -> BTreeMap<String, String>
         .collect()
 }
 
-fn observed(overrides: &[(&str, &str)]) -> BTreeSet<(String, String)> {
+pub(super) fn observed(overrides: &[(&str, &str)]) -> BTreeSet<(String, String)> {
     observed_adapter_imports(&crate_with(overrides)).map_or_else(
         |error| BTreeSet::from([("refused".to_owned(), error.to_string())]),
         |imports| {
@@ -47,7 +48,7 @@ fn observed(overrides: &[(&str, &str)]) -> BTreeSet<(String, String)> {
     )
 }
 
-fn names(pairs: &[(&str, &str)]) -> BTreeSet<(String, String)> {
+pub(super) fn names(pairs: &[(&str, &str)]) -> BTreeSet<(String, String)> {
     pairs
         .iter()
         .map(|(file, name)| ((*file).to_owned(), (*name).to_owned()))
