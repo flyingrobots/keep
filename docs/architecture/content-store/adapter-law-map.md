@@ -18,16 +18,19 @@ No area of the six is fully neutral today. The areas split four ways.
 | Canonical identity equivalence | Could exist with the present ports, for everything except receipt contents | `ContentReads::reconstruct_layout`, `ContentStaging::stage` |
 | Staging semantics | Could exist with the present ports, with one implementation until [#82](https://github.com/flyingrobots/keep/issues/82) | `ContentStaging`, `StagedContent`, `CommitReceipt` |
 | Refusal consistency | Could exist for the three refusal classes the oracle already names; the rest waits on an undecided question | The `Error + 'static` associated types, plus a per-backend oracle |
-| Corruption detection | Needs a new port capability | None: no port can alter stored bytes |
+| Corruption of stored bytes | Needs a new port capability | None: no port can alter stored bytes |
+| Corruption through a supplied record | Public inherent route on each adapter, outside the port | None: the port takes identities, not records |
 | Interruption recovery | Two meanings. Caller I/O interruption could exist now. Process death is adapter-specific | None for process death |
-| Retention semantics | Inherently durable-specific; assessed through its own contract | None: the ports have no retention concept |
+| Retention semantics | Durable-specific with today's ports, assessed through its own contract; a port that named retention would change that | None: the ports have no retention concept |
 
 - **The reference store can never exercise three of the six**: interruption
   recovery after process death, retention, and durability. Its module states
   that "no API makes a retention, crash-recovery, or durability claim"
-  (`src/reference/mod.rs:3-5`). It can exercise identity, staging and read
-  refusals. It can exercise corruption detection only through test-private
-  field access.
+  (module docs of `reference`, `src/reference/mod.rs:3-5`). It can exercise
+  identity, staging and read refusals. Corrupt stored bytes reach it only
+  through crate-private fields in its own unit tests. A corrupt or unbacked
+  record reaches it through a public inherent method, not through the port
+  ([Corruption detection](#corruption-detection)).
 - **The durable adapter can never exercise staging**: no durable type
   implements `ContentStaging` (`src/store/mod.rs:10`; implementors are listed
   [below](#staging-semantics)).
@@ -89,8 +92,19 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
 - `ReferenceStore` implements `ContentReads` and `ContentStaging`
   (`src/reference/port.rs:30`, `:76`). `DurableSnapshot` implements
   `ContentReads` (`src/adapters/durable/port.rs:14`). `DurableStore` does not.
-  No other type implements either port; the search is
+  One more type implements `ContentReads`: `TwoWrites` in
+  `tests/refusal_payload/transfer_stop_laws.rs:42`, whose header calls the
+  trait "public, unsealed" and written outside the crate. It is a
+  deliberately non-conforming view that writes two slices, so a wrong outside
+  adapter already exists. The search is
   `git grep -n 'impl.*ContentReads\|impl.*ContentStaging' -- src tests xtask`.
+- The published read laws are in flight, not on `main` at this commit:
+  [#307](https://github.com/flyingrobots/keep/pull/307) (pending, open when
+  read) carries `tests/read_law_conformance/` with 18 deliberately wrong
+  adapters. This page did not read it. Such an adapter shows that a suite
+  notices wrong bytes. It does not show that an adapter detects corruption of
+  its own stored bytes, which needs the adapter to hold bytes that something
+  alters.
 - The generic read laws are `#[cfg(test)] pub(crate)`
   (`src/store/mod.rs:23-24`), so no code outside the crate can call them
   until #270.
@@ -188,8 +202,8 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
 ### Facts: process death
 
 - The reference store has no law and no state that survives a process. The
-  contract says so (`src/reference/mod.rs:3-5`,
-  `src/reference/store.rs:12-15`).
+  contract says so (module docs of `reference`, `src/reference/mod.rs:3-5`;
+  `ReferenceStore` type docs, `src/reference/store.rs:12-15`).
 - Durable evidence is the crash matrix, `cargo xtask durability-crash-matrix`.
   It has 7 sequences (`xtask/src/durability_crash_point.rs:26`), 62 crash
   points (`:193`), three positions per point
@@ -204,9 +218,9 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   (`restart/initialization.rs:278-290`, `restart/retained_catalog.rs:223`).
   The others read through `FilesystemCatalogSnapshot`.
 - Path-matched counts. Tests under `src` and `tests` with `recovery` in the
-  path: 283 in 82 files. With `store_initialization` in the path: 24 in
-  4 files. Crash and recovery tests under `xtask` (`durability_crash` or
-  `retention_recovery` in the path): 20 in 8 files, plus 7 in
+  path: 283 in 82 files (upper bound). With `store_initialization` in the path: 24 in
+  4 files (upper bound). Crash and recovery tests under `xtask` (`durability_crash` or
+  `retention_recovery` in the path): 20 in 8 files (upper bound), plus 7 in
   `xtask/tests/segment_store_protocol_contract/recovery_laws.rs`.
 - Twelve storage traits shape the recovery and publication protocol
   (`SegmentStage`, `SegmentStageObserver`, `CatalogPublicationStorage`,
@@ -255,24 +269,31 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
 
 ### Facts about corruption
 
+Two different things are called corruption, and the evidence splits along
+that line.
+
 - The verification policy is shared and crate-private: `ChunkSource`
   (`src/authenticated_read/chunk_verification.rs`, `pub(crate)`), implemented
-  for both stores (`src/reference/chunk_source.rs:4`,
-  `src/adapters/durable/snapshot.rs:14`).
-- Reference tests inject faults through private fields, `store.chunks` and
-  `store.blob_layouts` (compiled only under `cfg(test)`):
+  for both stores (`impl ChunkSource for ReferenceStore`,
+  `src/reference/chunk_source.rs:6`; `impl ChunkSource for CatalogChunks`,
+  `src/adapters/durable/snapshot.rs:66`).
+
+Corruption of stored bytes:
+
+- Reference tests inject faults through crate-private fields, `store.chunks`
+  and `store.blob_layouts` (compiled only under `cfg(test)`):
   `corrupted_stored_chunk_refuses_before_output`
   (`src/reference/reconstruction_tests.rs:9`),
   `a_corrupt_selected_chunk_refuses_before_output`
   (`src/reference/range_read_tests.rs:62`), and the four state-corruption
   laws in `src/reference/staged_blob_tests.rs` (`:18`, `:103` and two others)
   that require a committed state with a missing chunk or a missing index to
-  refuse repair.
+  refuse repair. That is 6 tests.
 - Durable tests inject faults by rewriting a segment file:
   `a_corrupt_selected_chunk_preserves_exact_record_refusal_before_output`
   (`tests/golden_file_worldline/durable_corruption_laws.rs:18`) and
-  `a_corrupt_selected_chunk_refuses_a_range_before_output` (`:70`), plus 2
-  supplied-corrupt-record tests (`durable_layout_laws.rs`).
+  `a_corrupt_selected_chunk_refuses_a_range_before_output` (`:70`). That is
+  2 tests.
 - The same fault is refused differently. A flipped payload byte is
   `ReconstructionError::ChunkIdentityMismatch` at read time on the
   reference store (`src/reference/reconstruction_tests.rs`, asserted after
@@ -286,22 +307,71 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   whose other chunks are absent serves a range inside the present chunk
   and refuses whole reconstruction as `ChunkMissing`
   (`durable_range_properties.rs:150`).
-- Durable-format corruption evidence, by path predicate: `tests/segment*`
-  77 in 25 files; `tests/catalog*` plus `src/adapters/catalog_*` 100 in 34;
-  `tests/layout*` 16 in 6; verification (`tests/verification*`,
-  `tests/blob_verification*`, `verification` under `src/adapters/retention`)
-  37 in 13. There are 13 fuzz targets (`git grep -c 'fuzz_target!' -- fuzz`),
-  including `segment_format`, `catalog_format`, `retention_format`.
+- What reading the source establishes about pinning: the restart loader
+  loops over every segment digest the catalog names and calls
+  `AdmittedSegment::decode` on each
+  (`src/adapters/catalog_restart_segments.rs:58`, `:96`). The decoder
+  validates the identity index by walking every record in the segment
+  (`src/adapters/segment_reader.rs:60`, `src/adapters/segment_identity_index.rs:34-42`),
+  and each record is decoded with its checksum and then admitted
+  (`src/adapters/segment_record_cursor_decode.rs:90-107`).
+
+A supplied corrupt record:
+
+- Each adapter has a public inherent route that takes a layout or record the
+  caller supplies, outside the port. Reference:
+  `ReferenceStore::reconstruct_admitted_layout(&AdmittedLayout, ..)`
+  (`src/reference/reconstruction.rs:83`), used from outside the crate by
+  `whole_blob_mismatch_refuses_before_writing_any_bytes`
+  (`tests/streaming_cas/reconstruction_laws.rs:35`, a wrong target) and
+  `missing_chunk_refuses_before_writing_any_bytes` (`:71`, a layout no chunk
+  backs). Durable: `reconstruct_admitted_layout`, `reconstruct_record`,
+  `read_admitted_layout_range` and `read_record_range`
+  (`src/adapters/durable/layout_reads.rs:25`, `:57`, `:84`, `:112`), used by
+  `supplied_corrupt_whole_record_reports_input_decode_before_output`
+  (`tests/golden_file_worldline/durable_layout_laws.rs:136`) and
+  `supplied_corrupt_range_record_reports_input_decode_before_output` (`:171`).
+  That is 2 tests on each adapter.
+- The `ContentReads` methods take identities and ranges, never a layout or a
+  record (`src/store/reads.rs:38-80`).
+
+What a deliberately wrong outside adapter shows:
+
+- `TwoWrites` (`tests/refusal_payload/transfer_stop_laws.rs:42`) is such an
+  adapter for transfer, and #307 pends 18 for the read laws (see
+  [Facts that hold across every area](#facts-that-hold-across-every-area)).
+
+**Durable-format corruption evidence**, by path predicate (each an upper
+bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
+`src/adapters/catalog_*` 100 in 34; `tests/layout*` 16 in 6; verification
+(`tests/verification*`, `tests/blob_verification*`, `verification` under
+`src/adapters/retention`) 37 in 13. There are 13 fuzz targets
+(`git grep -c 'fuzz_target!' -- fuzz`), including `segment_format`,
+`catalog_format` and `retention_format`.
 
 ### Inferences about corruption
 
-- A neutral law has an observable: after one stored chunk is altered, a read
-  that covers it writes nothing and refuses. It needs a way to alter the
-  stored bytes of one chunk, and the ports have none. The two
+- Stored bytes. A neutral law has an observable: after one stored chunk is
+  altered, a read that covers it writes nothing and refuses. It needs a way
+  to alter the stored bytes of one chunk, and the ports have none. The two
   existing injectors cannot be generalised: one is private field access, the
-  other is a file layout.
+  other is a file layout. The "needs a new port capability" verdict applies
+  to this half.
+- A deliberately wrong adapter that serves altered bytes tests that a suite
+  notices wrong bytes. It does not test that an adapter detects corruption
+  of its own stored bytes, because the adapter never held the true bytes.
+- A supplied record. A neutral statement would need a way to hand a record
+  or layout to a view through the port, and an oracle that recognises the
+  refusals (`BlobIdentityMismatch`, a missing chunk, an input decode
+  failure). Neither exists; the routes are inherent methods with different
+  shapes (an `AdmittedLayout` on the reference store, encoded bytes plus a
+  decoder on the durable one). Whether to add one is a question, not a gap
+  this page decides.
 - The detection stage differs by adapter, so "refuses before output" is
   shared and "refuses at the moment of the read" is not.
+- From the source read above, a corrupted record in any segment the catalog
+  names should be refused at pin time on the durable store, even if no read
+  selects it. This is a reading, not a run.
 - Corruption of the durable bytes (checksums, framing, headers, catalogs)
   has no in-memory equivalent and belongs to the durable format contracts.
 
@@ -310,7 +380,11 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
 - Does the durable store detect a corrupted chunk that a range read does not
   select? The reference store does not, by design
   (`an_interior_range_loads_only_its_single_overlapping_chunk`,
-  `src/reference/range_read_tests.rs`). No durable test answers it.
+  `src/reference/range_read_tests.rs:12`). The cited reading suggests yes at
+  pin time for any segment in the catalog. What remains open is whether
+  `admit` checks a chunk record's payload hash against its chunk identity
+  at that point, or only its checksum and framing. No durable test through a
+  store read answers it.
 - How does a neutral law inject a fault into a backend it knows nothing about?
   Candidates are outside this investigation's scope; the fact is that none is
   present.
@@ -346,7 +420,7 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   `the_byte_limit_refuses_at_the_read_that_would_cross_it`
   (`src/reference/port_law_tests.rs:61`) does that.
 - Durable "staging" is a different thing: the `staging/` directory of the
-  filesystem store, segment stages and catalog stages. Path-matched counts:
+  filesystem store, segment stages and catalog stages. Path-matched counts (each an upper bound):
   `tests/catalog_writer` 16, `tests/catalog_filesystem_publication` 14,
   `tests/catalog_publication` 9, `tests/segment_writer` 11,
   `tests/retained_catalog_publication` 25, and 19 across
@@ -385,7 +459,7 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   view "can fail to answer even a membership question"
   (`src/store/reads.rs:16-18`).
 - Reference: no retention concept. `contains_blob` documents "Presence is not
-  retention or durability" (`src/reference/store.rs:72`). The one test that
+  retention or durability" (`ReferenceStore::contains_blob`, `src/reference/store.rs:72`). The one test that
   names retention asserts the absence of a claim:
   `identical_chunks_are_deduplicated_without_a_retention_claim`
   (`tests/streaming_cas/ingestion_laws.rs:48`).
@@ -405,8 +479,8 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   `src/adapters/retention/durable_view_law_tests.rs`, and 2 process tests in
   `tests/reader_fence_process.rs`.
 - Retention evidence by path predicate (`retention` or `retained` in the path
-  under `src` and `tests`): 360 tests in 122 files, of which 99 in 34 also
-  match `recovery`. Garbage collection has 10 tests in 4 files; the names
+  under `src` and `tests`): 360 tests in 122 files (upper bound), of which 99 in 34 also
+  match `recovery`. Garbage collection has 10 tests in 4 files (upper bound); the names
   in `tests/gc_retirement_*` all concern encoding, decoding and refusal of
   the intent and receipt codecs.
 - A retention law has `cargo xtask durability-crash-matrix` evidence for the
@@ -417,7 +491,8 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
 ### Inferences about retention
 
 - Retention publication, closure, reader fencing and collection are
-  durable-specific and are assessed through their own contract.
+  durable-specific with today's ports and are assessed through their own
+  contract. A port that named retention would change that verdict.
 - One neutral statement is adjacent: which blobs a view claims to hold. The
   same method, `contains_blob`, is true for a reference blob after commit
   and false for a durable blob that is published but unretained. A staging
@@ -456,13 +531,12 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   `IngestionError::BlobIdentityMismatch`, asserted by name
   (`tests/content_store_port.rs`). No staging oracle exists.
 - Refusal tests by adapter, from the files read: reference, 5 in
-  `tests/streaming_cas/refusal_laws.rs`, 2 in
-  `tests/streaming_cas/reconstruction_laws.rs` (`:35`, `:71`), 2 in
-  `src/reference/range_read_tests.rs` (`:37`, `:62`), 3 in
-  `tests/content_store_port.rs`; durable, 5 in
-  `durable_refusal_laws.rs`, 6 in `durable_layout_laws.rs`, 2 in
+  `tests/streaming_cas/refusal_laws.rs`, 1 in
+  `src/reference/range_read_tests.rs` (`:37`), 3 in
+  `tests/content_store_port.rs`, 9 in all; durable, 5 in
+  `durable_refusal_laws.rs`, 4 in `durable_layout_laws.rs`, 2 in
   `durable_namespace_laws.rs`, 1 in `durable_closure_refusal.rs`, and 8 in
-  `tests/refusal_payload/`.
+  `tests/refusal_payload/`, 20 in all. The two supplied-record tests on each adapter that an earlier reading counted here are now under [corruption detection](#corruption-detection).
 - Three cards plan a refusal vocabulary. #270 keeps `RefusalOracle`;
   [#272](https://github.com/flyingrobots/keep/issues/272) adds a staging
   oracle "in the pattern of `RefusalOracle`";
@@ -495,7 +569,8 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
 | Identity equivalence | Exercised (staging) | Exercised (reads) |
 | Staging semantics | Exercised | Never: no durable writer implements the port |
 | Refusal consistency | Exercised for read classes and staging | Exercised for read classes; no staging |
-| Corruption detection | Only through private fields | Only through file rewrites |
+| Corruption of stored bytes | Only through crate-private fields in unit tests | Only through file rewrites |
+| Corruption through a supplied record | Public inherent route, outside the port | Public inherent route, outside the port |
 | Interruption (caller I/O) | Exercised | Exercised for the output writer |
 | Interruption (process death) | Never | Own contract |
 | Retention | Never | Own contract |
@@ -513,6 +588,10 @@ In this repository, an adapter is **certified** when this statement holds:
 
 > Adapter *A*, at commit *C*, passed every law of conformance-suite version
 > *V*, on platform *P*, on date *D*.
+
+The issue's wording names a suite version, a date and a commit. The platform
+is an addition of this page, for the owner to confirm: the durable adapter
+admits only some platforms, so a pass without one is ambiguous.
 
 It asserts:
 
@@ -547,8 +626,8 @@ whether one is made.
 | --- | --- |
 | F1. Read receipts expose no identity, view or range (`src/store/reads.rs:21-23`), so no neutral law can assert a receipt's contents. This includes the receipt checks in #311's nine gaps and the receipt comparison at `durable_laws.rs:75` | None yet. Affects #311 |
 | F2. The durable frozen-identity read laws are already neutral in form (`serve<R: ContentReads>`) and nothing lifts them: #272 covers staging, #270 covers three other laws | None yet |
-| F3. No port can alter stored bytes, so corruption detection has no neutral law; the existing injectors are private fields and file rewrites | None yet |
-| F4. A corrupted chunk the read does not select: durable behaviour untested (question under corruption detection) | None yet |
+| F3. No port can alter stored bytes, so corruption of stored bytes has no neutral law; the existing injectors are crate-private fields and file rewrites. A supplied corrupt record has a public inherent route on each adapter, outside the port | None yet |
+| F4. The durable store's pin decodes every record of every segment the catalog names (read, not run); whether admission checks a chunk payload against its chunk identity, as opposed to its checksum, is untested through a store read | None yet |
 | F5. The port has no operation to interrupt a write or reopen a store, so a neutral recovery law has no preconditions. The crash cards cover the durable contract only | None yet for the neutral residue; #119, #123, #221 own the durable contract |
 | F6. "Invisible until commit" is unobservable through `ContentStaging` on one store, from the signature | #272 (its test plan names the risk) |
 | F7. `ContentStaging::commit` and `contains_blob` leave open whether a durable commit must retain; `BlobMissing` carries two meanings | None yet; touches #82 |
@@ -561,6 +640,7 @@ F10 needs none.
 
 ## Limits
 
+- Pull request #307 was not read; its `tests/read_law_conformance/` and the count of 18 wrong adapters are cited from the coordinator.
 - The counts are path predicates over a text search at one commit. A test
   generated by a macro, or a `#[test]` followed by more than one attribute
   line and a comment-only gap, would not match. 1710 matched the count of
