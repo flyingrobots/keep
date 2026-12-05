@@ -17,7 +17,8 @@ point inward. When #251 was decided, `cargo xtask source-structure-check`
 held four modules to that rule with a hand-written Rust lexer and name
 resolver, because `xtask` has no parser dependency. It holds three since pull
 request [#298](https://github.com/flyingrobots/keep/pull/298) stopped
-governing `src/reference`, as ADR-0011 decided. Its
+governing `src/reference`, where the reference store then lived, as ADR-0011
+decided. Its
 [rationale](../../xtask/src/source_structure/rationale.md) calls it "a
 tripwire, not a proof". #251 asked what the long-term mechanism should be.
 
@@ -25,7 +26,7 @@ The measurements below come from the proposed record. They were taken on
 commit `a8d47164`, the tip of pull request #253, which is now on hold. That
 tree had 10 exceptions. `main` at `3a9e1b87`, the tree the decision was made
 from, had 13, and its resolver was 3,530 lines. #298 has since retired all
-13, and at `99f8084e` the resolver is 20 files and 3,546 lines.
+13, and at `ff4164b0` the resolver is 21 files and 3,594 lines.
 
 **The resolver.** 20 files and 3,525 lines: 11 production files (2,240
 lines) and 9 test files (1,285 lines, 99 tests). Three files are past the
@@ -66,6 +67,15 @@ files sit under `src/adapters` and 134 outside. At least ten inherent or
 Rust forbids across a crate boundary. 18 `pub(crate)` trusted constructors
 outside `adapters` are called from adapter files; a naive split would make
 them `pub`.
+
+Those figures predate pull request
+[#306](https://github.com/flyingrobots/keep/pull/306) (#289), which moved
+the reference store from `src/reference` to `src/adapters/reference`; they
+were not taken again. As a descendant of `adapters`, the reference store's
+code can now name items the other adapters keep private to that layer,
+including trusted constructors and `calculate_layout_id`. It uses none, and
+only review stops a later change from using one. The module documentation of
+`src/adapters/reference/mod.rs` records this.
 
 ## Decision
 
@@ -208,9 +218,9 @@ A bounded feasibility spike is authorized after #255:
 - Which modules are designated composition roots or test harnesses. How the
   law treats `src/reference` between ADR-0011 and its relocation under
   `src/adapters` was open when this record was written. #298 settled it:
-  the law does not govern `src/reference`, and until the relocation (#289)
-  a governed module that names a reference-store item is a review
-  obligation.
+  the law stopped governing the module, and until the relocation a governed
+  module that named a reference-store item was a review obligation. The
+  relocation landed in #306 (#289), and the law now refuses such a module.
 - Whether a two-crate build passes, the minimum crate partition, and the
   migration cost. The 18-constructor and ten-impl counts come from text
   searches. The
