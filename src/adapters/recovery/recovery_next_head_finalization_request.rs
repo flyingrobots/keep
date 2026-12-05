@@ -31,7 +31,7 @@ impl RecoveryNextHeadFinalizationRequest {
         self.evidence
     }
 
-    /// Returns the durable current-state expectation to revalidate.
+    /// Returns the current-state expectation to revalidate by observation.
     pub const fn expectation(self) -> CatalogPublicationExpectation {
         self.expectation
     }
