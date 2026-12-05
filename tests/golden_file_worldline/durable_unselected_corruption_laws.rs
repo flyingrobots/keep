@@ -24,7 +24,7 @@ use super::durable_corruption_laws::record_checksum;
 use super::durable_fixture::{build, identify, policy};
 use super::durable_sandbox::TestDirectory;
 use keep::{
-    ByteLength, ByteOffset, ByteRange, CatalogRestartError, ChunkId, DurableStore,
+    ByteLength, ByteOffset, ByteRange, CatalogRestartError, ChunkId, DurableOutcome, DurableStore,
     DurableStoreError, FilesystemRetentionSnapshotError, ReaderAttemptLimit, SegmentReadError,
     SegmentRecordAdmissionError, SegmentRecordDecodeError, SegmentRecordHeader,
     SegmentRecordIdentity, StoreExpectation,
@@ -123,8 +123,21 @@ fn pin_refusal(located: &Located) -> TestResult<SegmentReadError> {
     let failure = store.snapshot().err().ok_or("corrupt segment pinned")?;
     let mut output = vec![0xAB];
     let read = store.read_range(identify(BLOB_A)?.target, whole_a()?, &mut output);
-    assert!(read.is_err(), "a read of blob A must refuse at its own pin");
+    let pinned = segment_refusal(failure)?;
+    let Err(DurableOutcome::Store(read_failure)) = read else {
+        return Err(format!("blob A read did not refuse at its pin: {read:?}").into());
+    };
+    let read_refusal = segment_refusal(read_failure)?;
+    assert_eq!(
+        format!("{read_refusal:?}"),
+        format!("{pinned:?}"),
+        "a read of blob A must refuse with the same segment refusal as the pin"
+    );
     assert_eq!(output, [0xAB], "no byte of blob A may be written");
+    Ok(pinned)
+}
+
+fn segment_refusal(failure: DurableStoreError) -> TestResult<SegmentReadError> {
     match failure {
         DurableStoreError::Snapshot(snapshot) => match *snapshot {
             FilesystemRetentionSnapshotError::Catalog {
