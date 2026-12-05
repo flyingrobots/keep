@@ -37,9 +37,12 @@ impl SegmentStage for OverreportingStage {
     }
 }
 
+/// The outer kind a caller sees, and the typed payload it can downcast.
+type HeaderRefusal = (io::ErrorKind, Option<SegmentStageObservationRefusal>);
+
 fn header_refusal<S: SegmentStage>(
     begun: Result<StagedSegment<S>, SegmentWriteError>,
-) -> Result<(io::ErrorKind, Option<SegmentStageObservationRefusal>), Box<dyn Error>> {
+) -> Result<HeaderRefusal, Box<dyn Error>> {
     let Err(SegmentWriteError::Write {
         phase: SegmentWritePhase::Header,
         bytes_written: 0,
