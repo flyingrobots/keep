@@ -34,8 +34,7 @@ pub(super) fn payloads(count: u8) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// Returns the complete record bytes one scan of these payloads must decode.
-pub(super) fn record_bytes(payloads: &[Vec<u8>]) -> ResultOf<u64> {
+fn record_bytes(payloads: &[Vec<u8>]) -> ResultOf<u64> {
     let mut total = 0_u64;
     for payload in payloads {
         total = total
@@ -117,7 +116,8 @@ pub(super) fn catalog_selecting(catalog: &[u8], record_offsets: &[u64]) -> Resul
     Ok(selected)
 }
 
-fn record_length(payload: &[u8]) -> ResultOf<u64> {
+/// Returns the complete record length the format specifies for a payload.
+pub(super) fn record_length(payload: &[u8]) -> ResultOf<u64> {
     u64::try_from(payload.len())?
         .checked_add(RECORD_FRAMING_LENGTH)
         .ok_or_else(|| "specified record length overflow".into())
