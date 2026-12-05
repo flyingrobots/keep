@@ -17,10 +17,6 @@ pub struct ContentDifference {
 
 impl ContentDifference {
     /// Compares `observed` with `expected`; `None` means they are equal.
-    #[allow(
-        dead_code,
-        reason = "the laws are stubs in this commit; the next one calls this"
-    )]
     pub(super) fn between(expected: &[u8], observed: &[u8]) -> Option<Self> {
         if expected == observed {
             return None;

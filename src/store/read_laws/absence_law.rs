@@ -1,9 +1,12 @@
 //! This module owns the law that an absent blob is reported absent and
 //! refused as absent with nothing written.
 
-use super::{ReadLawViolation, RefusalOracle};
+use super::membership::require_membership;
+use super::{Membership, ReadLaw, ReadLawObservation, ReadLawViolation, RefusalOracle};
 use crate::BlobId;
 use crate::store::ContentReads;
+
+const LAW: ReadLaw = ReadLaw::AbsenceRefuses;
 
 /// Holds `view` to refusing a blob it does not hold.
 ///
@@ -30,6 +33,23 @@ pub fn absence_refuses<C: ContentReads>(
     oracle: &RefusalOracle<C>,
     absent: BlobId,
 ) -> Result<(), ReadLawViolation<C>> {
-    let _unimplemented = (view, oracle, absent);
-    Ok(())
+    require_membership(view, LAW, absent, Membership::Absent)?;
+    let mut output = Vec::new();
+    let observation = match view.reconstruct(absent, &mut output) {
+        Ok(receipt) => ReadLawObservation::AbsentBlobServed {
+            target: absent,
+            receipt,
+        },
+        Err(source) if !(oracle.absent)(&source) => {
+            ReadLawObservation::AbsenceRefusalUnrecognized {
+                target: absent,
+                source,
+            }
+        }
+        Err(_) if output.is_empty() => return Ok(()),
+        Err(_) => ReadLawObservation::RefusalEmittedBytes {
+            emitted: output.len(),
+        },
+    };
+    Err(ReadLawViolation::new(LAW, observation))
 }

@@ -1,9 +1,15 @@
 //! This module owns the law that a present blob reconstructs to exactly its
 //! bytes through both entry points of the port.
 
-use super::ReadLawViolation;
+use super::membership::require_membership;
+use super::{
+    ContentDifference, Membership, ReadLaw, ReadLawObservation, ReadLawViolation,
+    ReconstructionEntry,
+};
 use crate::store::ContentReads;
 use crate::{BlobId, LayoutId};
+
+const LAW: ReadLaw = ReadLaw::ReconstructsExactly;
 
 /// Holds `view` to exact reconstruction of one present blob.
 ///
@@ -33,6 +39,41 @@ pub fn reconstructs_exactly<C: ContentReads>(
     layout_id: LayoutId,
     expected: &[u8],
 ) -> Result<(), ReadLawViolation<C>> {
-    let _unimplemented = (view, target, layout_id, expected);
-    Ok(())
+    require_membership(view, LAW, target, Membership::Present)?;
+    let entry = ReconstructionEntry::Automatic;
+    let mut output = Vec::new();
+    let automatic = view
+        .reconstruct(target, &mut output)
+        .map_err(|source| broken(ReadLawObservation::ReconstructionRefused { entry, source }))?;
+    require_content(entry, expected, &output)?;
+    let entry = ReconstructionEntry::ExactLayout;
+    let mut output = Vec::new();
+    let exact_layout = view
+        .reconstruct_layout(layout_id, &mut output)
+        .map_err(|source| broken(ReadLawObservation::ReconstructionRefused { entry, source }))?;
+    require_content(entry, expected, &output)?;
+    if automatic == exact_layout {
+        return Ok(());
+    }
+    Err(broken(ReadLawObservation::ReceiptMismatch {
+        automatic,
+        exact_layout,
+    }))
+}
+
+fn require_content<C: ContentReads>(
+    entry: ReconstructionEntry,
+    expected: &[u8],
+    observed: &[u8],
+) -> Result<(), ReadLawViolation<C>> {
+    ContentDifference::between(expected, observed).map_or(Ok(()), |difference| {
+        Err(broken(ReadLawObservation::ReconstructedContentMismatch {
+            entry,
+            difference,
+        }))
+    })
+}
+
+const fn broken<C: ContentReads>(observation: ReadLawObservation<C>) -> ReadLawViolation<C> {
+    ReadLawViolation::new(LAW, observation)
 }

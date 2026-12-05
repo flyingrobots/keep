@@ -26,10 +26,6 @@ impl fmt::Display for Membership {
 
 /// Requires `view` to answer the membership question for `target` with
 /// `expected`.
-#[allow(
-    dead_code,
-    reason = "the laws are stubs in this commit; the next one calls this"
-)]
 pub(super) fn require_membership<C: ContentReads>(
     view: &C,
     law: ReadLaw,

@@ -17,10 +17,6 @@ pub struct ReadLawViolation<C: ContentReads> {
 }
 
 impl<C: ContentReads> ReadLawViolation<C> {
-    #[allow(
-        dead_code,
-        reason = "the laws are stubs in this commit; the next one calls this"
-    )]
     pub(super) const fn new(law: ReadLaw, observation: ReadLawObservation<C>) -> Self {
         Self { law, observation }
     }
