@@ -35,7 +35,7 @@ This table is a source inspection of [CI](../../.github/workflows/ci.yml) and th
 | --- | --- | --- | --- |
 | Change kind, subject, oracle and calibration | Required PR evidence section and named reviewer; manual admission. | CI does not admit complete per-claim evidence or validate RED source coordinates. A future validator must reject missing/invalid records with a specific reason. | `@flyingrobots`; author supplies evidence. |
 | Rust profiles and policy | CI executes debug/release workspace tests, doctests, feature checks, formatting, Clippy and dependency checks. | Green execution is not evidence that assertions are independent or calibrated. Review still checks those claims. | `@flyingrobots`. |
-| Test size, resource ceilings and suite latency | Documentation and fuzz jobs have job deadlines; the fuzz runner admits bounded campaign policy. | Ordinary Rust tests have no per-test size admission, filesystem/network sandbox or per-test time/memory ceilings. Add an execution profile that refuses forbidden resources and records violations; measure suite distributions before setting numeric budgets. | `@flyingrobots`. |
+| Test size, resource ceilings and suite latency | Documentation and fuzz jobs have job deadlines; the fuzz runner admits bounded campaign policy. The [documentation-policy resource profile](#documentation-policy-resource-profile) enforces a per-test deadline, owned scratch state, a cleared environment and a Linux address-space ceiling on its declared tests. | Every other Rust test has no per-test size admission or time/memory ceiling. No test has a filesystem/network sandbox, and small-class denial is unenforced; flyingrobots/keep#238 owns that decision. Measure suite distributions before setting further numeric budgets. | `@flyingrobots`. |
 | External seed retention and minimized reproducers | Fuzz inputs/seeds and failure-artifact upload exist; the scheduled workflow manages corpus artifacts. | This does not establish outside-process seed/schedule capture or mandatory reduction for every property, concurrency and crash test. A launch wrapper must persist a replay record before child execution and retain it on failure. | `@flyingrobots`. |
 | Live parser fuzzing, sanitizer/assertion configuration and corpus regression replay | CI builds and runs the targets registered in `fuzz/Cargo.toml` through `cargo xtask fuzz build/run --profile smoke`, with campaign bounds admitted by the fuzz policy. It prepares deterministic seeds; the scheduled workflow validates, minimizes and retains evolving corpora. | Registered-target execution does not prove that every trust-boundary parser, decoder, codec and format reader has a live target. Record a boundary-to-target inventory and gaps. Record each target's actual sanitizer and assertion configuration with execution evidence; the workflow alone does not establish these controls. Give permanent minimized counterexamples a named CI replay command and receipt; seed preparation or a non-authoritative evolving cache alone does not prove every historical regression is replayed. | `@flyingrobots`; parser owners once named. |
 | Quarantine and XFAIL symmetry | Policy and PR review only. | No dedicated runner/ledger currently establishes expiry, continued diagnostic execution, first-failure preservation or unexpected-pass rejection. Implement and validate these outcomes before describing a test as quarantined or XFAIL-compliant; `#[ignore]` is insufficient. | `@flyingrobots`. |
@@ -51,6 +51,71 @@ An execution profile names its test set, owner, machine/container class, admitte
 Small profiles must deny filesystem/network and spawned-process/thread use, not merely recommend avoiding them. Medium profiles own scratch directories, isolate parallel workers, deny egress and admit only named local dependencies. Large profiles retain schedule/fault reproducibility and run in their recorded stage. A container alone does not establish any of these properties; state its actual resource and namespace restrictions.
 
 Failure artifacts identify the profile and exact command, build SHA, seed/schedule, enforcing limit, expected and observed behavior, logs and replay input. Performance experiments additionally record hardware, baseline, run ordering, confounders and distributions. Deadlines prevent resource exhaustion; their elapsed time is not a storage correctness oracle.
+
+## Documentation-policy resource profile
+
+This section is the execution-profile record for the documentation-policy tests. It replaces the waiver granted in PR #106, which expired on 2026-10-17. The [launcher rationale](../../xtask/src/resource_profile/rationale.md) explains the mechanism.
+
+| Field | Value |
+| --- | --- |
+| Command | `cargo xtask documentation-policy-profile` |
+| CI stage | The `Run documentation-policy tests under their resource profile` step of the `Rust quality gates` job in [CI](../../.github/workflows/ci.yml), on `ubuntu-latest`. |
+| Source | `xtask/src/resource_profile/`; the declared set is `declared_documentation_tests.rs` in that directory. |
+| Test set | The 91 tests under `documentation_integrity` in the `xtask` unit-test executable: 69 small and 22 medium. The runner refuses when the executable and the declaration disagree. |
+| Profile | Debug test executable, built with the locked dependency graph. Each test is one child process. |
+| Owner | `@flyingrobots`. |
+| Artifact destination | The job log. Each admitted test is one line with its class and elapsed time; a refusal prints the typed diagnostic and the test's own output. |
+
+Ordinary `cargo test` still runs the same tests without the profile. The profile is an additional gate, not a replacement.
+
+### Enforced controls
+
+| Control | Small | Medium | Enforcing mechanism |
+| --- | --- | --- | --- |
+| Deadline per test | 10 s | 60 s | `bounded_process::capture` kills the child's process group and reaps it. |
+| Address-space ceiling per test, Linux only | 1 GiB | 4 GiB | A stage process sets soft and hard `RLIMIT_AS` with `rustix::process::setrlimit`, then becomes the test executable. Descendants inherit the limit. |
+| Scratch state | One empty directory per test | One empty directory per test | The launcher creates it, passes it as `TMPDIR` and removes it. |
+| Environment | `LC_ALL`, `PATH`, `TMPDIR`, `KEEP_RESOURCE_PROFILE` | The same | The launcher clears the environment and sets only these. |
+| Captured output per stream | 1 MiB | 1 MiB | `bounded_process` refuses a larger stream. |
+
+On a platform other than Linux the command refuses with `a N-byte address-space ceiling is not enforceable on this platform` and runs nothing. macOS returns `EINVAL` when the address-space, data or resident-set limit is lowered.
+
+### How the limits were chosen
+
+The deadlines come from a measurement. The ceilings do not.
+
+- **Deadlines.** On 2026-12-04, at commit `9612e274`, each of the 91 tests ran once through the launcher on macOS 27 (Apple silicon, debug build), timed from outside the launcher. The slowest small test took 36 ms and the slowest medium test took 489 ms; all 91 took 2.8 s together. The deadlines leave more than 100 times that headroom, because a deadline exists to stop a hang and not to assert speed. The hosted Linux timings are in the job log of each run.
+- **Ceilings.** The peak address space of these tests has not been measured. The ceilings are round numbers: 1 GiB for a test that computes in memory, and 4 GiB for a test that also runs Git. The evidence for them is two-sided and comes from hosted Linux runs linked in the pull request for flyingrobots/keep#237: every declared test is admitted under its ceiling, and a probe that reserves exactly its ceiling is refused.
+
+Change a limit only with a new measurement on the profile it applies to.
+
+### Evidence
+
+The runtime laws are in `xtask/tests/resource_profile_contract.rs` and `xtask/src/resource_profile/declared_set_tests.rs`. They are tool evidence. They establish nothing about Keep storage.
+
+| Law | Shows | Where it runs |
+| --- | --- | --- |
+| `a_test_past_its_deadline_is_stopped_and_names_the_limit` | A test that never finishes is stopped and reported with its deadline. | Linux CI and macOS. |
+| `a_test_reserving_its_whole_ceiling_is_rejected_and_names_the_limit` | A test that reserves exactly its ceiling is refused and reported with the ceiling. | Linux CI only. |
+| `an_admitted_test_runs_under_a_declared_ceiling` | A test within its ceiling still runs. | Linux CI only. |
+| `a_declared_ceiling_is_refused_where_it_cannot_be_enforced` | A declared ceiling is refused on a platform that cannot apply it. | Non-Linux only. No hosted job runs it. |
+| `a_failing_test_stays_visible_through_the_profile` | A failing test's own assertion message reaches the diagnostic. | Linux CI and macOS. |
+| `a_name_that_selects_no_test_is_refused_instead_of_admitted` | A launch that runs no test is not counted as a pass. | Linux CI and macOS. |
+| `a_profiled_test_sees_a_cleared_environment_and_scratch_the_launcher_removes` | An ambient variable does not reach the test, and its scratch state is removed. | Linux CI and macOS. |
+| `an_empty_declared_set_is_refused` | A profile with no tests refuses. | Linux CI and macOS. |
+
+### Remaining gaps
+
+These controls are not enforced. Do not describe the profile as providing them.
+
+- **Network restriction.** A profiled test can open sockets. flyingrobots/keep#238 owns the mechanism decision.
+- **Small-class denial.** A small test can still use the filesystem, start processes and start threads. The class is a reviewed declaration only. flyingrobots/keep#238 owns the decision.
+- **macOS memory ceiling.** None exists; the command refuses there.
+- **Escaping descendants.** A descendant that leaves the process group, or that closes its inherited output streams and outlives a passing test, is not terminated.
+- **Measured memory peak.** The ceilings are not derived from a measured distribution.
+- **Release profile.** Only the debug test executable is profiled.
+- **Suite latency and flake budgets.** No p95 or flake budget is set for this profile.
+- **Classification of a ceiling hit.** A test that survives a refused allocation and then fails is reported as a failed test, without naming the ceiling.
 
 ## Debt and expiry records
 
