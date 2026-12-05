@@ -29,8 +29,9 @@ boundary.
 
 `capability-evidence.tsv` binds a `required` capability to the test laws that
 evidence it. The checker refuses evidence for a capability that is not
-`required`, evidence naming a `#[test]` function its file does not define, and
-a `required` capability with no evidence row;
+`required`, evidence naming a `#[test]` function its file does not define,
+evidence in a file its test crate does not declare as a module, and a
+`required` capability with no evidence row;
 this is a text-level existence check, not a test run. The specification's
 `capability-evidence.tsv` section states the exact scope of each evidenced
 capability, including what `keep.verification.precise-refusal/v1` leaves to

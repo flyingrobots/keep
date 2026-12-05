@@ -130,12 +130,37 @@ boundary retroactively.
 Each row names a capability, a repository file under `tests/`, and a test law
 in that file that evidences the capability. `cargo xtask conformance-check`
 refuses a row whose capability is not `required` in `capabilities.tsv`, and a
-row whose file does not define that law as a `#[test]` function. The check is
-text-level: it proves the law is spelled in the named file, not that it
-compiles, runs or asserts what its name says; the test suites prove that.
-Moving an evidenced capability back to `declared-future`, or deleting or
-renaming one of its laws, therefore fails the check. A `required` capability
+row whose file does not define that law as a `#[test]` function, and a row
+whose file is not a module of its test crate: the walk follows `mod`
+declarations, including `#[path]` ones, from `tests/<crate>.rs`, where
+`<crate>` is the first path component under `tests/`. The check is
+text-level: it proves the law is spelled in a file the crate declares, not that
+`cfg` admits that module, or that the law compiles, runs or asserts what its
+name says; the test suites prove that. Moving an evidenced capability back to
+`declared-future`, deleting or renaming one of its laws, or removing its
+module's `mod` line therefore fails the check. A `required` capability
 with no evidence row is refused, so every `required` row names at least one law.
+
+Each capability that was `required` before #361 is bound to laws that test its
+own claim, not to one shared scenario:
+
+- `keep.identity.canonical/v1`: every golden vector's public `BlobId`.
+- `keep.identity.partition-invariant/v1`: identity across input partitions.
+- `keep.model.exact-immutable-map/v1`: the Worldline over the public reference
+  store (exact admitted bytes, refused mutations) and its capacity bound with
+  atomic refusal.
+- `keep.cdc.profile.canonical/v1`: the frozen profile coordinate, and that
+  correct bytes do not certify boundaries the profile would not cut. No bound
+  law yet shows chunk boundaries unchanged by input partitioning; the identity
+  partition law does not prove that.
+- `keep.content.exact-public-read/v1`: reads over the durable store, the
+  production backend, after reopen: every Worldline identity and range
+  reconstructs exactly, and an absent blob or a corrupt selected chunk refuses
+  before output. The reference store laws no longer evidence it, since that
+  store is not a production read.
+- `keep.ingest.bounded-stream/v1`: detector peak heap independent of length.
+- `keep.range.minimal-overlap/v1`: range planning selects the minimal ordered
+  overlap.
 
 `keep.verification.precise-refusal/v1` is `required` from #361 for exactly
 this evidence, through the public durable verification entry points over the
