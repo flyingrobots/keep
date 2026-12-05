@@ -63,3 +63,4 @@ encryption, concurrency, or public-API surface it governs.
 - [ADR-0009: Retention roots, release, and GC liveness](0009-retention-roots-release-and-gc-liveness.md)
 - [ADR-0010: One current storage format](0010-one-storage-format.md)
 - [Filesystem platform adapters](filesystem-platform-adapters.md)
+- [Preserve typed storage refusals](preserve-typed-storage-refusals.md)
