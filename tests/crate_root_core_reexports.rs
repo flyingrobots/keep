@@ -63,9 +63,15 @@ fn routed_through_adapters(source: &str, name: &str) -> usize {
         .count()
 }
 
-// Size: small (reads two checked-in sources). Oracle: specified, issue #280:
-// neither name is a leaf of any `pub use adapters::` statement in `src/lib.rs`,
-// with or without a `crate::` or `self::` prefix.
+// Size: medium, because it reads the repository. Admitted resources: read-only
+// access to three checked-in sources (`src/lib.rs` and the two files named in
+// `CORE_OWNED`); no scratch state, network, child process or thread. No runner
+// enforces that admission, a deadline or a memory ceiling for this target; the
+// class is a reviewed declaration (enforcement profile gap, #238). The scan
+// itself is held by the small case laws below, which take source text.
+// Oracle: specified, issue #280: neither name is a leaf of any
+// `pub use adapters::` statement in `src/lib.rs`, with or without a `crate::`
+// or `self::` prefix.
 // Blind spots, because this reads source text: a route through another root
 // module that itself re-exports from `adapters`, through a macro, or through a
 // glob (`pub use adapters::*`); a `pub use` inside a block comment is misread
