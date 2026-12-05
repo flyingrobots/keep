@@ -314,7 +314,16 @@ Corruption of stored bytes:
   validates the identity index by walking every record in the segment
   (`src/adapters/segment_reader.rs:60`, `src/adapters/segment_identity_index.rs:34-42`),
   and each record is decoded with its checksum and then admitted
-  (`src/adapters/segment_record_cursor_decode.rs:90-107`).
+  (`admit_record`, `src/adapters/segment_record_cursor_decode.rs:90-107`).
+  Admission is `ChecksummedSegmentRecord::admit`
+  (`src/adapters/checksummed_segment_record.rs:47-52`), which calls
+  `segment_record_admission::admit` (`src/adapters/segment_record_admission.rs:11-24`).
+  For a chunk record that calls `admit_chunk` (`:44-50`), which hashes the
+  payload and refuses with `ChunkIdentityMismatch` when the hash differs from
+  the record's identity. Established by reading, not by running: a pin refuses
+  a corrupt chunk in any segment the catalog names, whether or not a read
+  selects it. The checksum catches a raw flip, and the identity check catches
+  a record whose checksum was rewritten to match.
 
 A supplied corrupt record:
 
@@ -366,12 +375,10 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
   failure). Neither exists; the routes are inherent methods with different
   shapes (an `AdmittedLayout` on the reference store, encoded bytes plus a
   decoder on the durable one). Whether to add one is a question, not a gap
-  this page decides.
+  this page decides; it is [#348](https://github.com/flyingrobots/keep/issues/348),
+  "Decide whether refusing a supplied corrupt record is a conformance law".
 - The detection stage differs by adapter, so "refuses before output" is
   shared and "refuses at the moment of the read" is not.
-- From the source read above, a corrupted record in any segment the catalog
-  names should be refused at pin time on the durable store, even if no read
-  selects it. This is a reading, not a run.
 - Corruption of the durable bytes (checksums, framing, headers, catalogs)
   has no in-memory equivalent and belongs to the durable format contracts.
 
@@ -380,11 +387,9 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
 - Does the durable store detect a corrupted chunk that a range read does not
   select? The reference store does not, by design
   (`an_interior_range_loads_only_its_single_overlapping_chunk`,
-  `src/reference/range_read_tests.rs:12`). The cited reading suggests yes at
-  pin time for any segment in the catalog. What remains open is whether
-  `admit` checks a chunk record's payload hash against its chunk identity
-  at that point, or only its checksum and framing. No durable test through a
-  store read answers it.
+  `src/reference/range_read_tests.rs:12`). By the reading cited
+  above, yes: the pin refuses it. What remains open is only that no test
+  exercises this through a store read ([#343](https://github.com/flyingrobots/keep/issues/343)).
 - How does a neutral law inject a fault into a backend it knows nothing about?
   Candidates are outside this investigation's scope; the fact is that none is
   present.
@@ -623,8 +628,8 @@ evidence it names (`tests/blob_verification.rs`).
 | --- | --- |
 | F1. Read receipts expose no identity, view or range (`src/store/reads.rs:21-23`), so no neutral law can assert a receipt's contents. This includes the receipt checks in #311's nine gaps and the receipt comparison at `durable_laws.rs:75` | #345. Affects #311 |
 | F2. The durable frozen-identity read laws are already neutral in form (`serve<R: ContentReads>`) and nothing lifts them: #272 covers staging, #270 covers three other laws | #342 |
-| F3. No port can alter stored bytes, so corruption of stored bytes has no neutral law; the existing injectors are crate-private fields and file rewrites. A supplied corrupt record has a public inherent route on each adapter, outside the port | #347 for stored bytes; the supplied-record route has no task |
-| F4. The durable store's pin decodes every record of every segment the catalog names (read, not run); whether admission checks a chunk payload against its chunk identity, as opposed to its checksum, is untested through a store read | #343 |
+| F3. No port can alter stored bytes, so corruption of stored bytes has no neutral law; the existing injectors are crate-private fields and file rewrites. A supplied corrupt record has a public inherent route on each adapter, outside the port | #347 for stored bytes; #348 for the supplied-record route |
+| F4. The durable store's pin decodes every record of every segment the catalog names (read, not run), and `admit_chunk` refuses a payload whose hash differs from its identity, so the pin should refuse a corrupt chunk no read selects; no test exercises it through a store read | #343 |
 | F5. The port has no operation to interrupt a write or reopen a store, so a neutral recovery law has no preconditions. The crash cards cover the durable contract only | #344 for the neutral residue; #119, #123, #221 own the durable contract |
 | F6. "Invisible until commit" is unobservable through `ContentStaging` on one store, from the signature | #272 (its test plan names the risk) |
 | F7. `ContentStaging::commit` and `contains_blob` leave open whether a durable commit must retain; `BlobMissing` carries two meanings | #341; touches #82 |
