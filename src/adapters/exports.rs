@@ -123,6 +123,7 @@ pub use crate::segment_digest::SegmentDigest;
 
 pub use super::filesystem_entry_identity::FilesystemEntryIdentity;
 pub use super::filesystem_entry_spelling::EntrySpellingMismatch;
+pub use super::filesystem_exact_record::ExactRecordRefusal;
 pub use super::filesystem_mount_refusal::FilesystemMountRefusal;
 pub use super::filesystem_namespace_refusal::{FilesystemEntryKind, FilesystemNamespaceRefusal};
 pub use super::filesystem_operation_refusal::FilesystemOperationRefusal;
