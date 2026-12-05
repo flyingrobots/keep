@@ -14,6 +14,10 @@ const INSTALL_ACTION: &str = "taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5
 const INSTALL_ACTION_PREFIX: &str = "taiki-e/install-action@";
 /// Job fields that would redirect where or how an install step executes.
 const OVERRIDING_JOB_FIELDS: &[&str] = &["env", "defaults", "container"];
+/// The only job-level keys a covered job may carry: the ones the committed
+/// jobs use. Any other key is refused, because the contract cannot say what
+/// an unread key does to whether, where or how the reviewed steps run.
+const REVIEWED_JOB_KEYS: &[&str] = &["name", "runs-on", "steps"];
 /// A `run` body containing this word is treated as installing a tool.
 const INSTALL_WORD: &str = "install";
 /// The only runner the covered jobs may select.
@@ -31,9 +35,10 @@ struct ToolInstallJob {
     subject: &'static str,
     /// Diagnostic location of the job's runner selection.
     runs_on_field: &'static str,
-    /// Job keys that must be absent, each with its diagnostic location. A
-    /// job-level `if` is among them: a false condition skips the reviewed
-    /// installs and every check in the job, so the jobs run unconditionally.
+    /// Job keys refused with their observed value, each with its diagnostic
+    /// location. [`REVIEWED_JOB_KEYS`] refuses them too; these keep the
+    /// more precise diagnostic. A job-level `if` is among them: a false
+    /// condition skips the reviewed installs and every check in the job.
     absent_fields: &'static [(&'static str, &'static str)],
     /// Diagnostic location of an action reference in the job.
     action_field: &'static str,
@@ -115,6 +120,7 @@ fn admit_job(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), DocumentationE
         ));
     }
     admit_job_shape(reviewed, job)?;
+    admit_job_keys(reviewed, job)?;
     let mut installs = 0_usize;
     for step in steps {
         if step["uses"].is_badvalue() {
@@ -152,6 +158,30 @@ fn admit_job_shape(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), Document
     Ok(())
 }
 
+/// Refuses the first job-level key outside [`REVIEWED_JOB_KEYS`], in document
+/// order, naming it as the subject.
+fn admit_job_keys(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), DocumentationError> {
+    let Some(key) = first_field_outside(job, REVIEWED_JOB_KEYS) else {
+        return Ok(());
+    };
+    Err(DocumentationError::RepositoryContractAt {
+        path: CI_PATH,
+        subject: format!("{}.{key}", reviewed.subject),
+        requirement: "tool install job keys are exactly name, runs-on and steps",
+    })
+}
+
+/// Returns the first key of `mapping`, in document order, that is not in
+/// `reviewed`; `None` when every key is reviewed or `mapping` is no mapping.
+fn first_field_outside<'a>(mapping: &'a Yaml, reviewed: &[&str]) -> Option<&'a str> {
+    mapping.as_hash().and_then(|fields| {
+        fields
+            .keys()
+            .map(|field| field.as_str().unwrap_or("non-string key"))
+            .find(|field| !reviewed.contains(field))
+    })
+}
+
 /// Renders an observed YAML value for a diagnostic; `None` when it is absent.
 fn observed_text(value: &Yaml) -> Option<String> {
     if value.is_badvalue() {
@@ -160,6 +190,12 @@ fn observed_text(value: &Yaml) -> Option<String> {
         Some(text.to_owned())
     } else if let Some(flag) = value.as_bool() {
         Some(flag.to_string())
+    } else if let Some(integer) = value.as_i64() {
+        Some(integer.to_string())
+    } else if let Yaml::Real(text) = value {
+        Some(text.clone())
+    } else if value.is_null() {
+        Some("an empty value".to_owned())
     } else {
         Some("a non-scalar value".to_owned())
     }
@@ -181,13 +217,7 @@ fn admit_run(reviewed: &ToolInstallJob, step: &Yaml) -> Result<(), Documentation
     }
     // A reviewed body is only the reviewed command under the default shell,
     // environment and directory, so no other step field is admitted.
-    let unreviewed = step.as_hash().and_then(|fields| {
-        fields
-            .keys()
-            .map(|field| field.as_str().unwrap_or("non-string key"))
-            .find(|field| !matches!(*field, "name" | "run"))
-    });
-    let Some(field) = unreviewed else {
+    let Some(field) = first_field_outside(step, &["name", "run"]) else {
         return Ok(());
     };
     Err(DocumentationError::RepositoryContractAt {
