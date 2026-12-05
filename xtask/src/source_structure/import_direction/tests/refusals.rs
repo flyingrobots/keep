@@ -24,6 +24,12 @@ fn a_crate_that_no_longer_declares_a_governed_module_is_refused() {
 }
 
 #[test]
+fn a_crate_that_does_not_declare_the_reference_store_is_not_refused_for_it() {
+    let root = "mod adapters;\nmod authenticated_read;\nmod pipeline;\nmod store;\n";
+    assert_eq!(refusal(&[("src/lib.rs", root)]), None);
+}
+
+#[test]
 fn a_crate_that_no_longer_declares_the_adapter_module_is_refused() {
     let root = "mod authenticated_read;\nmod pipeline;\nmod reference;\nmod store;\n";
     assert_eq!(

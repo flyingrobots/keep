@@ -237,3 +237,10 @@ fn an_ungoverned_module_may_name_adapter_items() {
         "pub struct LayoutId;\nuse crate::adapters::policy::Policy;\nuse crate::ReadError;\n";
     assert_eq!(observed(&[("src/layout.rs", layout)]), names(&[]));
 }
+
+#[test]
+fn the_reference_store_may_name_adapter_items() {
+    let reference = "use crate::adapters::policy::Policy;\nuse crate::ReadError;\n\
+        fn f() -> super::adapters::read::ReadError { todo() }\n";
+    assert_eq!(observed(&[("src/reference.rs", reference)]), names(&[]));
+}
