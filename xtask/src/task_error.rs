@@ -11,6 +11,7 @@ use crate::fuzz_campaign::FuzzCampaignError;
 use crate::fuzz_seed_corpus::FuzzSeedError;
 use crate::golden_file_worldline::GoldenError;
 use crate::protocol_conformance::ConformanceError;
+use crate::resource_profile::ResourceProfileError;
 use crate::source_structure::SourceStructureError;
 
 pub(super) enum TaskError {
@@ -24,6 +25,7 @@ pub(super) enum TaskError {
     InvalidCommandEncoding,
     InvalidExtraArgumentEncoding,
     RepositoryRoot,
+    ResourceProfile(ResourceProfileError),
     SourceStructure(SourceStructureError),
     UnexpectedArgument(String),
     UnknownCommand(String),
@@ -53,6 +55,7 @@ impl fmt::Display for TaskError {
                 formatter.write_str("unexpected xtask argument is not valid Unicode")
             }
             Self::RepositoryRoot => formatter.write_str("xtask manifest has no repository parent"),
+            Self::ResourceProfile(error) => write!(formatter, "{error}"),
             Self::SourceStructure(error) => write!(formatter, "{error}"),
             Self::UnexpectedArgument(argument) => {
                 formatter.write_str("unexpected xtask argument `")?;
@@ -68,7 +71,8 @@ impl fmt::Display for TaskError {
                 "usage: cargo xtask \
                  <benchmark-baseline|cdc-profile-conformance-check|\
                  chunk-id-conformance-check|conformance-check|\
-                 documentation-integrity-check|documentation-refusal-check|\
+                 documentation-integrity-check|documentation-policy-profile|\
+                 documentation-refusal-check|\
                  durability-crash-matrix|\
                  golden-file-worldline-check|\
                  prepare-fuzz-corpus|fuzz|\
@@ -88,6 +92,7 @@ impl Error for TaskError {
             Self::FuzzCampaign(error) => Some(error),
             Self::FuzzSeed(error) => Some(error),
             Self::Golden(error) => Some(error),
+            Self::ResourceProfile(error) => Some(error),
             Self::SourceStructure(error) => Some(error),
             Self::InvalidCommandEncoding
             | Self::InvalidExtraArgumentEncoding
@@ -138,6 +143,12 @@ impl From<FuzzSeedError> for TaskError {
 impl From<GoldenError> for TaskError {
     fn from(error: GoldenError) -> Self {
         Self::Golden(error)
+    }
+}
+
+impl From<ResourceProfileError> for TaskError {
+    fn from(error: ResourceProfileError) -> Self {
+        Self::ResourceProfile(error)
     }
 }
 
