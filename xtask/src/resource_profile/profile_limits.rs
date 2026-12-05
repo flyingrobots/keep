@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 use std::time::Duration;
 
 use super::address_space_ceiling::{AddressSpaceCeiling, MemoryCeiling};
-use super::error::ResourceProfileError;
+use super::error::{ProfileArgument, ResourceProfileError};
 
 /// The deadline and memory ceiling enforced on one profiled test.
 #[derive(Clone, Copy)]
@@ -20,7 +20,7 @@ impl ProfileLimits {
             deadline
                 .parse::<NonZeroU64>()
                 .map_err(|_| ResourceProfileError::InvalidArgument {
-                    argument: "deadline",
+                    argument: ProfileArgument::Deadline,
                     observed: Some(deadline.to_owned()),
                 })?;
         Ok(Self {

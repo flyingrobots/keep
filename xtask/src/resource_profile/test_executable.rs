@@ -7,6 +7,8 @@
 #[path = "../documentation_integrity/node_toolchain/unique_json.rs"]
 mod unique_json;
 
+use std::error::Error;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -14,6 +16,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::bounded_process::{self, CaptureLimits, ProcessOutput};
+use crate::diagnostic::escaped_controls;
 
 use super::error::ResourceProfileError;
 
@@ -31,6 +34,67 @@ pub(crate) struct TestTarget {
     pub(crate) selector: &'static str,
     /// The target name.
     pub(crate) name: &'static str,
+}
+
+/// Why a profiled test executable could not be built, identified or listed.
+pub(crate) enum TestExecutableRefusal {
+    /// Cargo's artifact report names more than one test executable.
+    Ambiguous { target: String },
+    /// Cargo exited unsuccessfully; its bounded standard error is retained.
+    BuildFailed { stderr: String },
+    /// The executable exited unsuccessfully when asked to list its tests.
+    ListingFailed { code: Option<i32> },
+    /// One artifact-report line is not duplicate-free JSON.
+    MalformedReport { source: serde_json::Error },
+    /// Cargo's artifact report names no test executable for the target.
+    Missing { target: String },
+    /// A stream that must be UTF-8 is not.
+    NotUnicode { stream: &'static str },
+}
+
+impl fmt::Display for TestExecutableRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ambiguous { target } => {
+                formatter.write_str("cargo reported more than one test executable for `")?;
+                escaped_controls(formatter, target)?;
+                formatter.write_str("`")
+            }
+            Self::BuildFailed { stderr } => {
+                write!(
+                    formatter,
+                    "cargo failed to build the profiled test executable\n{stderr}"
+                )
+            }
+            Self::ListingFailed { code } => write!(
+                formatter,
+                "the profiled test executable refused to list its tests (exit code {code:?})"
+            ),
+            Self::MalformedReport { source } => {
+                write!(formatter, "cargo's artifact report is malformed: {source}")
+            }
+            Self::Missing { target } => {
+                formatter.write_str("cargo reported no test executable for `")?;
+                escaped_controls(formatter, target)?;
+                formatter.write_str("`")
+            }
+            Self::NotUnicode { stream } => write!(formatter, "{stream} is not UTF-8"),
+        }
+    }
+}
+
+impl TestExecutableRefusal {
+    /// Returns the preserved parser failure, when one exists.
+    pub(super) fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::MalformedReport { source } => Some(source),
+            Self::Ambiguous { .. }
+            | Self::BuildFailed { .. }
+            | Self::ListingFailed { .. }
+            | Self::Missing { .. }
+            | Self::NotUnicode { .. } => None,
+        }
+    }
 }
 
 /// Builds the target's debug test executable and returns its exact path.
@@ -60,37 +124,42 @@ pub(crate) fn build(
         source,
     })?;
     if !output.succeeded {
-        return Err(refused(format!(
-            "cargo failed to build it: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )));
+        return Err(TestExecutableRefusal::BuildFailed {
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+        .into());
     }
-    reported_executable(&output.stdout, target.name)
+    Ok(reported_executable(&output.stdout, target.name)?)
 }
 
 /// Selects the one test executable Cargo's artifact report names for a target.
+///
+/// Every line must be duplicate-free JSON. A line counts when it is a
+/// `compiler-artifact` for the named target built under the test profile and
+/// carries an executable path; all other messages are ignored.
 pub(super) fn reported_executable(
     report: &[u8],
     target: &str,
-) -> Result<PathBuf, ResourceProfileError> {
-    let report = std::str::from_utf8(report)
-        .map_err(|_| refused(String::from("cargo's artifact report is not UTF-8")))?;
+) -> Result<PathBuf, TestExecutableRefusal> {
+    let report = std::str::from_utf8(report).map_err(|_| TestExecutableRefusal::NotUnicode {
+        stream: "cargo's artifact report",
+    })?;
     let mut executables = Vec::new();
     for line in report.lines().filter(|line| !line.is_empty()) {
         let message = unique_json::parse(line)
-            .map_err(|source| refused(format!("cargo's artifact report is malformed: {source}")))?;
+            .map_err(|source| TestExecutableRefusal::MalformedReport { source })?;
         if let Some(executable) = test_executable(&message, target) {
             executables.push(PathBuf::from(executable));
         }
     }
     match (executables.pop(), executables.is_empty()) {
         (Some(executable), true) => Ok(executable),
-        (Some(_), false) => Err(refused(format!(
-            "cargo reported more than one test executable for `{target}`"
-        ))),
-        (None, _) => Err(refused(format!(
-            "cargo reported no test executable for `{target}`"
-        ))),
+        (Some(_), false) => Err(TestExecutableRefusal::Ambiguous {
+            target: target.to_owned(),
+        }),
+        (None, _) => Err(TestExecutableRefusal::Missing {
+            target: target.to_owned(),
+        }),
     }
 }
 
@@ -117,15 +186,17 @@ pub(crate) fn list(executable: &Path) -> Result<Vec<String>, ResourceProfileErro
             action: "list the profiled test executable",
             source,
         })?;
-    listed_tests(&output)
+    Ok(listed_tests(&output)?)
 }
 
-fn listed_tests(output: &ProcessOutput) -> Result<Vec<String>, ResourceProfileError> {
+fn listed_tests(output: &ProcessOutput) -> Result<Vec<String>, TestExecutableRefusal> {
     if !output.succeeded {
-        return Err(refused(String::from("it refused to list its tests")));
+        return Err(TestExecutableRefusal::ListingFailed { code: output.code });
     }
-    let listing = std::str::from_utf8(&output.stdout)
-        .map_err(|_| refused(String::from("its test listing is not UTF-8")))?;
+    let listing =
+        std::str::from_utf8(&output.stdout).map_err(|_| TestExecutableRefusal::NotUnicode {
+            stream: "the test listing",
+        })?;
     Ok(listing
         .lines()
         .filter_map(|line| line.strip_suffix(LISTED_TEST_SUFFIX))
@@ -133,6 +204,12 @@ fn listed_tests(output: &ProcessOutput) -> Result<Vec<String>, ResourceProfileEr
         .collect())
 }
 
-const fn refused(reason: String) -> ResourceProfileError {
-    ResourceProfileError::TestExecutable { reason }
+impl From<TestExecutableRefusal> for ResourceProfileError {
+    fn from(refusal: TestExecutableRefusal) -> Self {
+        Self::TestExecutable(refusal)
+    }
 }
+
+#[cfg(test)]
+#[path = "test_executable_tests.rs"]
+mod tests;

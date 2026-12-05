@@ -9,6 +9,7 @@ use crate::bounded_process::ProcessError;
 use crate::diagnostic::escaped_controls;
 
 use super::address_space_ceiling::AddressSpaceCeiling;
+use super::test_executable::TestExecutableRefusal;
 
 /// A typed refusal from declaring, staging or launching a profiled test.
 pub(crate) enum ResourceProfileError {
@@ -34,7 +35,7 @@ pub(crate) enum ResourceProfileError {
     EnvironmentUnavailable { variable: &'static str },
     /// A launcher or stage argument is absent or outside its admitted form.
     InvalidArgument {
-        argument: &'static str,
+        argument: ProfileArgument,
         observed: Option<String>,
     },
     /// The profiled child died on an allocation its declared ceiling refused.
@@ -54,8 +55,8 @@ pub(crate) enum ResourceProfileError {
         action: &'static str,
         source: io::Error,
     },
-    /// The test executable could not be built or identified exactly once.
-    TestExecutable { reason: String },
+    /// The test executable could not be built, identified or listed.
+    TestExecutable(TestExecutableRefusal),
     /// The profiled test ran and failed; its own output is retained.
     TestFailed {
         test: String,
@@ -63,6 +64,45 @@ pub(crate) enum ResourceProfileError {
         stdout: String,
         stderr: String,
     },
+}
+
+/// One argument of the hidden launcher and stage subcommands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ProfileArgument {
+    /// The address-space ceiling in bytes, or `undeclared`.
+    Ceiling,
+    /// The per-test deadline in milliseconds.
+    Deadline,
+    /// The libtest executable that contains the test.
+    Executable,
+    /// An argument beyond the admitted form.
+    Extra,
+    /// The program the stage becomes.
+    Program,
+    /// The exact libtest name.
+    TestName,
+}
+
+impl ProfileArgument {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Ceiling => "ceiling",
+            Self::Deadline => "deadline",
+            Self::Executable => "executable",
+            Self::Extra => "extra argument",
+            Self::Program => "program",
+            Self::TestName => "test name",
+        }
+    }
+
+    const fn requirement(self) -> &'static str {
+        match self {
+            Self::Ceiling => "is neither a positive byte count nor `undeclared`",
+            Self::Deadline => "is not a positive millisecond count",
+            Self::Extra => "is not admitted",
+            Self::Executable | Self::Program | Self::TestName => "is not valid Unicode",
+        }
+    }
 }
 
 impl fmt::Debug for ResourceProfileError {
@@ -74,10 +114,22 @@ impl fmt::Debug for ResourceProfileError {
 impl fmt::Display for ResourceProfileError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::CeilingNotEnforceable { .. }
-            | Self::CeilingRefused { .. }
-            | Self::DeadlineExceeded { .. }
-            | Self::MemoryCeilingExceeded { .. } => limit(formatter, self),
+            Self::CeilingNotEnforceable { ceiling } => write!(
+                formatter,
+                "a {ceiling} address-space ceiling is not enforceable on this platform"
+            ),
+            Self::CeilingRefused { ceiling, source } => write!(
+                formatter,
+                "the operating system refused a {ceiling} address-space ceiling: {source}"
+            ),
+            Self::DeadlineExceeded { test, deadline } => {
+                exceeded(formatter, test, format_args!("{deadline:?} deadline"))
+            }
+            Self::MemoryCeilingExceeded { test, ceiling } => exceeded(
+                formatter,
+                test,
+                format_args!("{ceiling} address-space ceiling"),
+            ),
             Self::DeclaredSetDrift {
                 missing,
                 undeclared,
@@ -94,7 +146,7 @@ impl fmt::Display for ResourceProfileError {
                 "resource-profile environment variable `{variable}` is unavailable"
             ),
             Self::InvalidArgument { argument, observed } => {
-                invalid_argument(formatter, argument, observed.as_deref())
+                invalid_argument(formatter, *argument, observed.as_deref())
             }
             Self::NoTestExecuted { test } => {
                 named(formatter, test)?;
@@ -102,10 +154,7 @@ impl fmt::Display for ResourceProfileError {
             }
             Self::Process { action, source } => write!(formatter, "cannot {action}: {source}"),
             Self::Runner { action, source } => write!(formatter, "cannot {action}: {source}"),
-            Self::TestExecutable { reason } => {
-                formatter.write_str("cannot identify the profiled test executable: ")?;
-                escaped_controls(formatter, reason)
-            }
+            Self::TestExecutable(refusal) => write!(formatter, "{refusal}"),
             Self::TestFailed {
                 test,
                 code,
@@ -116,26 +165,13 @@ impl fmt::Display for ResourceProfileError {
     }
 }
 
-fn limit(formatter: &mut fmt::Formatter<'_>, error: &ResourceProfileError) -> fmt::Result {
-    match error {
-        ResourceProfileError::CeilingNotEnforceable { ceiling } => write!(
-            formatter,
-            "a {ceiling} address-space ceiling is not enforceable on this platform"
-        ),
-        ResourceProfileError::CeilingRefused { ceiling, source } => write!(
-            formatter,
-            "the operating system refused a {ceiling} address-space ceiling: {source}"
-        ),
-        ResourceProfileError::DeadlineExceeded { test, deadline } => {
-            named(formatter, test)?;
-            write!(formatter, " exceeded its {deadline:?} deadline")
-        }
-        ResourceProfileError::MemoryCeilingExceeded { test, ceiling } => {
-            named(formatter, test)?;
-            write!(formatter, " exceeded its {ceiling} address-space ceiling")
-        }
-        _ => Ok(()),
-    }
+fn exceeded(
+    formatter: &mut fmt::Formatter<'_>,
+    test: &str,
+    limit: fmt::Arguments<'_>,
+) -> fmt::Result {
+    named(formatter, test)?;
+    write!(formatter, " exceeded its {limit}")
 }
 
 fn named(formatter: &mut fmt::Formatter<'_>, test: &str) -> fmt::Result {
@@ -163,20 +199,15 @@ fn drift(
 
 fn invalid_argument(
     formatter: &mut fmt::Formatter<'_>,
-    argument: &str,
+    argument: ProfileArgument,
     observed: Option<&str>,
 ) -> fmt::Result {
     let Some(observed) = observed else {
-        return write!(formatter, "resource-profile {argument} is missing");
+        return write!(formatter, "resource-profile {} is missing", argument.name());
     };
-    write!(formatter, "resource-profile {argument} `")?;
+    write!(formatter, "resource-profile {} `", argument.name())?;
     escaped_controls(formatter, observed)?;
-    formatter.write_str(match argument {
-        "deadline" => "` is not a positive millisecond count",
-        "ceiling" => "` is neither a positive byte count nor `undeclared`",
-        "extra argument" => "` is not admitted",
-        _ => "` is not valid Unicode",
-    })
+    write!(formatter, "` {}", argument.requirement())
 }
 
 /// Renders the failing test's own streams verbatim, because a meaningful
@@ -213,8 +244,8 @@ impl Error for ResourceProfileError {
             | Self::InvalidArgument { .. }
             | Self::MemoryCeilingExceeded { .. }
             | Self::NoTestExecuted { .. }
-            | Self::TestExecutable { .. }
             | Self::TestFailed { .. } => None,
+            Self::TestExecutable(refusal) => refusal.source(),
         }
     }
 }

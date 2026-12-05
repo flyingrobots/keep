@@ -161,6 +161,45 @@ fn a_declared_ceiling_is_refused_where_it_cannot_be_enforced() -> Result<(), io:
     Ok(())
 }
 
+/// The stage is the process that applies the ceiling, so it refuses by itself
+/// even when something other than the launcher starts it.
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn the_stage_refuses_a_ceiling_it_cannot_apply() -> Result<(), io::Error> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["__resource-profile-stage", CEILING])
+        .arg(env::current_exe()?)
+        .output()?;
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "Error: a 536870912-byte address-space ceiling is not enforceable on this platform\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+    Ok(())
+}
+
+/// The stage lowers the hard limit, which an unprivileged process cannot
+/// raise: a second stage under the first is refused by the operating system.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_descendant_cannot_raise_the_ceiling_it_inherited() -> Result<(), io::Error> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["__resource-profile-stage", CEILING])
+        .arg(env!("CARGO_BIN_EXE_xtask"))
+        .args(["__resource-profile-stage", "1073741824"])
+        .arg(env::current_exe()?)
+        .output()?;
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "Error: the operating system refused a 1073741824-byte address-space ceiling: \
+         Operation not permitted (os error 1)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+    Ok(())
+}
+
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn the_documentation_profile_is_refused_where_its_ceilings_cannot_be_enforced()

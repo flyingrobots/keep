@@ -11,7 +11,7 @@ use std::os::unix::process::CommandExt;
 use std::process::Command;
 
 use super::address_space_ceiling::MemoryCeiling;
-use super::error::ResourceProfileError;
+use super::error::{ProfileArgument, ResourceProfileError};
 
 /// The hidden subcommand that selects this stage.
 pub(super) const COMMAND: &str = "__resource-profile-stage";
@@ -22,11 +22,11 @@ pub(super) const COMMAND: &str = "__resource-profile-stage";
 pub(super) fn run(
     mut arguments: impl Iterator<Item = OsString>,
 ) -> Result<Infallible, ResourceProfileError> {
-    let ceiling = MemoryCeiling::parse(&unicode("ceiling", arguments.next())?)?;
+    let ceiling = MemoryCeiling::parse(&unicode(ProfileArgument::Ceiling, arguments.next())?)?;
     let program = arguments
         .next()
         .ok_or(ResourceProfileError::InvalidArgument {
-            argument: "program",
+            argument: ProfileArgument::Program,
             observed: None,
         })?;
     ceiling.apply_to_current_process()?;
@@ -38,7 +38,7 @@ pub(super) fn run(
 }
 
 pub(super) fn unicode(
-    argument: &'static str,
+    argument: ProfileArgument,
     value: Option<OsString>,
 ) -> Result<String, ResourceProfileError> {
     value

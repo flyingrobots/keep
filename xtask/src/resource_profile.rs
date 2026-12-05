@@ -20,6 +20,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Instant;
 
+use error::ProfileArgument;
 pub(crate) use error::ResourceProfileError;
 use launch::{ProfiledTest, launch};
 use profile_limits::ProfileLimits;
@@ -87,19 +88,19 @@ pub(crate) fn run_documentation_policy(
 pub(crate) fn run_launch(
     mut arguments: impl Iterator<Item = OsString>,
 ) -> Result<(), ResourceProfileError> {
-    let deadline = stage::unicode("deadline", arguments.next())?;
-    let ceiling = stage::unicode("ceiling", arguments.next())?;
+    let deadline = stage::unicode(ProfileArgument::Deadline, arguments.next())?;
+    let ceiling = stage::unicode(ProfileArgument::Ceiling, arguments.next())?;
     let limits = ProfileLimits::parse(&deadline, &ceiling)?;
     let executable = arguments
         .next()
         .ok_or(ResourceProfileError::InvalidArgument {
-            argument: "executable",
+            argument: ProfileArgument::Executable,
             observed: None,
         })?;
-    let name = stage::unicode("test name", arguments.next())?;
+    let name = stage::unicode(ProfileArgument::TestName, arguments.next())?;
     if let Some(extra) = arguments.next() {
         return Err(ResourceProfileError::InvalidArgument {
-            argument: "extra argument",
+            argument: ProfileArgument::Extra,
             observed: Some(extra.to_string_lossy().into_owned()),
         });
     }

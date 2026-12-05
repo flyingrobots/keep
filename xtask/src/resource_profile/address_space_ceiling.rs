@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 
 use rustix::process::{Resource, Rlimit, setrlimit};
 
-use super::error::ResourceProfileError;
+use super::error::{ProfileArgument, ResourceProfileError};
 
 /// A positive byte count bounding one process's total virtual address space.
 ///
@@ -53,7 +53,7 @@ impl MemoryCeiling {
         raw.parse::<NonZeroU64>()
             .map(|bytes| Self::AddressSpace(AddressSpaceCeiling(bytes.get())))
             .map_err(|_| ResourceProfileError::InvalidArgument {
-                argument: "ceiling",
+                argument: ProfileArgument::Ceiling,
                 observed: Some(raw.to_owned()),
             })
     }
