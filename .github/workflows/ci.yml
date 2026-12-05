@@ -246,7 +246,7 @@ jobs:
           tool: cargo-deny@0.18.9,cargo-audit@0.22.0
 
       - name: Check dependency policy
-        run: cargo deny check
+        run: cargo deny --workspace check
 
       - name: Check fuzz dependency policy
         run: cargo deny --manifest-path fuzz/Cargo.toml check --config ../deny.toml

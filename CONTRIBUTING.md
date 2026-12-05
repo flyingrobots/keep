@@ -66,7 +66,7 @@ cargo clippy --workspace --all-targets --no-default-features --locked -- -D warn
 cargo test --workspace --all-features --locked
 cargo test --workspace --all-features --release --locked
 cargo test --workspace --doc --locked
-cargo deny check
+cargo deny --workspace check
 cargo audit
 ```
 
