@@ -49,6 +49,9 @@ mod durable_refusal_laws;
 #[path = "../segment_filesystem_stage/sandbox.rs"]
 mod durable_sandbox;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_unselected_corruption_laws.rs"]
+mod durable_unselected_corruption_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "../support/populated_store.rs"]
 #[allow(
     dead_code,
