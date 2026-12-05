@@ -23,7 +23,7 @@ use std::{
 };
 
 use super::{
-    attachment_listing::{self, Attachment, ListingError},
+    attachment_listing::{self, ListingError},
     hdiutil_invocation::{self, HdiutilFailure},
 };
 
@@ -93,7 +93,12 @@ pub(super) enum DetachError {
         refusals: Vec<EjectRefusal>,
     },
     /// `hdiutil` refused and the image's state explains neither refusal above.
-    Unclassified(HdiutilFailure),
+    Unclassified {
+        /// What `hdiutil` reported.
+        failure: HdiutilFailure,
+        /// The `hdiutil info` report read after the refusal.
+        listing: String,
+    },
     /// The image's state could not be read after a refusal.
     Listing(ListingError),
 }
@@ -111,7 +116,10 @@ impl fmt::Display for DetachError {
                     .iter()
                     .try_for_each(|refusal| write!(formatter, "\n{refusal}"))
             }
-            Self::Unclassified(failure) => write!(formatter, "{failure}"),
+            Self::Unclassified { failure, listing } => write!(
+                formatter,
+                "{failure}\nthe image is neither mounted nor attached in:\n{listing}"
+            ),
             Self::Listing(source) => write!(formatter, "after a refused detach: {source}"),
         }
     }
@@ -130,7 +138,85 @@ pub(super) fn detach(
     limit: EjectAttemptLimit,
     observer: &mut dyn FnMut(&EjectRefusal),
 ) -> Result<(), DetachError> {
-    // The unfixed behaviour behind the new seam: one invocation, no classification.
-    hdiutil_invocation::run(&["detach".as_ref(), volume.mount.as_os_str()])
-        .map_err(DetachError::Unclassified)
+    let Err(failure) = hdiutil_invocation::run(&["detach".as_ref(), volume.mount.as_os_str()])
+    else {
+        return Ok(());
+    };
+    let listing = attachment_listing::report().map_err(DetachError::Listing)?;
+    let attachment =
+        attachment_listing::find(&listing, volume.image).map_err(DetachError::Listing)?;
+    let Some(attachment) = attachment else {
+        return Err(DetachError::Unclassified { failure, listing });
+    };
+    if !attachment.mounts.is_empty() {
+        let holders = holders(&attachment.mounts);
+        return Err(DetachError::VolumeHeld { failure, holders });
+    }
+    let Some(device) = attachment.devices.first() else {
+        return Err(DetachError::Unclassified { failure, listing });
+    };
+    let unmounted = UnmountedImage {
+        image: volume.image,
+        device,
+        devices: &attachment.devices,
+    };
+    eject(unmounted, failure, limit, observer)
+}
+
+/// An image whose volume is unmounted and whose devices are still attached.
+#[derive(Clone, Copy)]
+struct UnmountedImage<'paths> {
+    image: &'paths Path,
+    /// The whole-image device, which an eject names.
+    device: &'paths Path,
+    devices: &'paths [PathBuf],
+}
+
+/// Asks again for the eject of an unmounted image until it is no longer attached.
+fn eject(
+    unmounted: UnmountedImage<'_>,
+    first: HdiutilFailure,
+    limit: EjectAttemptLimit,
+    observer: &mut dyn FnMut(&EjectRefusal),
+) -> Result<(), DetachError> {
+    let mut refusals = Vec::new();
+    let mut failure = first;
+    for attempt in 1..=limit.0.get() {
+        let refusal = EjectRefusal {
+            attempt,
+            failure,
+            holders: holders(unmounted.devices),
+        };
+        observer(&refusal);
+        refusals.push(refusal);
+        if attempt == limit.0.get() {
+            break;
+        }
+        match hdiutil_invocation::run(&["detach".as_ref(), unmounted.device.as_os_str()]) {
+            Ok(()) => return Ok(()),
+            Err(next) => failure = next,
+        }
+        // The eject may have completed between the refusal and this question.
+        if attachment_listing::attached(unmounted.image)
+            .map_err(DetachError::Listing)?
+            .is_none()
+        {
+            return Ok(());
+        }
+    }
+    Err(DetachError::DeviceHeld { refusals })
+}
+
+/// What `lsof` reports as open on `names`: a diagnostic, never a decision input.
+///
+/// Without privilege `lsof` lists only this user's processes, so an empty report
+/// does not show that nothing holds the names.
+fn holders(names: &[PathBuf]) -> String {
+    match Command::new("/usr/sbin/lsof").args(names).output() {
+        Ok(listed) if listed.stdout.is_empty() => {
+            "none visible to this user (lsof lists other users' processes only for root)".into()
+        }
+        Ok(listed) => String::from_utf8_lossy(&listed.stdout).into_owned(),
+        Err(source) => format!("lsof did not start: {source}"),
+    }
 }

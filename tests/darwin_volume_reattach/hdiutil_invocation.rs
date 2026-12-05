@@ -34,7 +34,18 @@ pub(super) enum HdiutilFailureCause {
 
 impl fmt::Display for HdiutilFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "hdiutil failed")
+        write!(formatter, "hdiutil")?;
+        for argument in &self.arguments {
+            write!(formatter, " {}", argument.display())?;
+        }
+        match &self.cause {
+            HdiutilFailureCause::NotStarted(source) => {
+                write!(formatter, " did not start: {source}")
+            }
+            HdiutilFailureCause::Refused { status, stderr } => {
+                write!(formatter, " failed with {status}: {}", stderr.trim_end())
+            }
+        }
     }
 }
 
@@ -48,12 +59,11 @@ impl std::error::Error for HdiutilFailure {}
 /// standard error of a run that reported failure.
 pub(super) fn output(arguments: &[&OsStr]) -> Result<String, HdiutilFailure> {
     let failure = |cause| HdiutilFailure {
-        arguments: Vec::new(),
+        arguments: arguments.iter().map(OsString::from).collect(),
         cause,
     };
     let finished = Command::new("/usr/bin/hdiutil")
         .args(arguments)
-        .stderr(std::process::Stdio::inherit())
         .output()
         .map_err(|source| failure(HdiutilFailureCause::NotStarted(source)))?;
     if finished.status.success() {
@@ -61,7 +71,7 @@ pub(super) fn output(arguments: &[&OsStr]) -> Result<String, HdiutilFailure> {
     }
     Err(failure(HdiutilFailureCause::Refused {
         status: finished.status,
-        stderr: String::new(),
+        stderr: String::from_utf8_lossy(&finished.stderr).into_owned(),
     }))
 }
 

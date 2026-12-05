@@ -78,9 +78,26 @@ fn image_path(line: &str) -> Option<&str> {
 ///
 /// Returns the `hdiutil info` failure, or the failure to examine `image`.
 pub(super) fn attached(image: &Path) -> Result<Option<Attachment>, ListingError> {
-    let listing = hdiutil_invocation::output(&["info".as_ref()]).map_err(ListingError::Hdiutil)?;
+    find(&report()?, image)
+}
+
+/// Reads the `hdiutil info` report.
+///
+/// # Errors
+///
+/// Returns the `hdiutil info` failure.
+pub(super) fn report() -> Result<String, ListingError> {
+    hdiutil_invocation::output(&["info".as_ref()]).map_err(ListingError::Hdiutil)
+}
+
+/// Finds the attachment of `image` in a report, as [`attached`] does.
+///
+/// # Errors
+///
+/// Returns the failure to examine `image`.
+pub(super) fn find(listing: &str, image: &Path) -> Result<Option<Attachment>, ListingError> {
     let wanted = fs::metadata(image).map_err(ListingError::Image)?;
-    Ok(parse(&listing).into_iter().find(|attachment| {
+    Ok(parse(listing).into_iter().find(|attachment| {
         fs::metadata(&attachment.image)
             .is_ok_and(|listed| listed.dev() == wanted.dev() && listed.ino() == wanted.ino())
     }))

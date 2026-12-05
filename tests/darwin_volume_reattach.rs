@@ -8,9 +8,13 @@
 //! It is inert otherwise. Portability means no record of the old number can matter;
 //! this law keeps that true on a real renumbered volume.
 //!
-//! The law starts from a freshly attached scratch volume and is not repeatable in
-//! place: after one run the occupier's number is the lowest free one, so a second
-//! run hands the volume its own number back.
+//! `st_dev` is the number of the volume's device node, and an attach takes the
+//! lowest free numbers. The oracle therefore needs the scratch volume to hold the
+//! lowest numbers when the law starts, as a volume attached once on a fresh runner
+//! does. The law is not repeatable in place: its own run leaves the volume on higher
+//! numbers with lower ones free, so in a second run the occupier takes those and the
+//! volume gets its own number back. The failed assertion reports the occupier's
+//! number to show which case occurred.
 //!
 //! The detach laws beside it state what the harness does when `hdiutil` refuses a
 //! detach; `darwin_volume_reattach/volume_detach.rs` owns that protocol.
@@ -151,10 +155,11 @@ fn a_reattached_volume_reopens_its_store() -> Result<(), Box<dyn Error>> {
     volume.attach()?;
 
     let after = fs::metadata(store.path())?;
+    let gap_number = fs::metadata(&occupier.mount)?.dev();
     assert_ne!(
         before.dev(),
         after.dev(),
-        "the volume kept its device number"
+        "the volume kept its device number; the occupier holds {gap_number}"
     );
     assert_eq!(before.ino(), after.ino());
     let reopened = load(store.path());
