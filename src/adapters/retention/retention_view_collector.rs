@@ -5,7 +5,7 @@ use std::fmt;
 use std::io;
 
 use super::ReaderAttemptLimit;
-pub use crate::retention::RetentionViewCoordinates;
+use crate::retention::RetentionViewCoordinates;
 
 #[cfg(test)]
 #[path = "retention_view_coordinate_law_tests.rs"]
