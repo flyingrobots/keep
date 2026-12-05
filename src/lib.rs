@@ -221,8 +221,8 @@ pub use layout::{
 pub use pipeline::{
     CancellationFlag, CancellationSignal, CopyError, CopyReceipt, NeverCancelled, StreamConsumer,
     TransferBounds, TransferError, TransferReceipt, TransferSegment, TransferSink, TransferSource,
-    TransferSourceError, TransferWindow, WriteSink, WriteSinkError, copy_layout, transfer_blob,
-    transfer_layout, transfer_layout_range, transfer_range,
+    TransferSourceError, TransferStop, TransferWindow, WriteSink, WriteSinkError, copy_layout,
+    transfer_blob, transfer_layout, transfer_layout_range, transfer_range,
 };
 pub use profile::{
     ProfileBoundary, RegisteredStorageProfile, StorageProfileAdmissionError, StorageProfileId,

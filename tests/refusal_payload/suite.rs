@@ -28,3 +28,5 @@ mod exact_record_laws;
 #[cfg(target_os = "macos")]
 #[path = "mount_refusal_laws.rs"]
 mod mount_refusal_laws;
+#[path = "transfer_stop_laws.rs"]
+mod transfer_stop_laws;
