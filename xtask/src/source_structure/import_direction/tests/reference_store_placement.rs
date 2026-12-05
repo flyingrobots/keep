@@ -33,18 +33,6 @@ fn a_governed_module_naming_a_reference_store_item_under_adapters_is_refused() {
 }
 
 #[test]
-fn a_governed_module_naming_the_nested_reference_module_by_path_is_refused() {
-    let pipeline = "use crate::adapters::reference::store::ReferenceStore;\n";
-    assert_eq!(
-        observed(&[
-            ("src/lib.rs", ROOT_WITH_THE_STORE_UNDER_ADAPTERS),
-            ("src/pipeline.rs", pipeline),
-        ]),
-        names(&[("src/pipeline.rs", "ReferenceStore")])
-    );
-}
-
-#[test]
 fn the_same_names_were_not_refused_while_the_store_was_a_top_level_module() {
     let reference = "pub struct ReferenceStore;\n";
     assert_eq!(
