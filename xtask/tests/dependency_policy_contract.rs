@@ -22,3 +22,19 @@ fn fuzz_only_license_exceptions_are_package_and_version_scoped() {
         assert!(POLICY.contains(exception), "missing {exception}");
     }
 }
+
+#[test]
+fn root_dependency_gate_checks_every_workspace_member() {
+    let steps: Vec<&str> = CI_WORKFLOW
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("run: cargo deny") && !line.contains("--manifest-path"))
+        .collect();
+
+    assert_eq!(steps, ["run: cargo deny --workspace check"]);
+}
+
+#[test]
+fn xtask_only_license_exception_is_package_and_version_scoped() {
+    assert!(POLICY.contains(r#"crate = "foldhash@0.2.0""#));
+}
