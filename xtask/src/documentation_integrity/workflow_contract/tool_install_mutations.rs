@@ -14,6 +14,14 @@ const DRIFTED_INSTALL_ACTION: &str =
     "taiki-e/install-action@0123456789abcdef0123456789abcdef01234567";
 const VECTOR_TOOL: &str = "          tool: b3sum@1.8.5\n";
 const POLICY_TOOLS: &str = "          tool: cargo-deny@0.18.9,cargo-audit@0.22.0\n";
+const RUNNER: &str = "    runs-on: ubuntu-latest\n";
+const STRACE_STEP_NAME: &str = "      - name: Install Linux syscall observation tool\n";
+const POLICY_INSTALL_STEP: &str = concat!(
+    "      - name: Install dependency policy tools\n",
+    "        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10\n",
+    "        with:\n",
+    "          tool: cargo-deny@0.18.9,cargo-audit@0.22.0\n",
+);
 const QUALITY_INSTALL_STEP: &str = concat!(
     "      - name: Install independent vector tool\n",
     "        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10\n",
@@ -112,5 +120,26 @@ fn assert_job_refusal(result: &Result<(), DocumentationError>, job: &str, expect
             }) if subject == job && *requirement == expected
         ),
         "expected `{expected}` at `{job}`; observed {result:?}"
+    );
+}
+
+/// Asserts a refusal that names one field with its expected and observed values.
+fn assert_value_refusal(
+    result: &Result<(), DocumentationError>,
+    field: &str,
+    expected: &str,
+    observed: &str,
+) {
+    assert!(
+        matches!(
+            result,
+            Err(DocumentationError::RepositoryValue {
+                path: CI_PATH,
+                field: refused,
+                expected: required,
+                observed: Some(found),
+            }) if *refused == field && *required == expected && found == observed
+        ),
+        "expected `{field}` to require {expected:?}, observing {observed:?}; observed {result:?}"
     );
 }
