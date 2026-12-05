@@ -1,0 +1,203 @@
+//! This module owns the import-direction law for core and port modules.
+//!
+//! The reference core, the content-store port, the pipeline and the shared
+//! read core must not name an adapter-owned item: neither a `crate::adapters`
+//! path nor any other name that resolves into that module, such as a
+//! crate-root re-export or a rename. Test modules are governed like any
+//! other, because the law evaluates no `cfg`. `import_direction/rationale.md`
+//! records the scope, the exception list and the blind spots.
+
+mod crate_modules;
+mod import_direction_error;
+mod import_exception;
+mod module_path;
+mod module_source;
+mod name_resolution;
+mod rust_token;
+mod use_tree;
+mod written_path;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
+
+use crate::repository_file::RepositoryRoot;
+
+use super::repository_path::RepositoryPath;
+use super::source_error::SourceStructureError;
+use crate_modules::{CrateModules, Module};
+use import_direction_error::AdapterImport;
+pub(crate) use import_direction_error::ImportDirectionError;
+use import_exception::{IMPORT_EXCEPTIONS, ImportException};
+use module_path::ModulePath;
+use name_resolution::GlobNames;
+use use_tree::ImportBinding;
+
+/// The file whose `mod` declarations root the crate's module tree.
+const CRATE_ROOT_FILE: &str = "src/lib.rs";
+/// The directory whose Rust sources belong to the crate.
+const CRATE_SOURCE_PREFIX: &str = "src/";
+/// The top-level module whose items no governed module may name.
+const ADAPTER_MODULE: &str = "adapters";
+/// The top-level modules that must depend inward.
+const GOVERNED_MODULES: [&str; 4] = ["authenticated_read", "pipeline", "reference", "store"];
+/// The name reported for a glob that reaches adapter names it cannot list.
+const UNBOUNDED_GLOB: &str = "*";
+/// Sources are held in memory while the tree resolves; none approaches this.
+const SOURCE_BYTE_LIMIT: u64 = 1 << 20;
+
+/// Selects the crate's own sources from the admitted source inventory.
+pub(super) fn crate_sources(modules: &[RepositoryPath]) -> Vec<RepositoryPath> {
+    modules
+        .iter()
+        .filter(|path| {
+            path.as_str().starts_with(CRATE_SOURCE_PREFIX)
+                && path.as_path().extension().is_some_and(|kind| kind == "rs")
+        })
+        .cloned()
+        .collect()
+}
+
+/// Reads the crate sources and holds them to the law and its exception list.
+pub(super) fn check(
+    source_root: &RepositoryRoot,
+    crate_sources: &[RepositoryPath],
+) -> Result<(), SourceStructureError> {
+    let mut sources = BTreeMap::new();
+    for relative in crate_sources {
+        let text = read_source(source_root, relative)?;
+        sources.insert(relative.as_str().to_owned(), text);
+    }
+    let observed = observed_adapter_imports(&sources)?;
+    admit(&observed, &IMPORT_EXCEPTIONS)?;
+    Ok(())
+}
+
+fn read_source(
+    source_root: &RepositoryRoot,
+    relative: &RepositoryPath,
+) -> Result<String, SourceStructureError> {
+    let source = super::admit_regular(source_root, relative.as_path(), None)?;
+    let mut bytes = Vec::new();
+    source
+        .file()
+        .take(SOURCE_BYTE_LIMIT.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| SourceStructureError::Inspect {
+            path: source.path().to_owned(),
+            source: error,
+        })?;
+    source.verify_current(source_root)?;
+    let file = relative.as_str().to_owned();
+    if u64::try_from(bytes.len()).map_or(true, |length| length > SOURCE_BYTE_LIMIT) {
+        return Err(ImportDirectionError::SourceTooLarge {
+            file,
+            maximum: SOURCE_BYTE_LIMIT,
+        }
+        .into());
+    }
+    String::from_utf8(bytes).map_err(|_| ImportDirectionError::SourceEncoding { file }.into())
+}
+
+/// Every adapter-owned name a governed module writes, by file.
+pub(super) fn observed_adapter_imports(
+    sources: &BTreeMap<String, String>,
+) -> Result<BTreeSet<AdapterImport>, ImportDirectionError> {
+    let modules = CrateModules::load(sources, CRATE_ROOT_FILE, ADAPTER_MODULE)?;
+    let declared = |module: &'static str| {
+        modules
+            .modules
+            .get(&ModulePath::root())
+            .is_some_and(|root| root.children.contains(module))
+    };
+    if !declared(ADAPTER_MODULE) {
+        return Err(ImportDirectionError::AdapterModuleMissing {
+            module: ADAPTER_MODULE,
+        });
+    }
+    if let Some(module) = GOVERNED_MODULES
+        .into_iter()
+        .find(|module| !declared(module))
+    {
+        return Err(ImportDirectionError::GovernedModuleMissing { module });
+    }
+    let mut observed = BTreeSet::new();
+    let governed = modules.modules.iter().filter(|(path, _)| {
+        path.top_level()
+            .is_some_and(|top| GOVERNED_MODULES.contains(&top))
+    });
+    for (path, module) in governed {
+        if module.includes_source {
+            return Err(ImportDirectionError::IncludedSource {
+                file: module.file.clone(),
+            });
+        }
+        let names = adapter_names(&modules, path, module);
+        observed.extend(names.into_iter().map(|name| AdapterImport {
+            file: module.file.clone(),
+            name,
+        }));
+    }
+    Ok(observed)
+}
+
+/// The adapter-owned names one module writes in imports, paths and globs.
+fn adapter_names(modules: &CrateModules, path: &ModulePath, module: &Module) -> BTreeSet<String> {
+    let written = module
+        .imports
+        .iter()
+        .map(|import| &import.path)
+        .chain(&module.references);
+    let mut names: BTreeSet<String> = written
+        .filter_map(|written| modules.adapter_owned_name(path, written))
+        .collect();
+    let globs = module
+        .imports
+        .iter()
+        .filter(|import| import.binding == ImportBinding::Glob);
+    for glob in globs {
+        match modules.glob_adapter_names(path, &glob.path) {
+            GlobNames::Known(bound) => {
+                names.extend(bound.intersection(&module.identifiers).cloned());
+            }
+            GlobNames::Unbounded => {
+                names.insert(UNBOUNDED_GLOB.to_owned());
+            }
+        }
+    }
+    names
+}
+
+/// Holds the observed imports to the exception list, in both directions.
+pub(super) fn admit(
+    observed: &BTreeSet<AdapterImport>,
+    exceptions: &[ImportException],
+) -> Result<(), ImportDirectionError> {
+    let listed = |import: &AdapterImport| {
+        exceptions
+            .iter()
+            .any(|exception| exception.file == import.file && exception.name == import.name)
+    };
+    let occurs = |exception: &ImportException| {
+        observed
+            .iter()
+            .any(|import| exception.file == import.file && exception.name == import.name)
+    };
+    let unlisted: Vec<AdapterImport> = observed
+        .iter()
+        .filter(|import| !listed(import))
+        .cloned()
+        .collect();
+    let stale: Vec<ImportException> = exceptions
+        .iter()
+        .filter(|exception| !occurs(exception))
+        .copied()
+        .collect();
+    if unlisted.is_empty() && stale.is_empty() {
+        Ok(())
+    } else {
+        Err(ImportDirectionError::ExceptionsDisagree { unlisted, stale })
+    }
+}
+
+#[cfg(test)]
+mod tests;
