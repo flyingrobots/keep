@@ -49,20 +49,28 @@ The version is pinned for reproducibility, not for trust in a build. The conform
 - every action is the pinned checkout or the pinned `taiki-e/install-action` commit;
 - the install step runs exactly once, has only the fields `name`, `uses` and `with`, and its only input is `tool` with the exact list above, so `checksum` and `fallback` keep their defaults;
 - the job selects `runs-on: ubuntu-latest`;
-- the job sets no `if`, `permissions`, `continue-on-error`, `env`, `defaults` or `container`;
+- the job's only keys are `name`, `runs-on` and `steps`, which are the keys the committed jobs use;
 - a `run` command that contains the word `install` is the reviewed `strace` command, in a step whose only fields are `name` and `run`.
 
-A changed pin, tool input or runner, and a refused job key, report the field with its expected and observed values. A job-level `if`, `permissions` or `continue-on-error` is such a key; `env`, `defaults` and `container` are refused by one rule that names the job and not the key. The mutation laws are in `workflow_contract/tool_install_mutations.rs` and the directory beside it.
+The job-key rule is an allowlist. A key outside it is refused whatever it does, so the contract does not depend on knowing every key GitHub accepts. Three refusals report differently:
+
+| Job key | Refusal reports |
+| --- | --- |
+| `if`, `permissions`, `continue-on-error` | The key as `jobs.<job>.<key>`, expected `absent`, and the observed value. |
+| `env`, `defaults`, `container` | The job, under "tool install job does not override step execution". The key is not named. |
+| Any other key outside the three, such as `needs`, `concurrency`, `environment`, `strategy` or `timeout-minutes` | The key as `jobs.<job>.<key>`, under "tool install job keys are exactly name, runs-on and steps". |
+
+A changed pin, tool input or runner reports the field with its expected and observed values. The mutation laws are in `workflow_contract/tool_install_mutations.rs` and the directory beside it.
 
 ### What makes the installs run
 
-The table above describes installs that happen only if the job and its install steps run. The contract holds three conditions for that, and no more:
+The table under [Admitted use](#admitted-use) describes installs that happen only if the job and its install steps run. The contracts hold three conditions for that:
 
 - **Triggers.** The `documentation` job's contract, which reads the same workflow, requires the triggers to be exactly a push to `main` and every pull request.
-- **No job condition.** Neither job may carry a job-level `if`, whatever its value. The contract does not evaluate expressions, so `if: true` is refused as `if: false` is.
-- **No step condition on a reviewed install.** The install-action step admits only `name`, `uses` and `with`, and the reviewed `strace` step only `name` and `run`, so an `if` on either is refused.
+- **Only reviewed job-level keys.** Neither job may carry a job-level `if`, whatever its value: the contract does not evaluate expressions, so `if: true` is refused as `if: false` is. The allowlist also refuses the other job-level keys that can skip, hold, cancel or multiply a job. A `needs` matters most among them: GitHub skips a job whose dependency was skipped, and a skipped job reports no failure.
+- **No condition on a reviewed install step.** The install-action step admits only `name`, `uses` and `with`, and the reviewed `strace` step only `name` and `run`, so an `if` on either is refused.
 
-The contract does not hold the other ways GitHub can skip or stop a job; [Limits](#limits) lists them.
+These conditions do not make the jobs' checks run. [Limits](#limits) names gaps I know of; treat it as a list of examples, not as complete.
 
 ### Limits
 
@@ -70,7 +78,9 @@ The contract does not hold the other ways GitHub can skip or stop a job; [Limits
 - The `install` rule is a word match on each `run` body. Every other `run` step of these two jobs is unreviewed, unlike the `documentation` job's. Such a step can fetch an executable without the word `install`, for example with `curl`; replace an installed tool, for example by writing over `~/.cargo/bin/b3sum`; or write to `$GITHUB_ENV` or `$GITHUB_PATH` and so change what later steps run. The contract detects none of these.
 - Only a step that the `install` rule matches has its fields restricted. An unreviewed `run` step may set `shell`, `env`, `if` or `continue-on-error`.
 - The checkout step's inputs and other fields in these jobs are not checked, only its pin. A checkout step may carry an `if`.
-- Among job-level keys, `if` is the only skip the contract refuses. A `needs` on a job that fails or is skipped, a job-level `timeout-minutes`, and the workflow's `concurrency` group, which cancels a run in progress when a newer one starts, can each stop a covered job before its installs or checks finish. The contract reads none of them.
+- The contract requires the install action exactly once and nothing else to be present. A workflow that deletes the `strace` step, or the check steps that follow the install, is admitted.
+- The workflow-level `concurrency` group is not read. It cancels a run in progress when a newer one starts on the same ref.
+- The value of a job's `name` is not checked.
 - `strace` has no version pin. The observed run found 6.19 already present in the runner image.
 - The `macos` job installs no tool. The `fuzz-smoke` job is excluded: its `cargo-fuzz` and nightly toolchain versions come from `fuzz/campaign.env`, and this contract does not read that job. That job builds `cargo-fuzz` from source with its published lockfile; [the `cargo-fuzz` Rustix advisory finding](cargo-fuzz-rustix-xattr-advisory.md) records what that lockfile resolves.
 
@@ -94,7 +104,8 @@ Repeat this review when any of these changes:
 - the `taiki-e/install-action` commit, which can change the `cargo-binstall` version or add a `b3sum` manifest;
 - a tool, a tool version, or an install-action input;
 - the source or the integrity check of the `b3sum` binary;
-- a tool-install job changes its runner, or gains `if`, `permissions`, `continue-on-error`, `env`, `defaults`, a container, or a new action;
-- a tool-install job gains `needs` or `timeout-minutes`, or the workflow's `concurrency` setting changes, because the contract does not read them and each can keep the installs and checks from running;
+- a tool-install job changes its runner, or needs a job-level key other than `name`, `runs-on` and `steps`: the contract refuses the key until the allowlist in `tool_install.rs` and this record change together, so decide then what the key does to whether the installs and checks run;
+- a tool-install job gains a new action;
+- the workflow's `concurrency` setting changes, or a step is removed from either job, because the contract reads neither;
 - a `run` step is added to or changed in either job, because the contract reviews only bodies containing `install`: check by hand that it fetches or replaces no executable and writes neither `$GITHUB_ENV` nor `$GITHUB_PATH`;
 - a CI-installed tool crosses into production code, a public API, or a durable format.
