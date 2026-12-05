@@ -2,6 +2,7 @@
 
 use std::io::{self, Write};
 
+use super::SegmentStageObservationRefusal as Refusal;
 use super::{SealedSegment, SegmentStage, SegmentStageDurabilityEvent, SegmentStageObserver};
 
 /// A repository stage decorator whose observer never receives its inner stage.
@@ -28,14 +29,20 @@ impl<S: SegmentStage, O: SegmentStageObserver> Write for ObservedSegmentStage<S,
         let prefix = bytes.get(..allowed).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "observer write limit exceeds input",
+                Refusal::WriteLimitExceedsInput {
+                    requested: bytes.len(),
+                    allowed,
+                },
             )
         })?;
         let written = self.stage.write(prefix)?;
         if written > prefix.len() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "stage exceeded observed write limit",
+                Refusal::WriteExceedsLimit {
+                    allowed: prefix.len(),
+                    written,
+                },
             ));
         }
         self.observer.after_write(written).map_err(|source| {

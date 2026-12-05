@@ -65,8 +65,6 @@ pub use super::filesystem_store_record_refusal::StoreRecordRefusal;
 pub use super::filesystem_writer_lock::FilesystemWriterLock;
 pub use super::gc::*;
 pub use super::layout_decode_error::LayoutDecodeError;
-pub use super::layout_decode_policy::LayoutDecodePolicy;
-pub use super::layout_encode_error::LayoutEncodeError;
 pub use super::layout_id_binary_error::LayoutIdBinaryParseError;
 pub use super::layout_id_text_error::LayoutIdTextParseError;
 pub use super::layout_record::CanonicalLayoutRecord;
@@ -126,4 +124,7 @@ pub use crate::segment_digest::SegmentDigest;
 pub use super::filesystem_entry_identity::FilesystemEntryIdentity;
 pub use super::filesystem_namespace_refusal::{FilesystemEntryKind, FilesystemNamespaceRefusal};
 pub use super::filesystem_operation_refusal::FilesystemOperationRefusal;
+pub use super::filesystem_profile_refusal::FilesystemProfileRefusal;
 pub use super::reader_fence_refusal::ReaderFenceRefusal;
+#[cfg(feature = "repository-tasks")]
+pub use super::segment_stage_observation_refusal::SegmentStageObservationRefusal;

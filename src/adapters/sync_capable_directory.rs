@@ -8,6 +8,8 @@ use cap_fs_ext::{
 };
 use cap_std::fs::OpenOptions;
 
+use super::{FilesystemEntryKind, FilesystemOperationRefusal};
+
 pub(super) fn open(parent: &Dir, name: &str) -> io::Result<Dir> {
     let mut options = OpenOptions::new();
     options
@@ -16,10 +18,13 @@ pub(super) fn open(parent: &Dir, name: &str) -> io::Result<Dir> {
         .follow(FollowSymlinks::No)
         .nonblock(true);
     let file = parent.open_with(name, &options)?;
-    if !file.metadata()?.is_dir() {
+    let kind = file.metadata()?.file_type();
+    if !kind.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotADirectory,
-            "sync-capable target is not a directory",
+            FilesystemOperationRefusal::SyncTargetNotDirectory {
+                observed: FilesystemEntryKind::observed(kind),
+            },
         ));
     }
     Ok(Dir::from_std_file(file.into_std()))

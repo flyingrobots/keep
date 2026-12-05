@@ -1,8 +1,8 @@
 //! Checked flat-layout count, length, and host-width admission.
 
+use super::LayoutDecodeError;
 use super::layout_record_format::{CHECKSUM_LENGTH, record_length};
-use super::{LayoutDecodeError, LayoutDecodePolicy};
-use crate::layout::{LayoutEntryLimit, LayoutRecordLength};
+use crate::layout::{LayoutDecodePolicy, LayoutEntryLimit, LayoutRecordLength};
 
 pub(super) struct ValidatedFraming {
     pub(super) record_length: LayoutRecordLength,

@@ -13,7 +13,7 @@ use std::{
 use cap_fs_ext::DirExt;
 use cap_std::fs::{Dir as RawDirectory, File, Metadata, OpenOptions, ReadDir};
 
-use super::filesystem_entry_spelling;
+use super::{FilesystemOperationRefusal, filesystem_entry_spelling};
 
 #[derive(Debug)]
 pub(super) struct FilesystemDirectory(RawDirectory);
@@ -116,7 +116,7 @@ impl FilesystemDirectory {
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "protocol entry must be one normal component",
+                    FilesystemOperationRefusal::EntryNameNotOneComponent,
                 ));
             }
         };

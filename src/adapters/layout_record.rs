@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use super::{LayoutEncodeError, layout_record_encoder};
-use crate::layout::{AdmittedLayout, LayoutId};
+use super::layout_record_encoder;
+use crate::layout::{AdmittedLayout, LayoutEncodeError, LayoutId};
 
 /// Exact canonical bytes and identity for one admitted flat layout.
 ///

@@ -107,13 +107,12 @@ pub use adapters::{
     FilesystemRecoveryStageDiscardOpenError, FilesystemRecoveryStageDiscarder,
     FilesystemRecoveryStageError, FilesystemRetainedCatalogStages, FilesystemSegmentStage,
     FilesystemStoreAdmission, FilesystemStoreAdmissionError, FilesystemWriterLock,
-    LayoutDecodeError, LayoutDecodePolicy, LayoutEncodeError, LayoutIdBinaryParseError,
-    LayoutIdTextParseError, OpenedReusableSegment, PublicationHeadDecodeError,
-    RecoveryCatalogStage, RecoveryCatalogStageError, RecoveryEntryName, RecoveryEntryNameError,
-    RecoveryEntryRole, RecoveryInventory, RecoveryInventoryEntry, RecoveryInventoryError,
-    RecoveryInventoryLimit, RecoveryInventoryLimitError, RecoveryInventoryOperation,
-    RecoveryInventoryStorage, RecoveryNameClassificationError, RecoveryNameManifest,
-    RecoveryNamedEntry, RecoveryNamespace, RecoveryNextHeadFinalizationError,
+    LayoutDecodeError, LayoutIdBinaryParseError, LayoutIdTextParseError, OpenedReusableSegment,
+    PublicationHeadDecodeError, RecoveryCatalogStage, RecoveryCatalogStageError, RecoveryEntryName,
+    RecoveryEntryNameError, RecoveryEntryRole, RecoveryInventory, RecoveryInventoryEntry,
+    RecoveryInventoryError, RecoveryInventoryLimit, RecoveryInventoryLimitError,
+    RecoveryInventoryOperation, RecoveryInventoryStorage, RecoveryNameClassificationError,
+    RecoveryNameManifest, RecoveryNamedEntry, RecoveryNamespace, RecoveryNextHeadFinalizationError,
     RecoveryNextHeadFinalizationOutcome, RecoveryNextHeadFinalizationPlanError,
     RecoveryNextHeadFinalizationReadiness, RecoveryNextHeadFinalizationReceipt,
     RecoveryNextHeadFinalizationRequest, RecoveryNextHeadFinalizationStorage,
@@ -193,7 +192,10 @@ pub use adapters::{
 pub use adapters::{CatalogPublicationBoundary, CatalogPublicationObserver};
 #[cfg(feature = "repository-tasks")]
 #[doc(hidden)]
-pub use adapters::{ObservedSegmentStage, SegmentStageDurabilityEvent, SegmentStageObserver};
+pub use adapters::{
+    ObservedSegmentStage, SegmentStageDurabilityEvent, SegmentStageObservationRefusal,
+    SegmentStageObserver,
+};
 pub use adapters::{
     PreservedRetentionManifest, RetainedCatalogPublicationError, RetainedCatalogPublicationReceipt,
     RetainedCatalogPublicationStorage, RetainedClosureAdmission, RetentionEvidencePhase,
@@ -212,8 +214,9 @@ pub use chunk::{
 };
 pub use gc::{GcGeneration, GcGenerationError};
 pub use layout::{
-    AdmittedLayout, LayoutEntry, LayoutEntryLimit, LayoutEntryLimitError, LayoutId,
-    LayoutIdMismatch, LayoutRecordLength, LayoutValidationError, RangePlan, RangePlanError,
+    AdmittedLayout, LayoutDecodePolicy, LayoutEncodeError, LayoutEntry, LayoutEntryLimit,
+    LayoutEntryLimitError, LayoutId, LayoutIdMismatch, LayoutRecordLength, LayoutValidationError,
+    RangePlan, RangePlanError,
 };
 pub use pipeline::{
     CancellationFlag, CancellationSignal, CopyError, CopyReceipt, NeverCancelled, StreamConsumer,
@@ -252,5 +255,5 @@ pub use authenticated_read::{RangeReadReceipt, ReconstructionReceipt};
 
 pub use adapters::{
     FilesystemEntryIdentity, FilesystemEntryKind, FilesystemNamespaceRefusal,
-    FilesystemOperationRefusal, ReaderFenceRefusal,
+    FilesystemOperationRefusal, FilesystemProfileRefusal, ReaderFenceRefusal,
 };
