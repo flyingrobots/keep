@@ -46,21 +46,27 @@ mutation vectors of its own:
 - whether `true`, `false` and `null` exist;
 - member order for non-ASCII member names, with vectors that separate UTF-16
   order from UTF-8 byte order (no member name here is non-ASCII, so no vector
-  here tells them apart);
+  here tells the two member orders apart);
 - a nesting bound and a size bound that come from the caller and not from one
   record;
 - whether strings are normalized, and the treatment of unpaired surrogates in
   input;
+- golden vectors for the control-character escapes, which no witness can
+  carry;
 - where the encoder and parser live, since `xtask` is not a place a product
   crate may depend on.
 
-### Why the rules agree with RFC 8785
+### Why the rules follow RFC 8785
 
-Member order by UTF-16 code units and the string escaping rule are those of
-RFC 8785 sections 3.2.3 and 3.2.2.2. Parley-vous uses the same member order
-for its `inv` derivation. For the values this profile admits, its bytes are
-RFC 8785's bytes, so a witness can be reproduced by any JCS implementation
-and a later general profile built on RFC 8785 would not move them.
+Member order by UTF-16 code units and the string escaping rule are taken
+from RFC 8785 sections 3.2.3 and 3.2.2.2. Parley-vous uses the same member
+order for its `inv` derivation. The intent is that a witness's bytes are
+what an RFC 8785 implementation would write for the same value, so that a
+later general profile built on RFC 8785 would not move them.
+
+That intent is not a tested claim. No RFC 8785 implementation runs in the
+repository. What is checked is narrower and is stated on the format page:
+hand-written golden bytes, and `jq -cjS .` reproducing each golden witness.
 
 The profile does not adopt RFC 8785 whole. RFC 8785 serializes numbers as
 ECMAScript does, which needs a floating-point formatting algorithm Keep has
@@ -77,6 +83,19 @@ existing JSON reader, `unique_json`, parses into `serde_json::Value`, reports
 `serde_json::Error`, and accepts whitespace, any member order and `1.0` for
 `1`. It cannot name a noncanonical spelling. The writer here is about 100
 lines and the parser about 280, with no new dependency.
+
+### Control-character escapes are kept though unreachable
+
+Every field refuses control characters, so the writer's arms for `\b`, `\t`,
+`\n`, `\f`, `\r` and `\u00xx`, and the parser's matching arms, cannot be
+reached by any valid `1.0.0` witness. The alternative was to remove them and
+have the profile refuse those escapes outright. They are kept: the profile's
+string rule then stays the whole rule of RFC 8785 and does not change shape
+if a later record version admits a tab or a line feed in some field, and the
+parser can tell "an escape the profile does not write" from "a character
+this field does not admit", which are different refusals. The cost is code
+that no fixture exercises. One private law holds it to hand-written bytes,
+and the format page says that this is the only evidence.
 
 ## Why there is a decoder
 
@@ -95,6 +114,21 @@ Every noncanonical spelling known to the laws is refused earlier by name, so
 no law reaches that comparison. It stays as the guard that fails closed if a
 spelling was missed.
 
+### A witness is built from a policy, never from a claim
+
+A decoded witness carries a policy digest nobody verified. If a witness could
+be built from the claim inside another witness, bytes from outside could be
+turned into a record that looks computed. `ArchitectureWitness::new`
+therefore takes the `ArchitecturePolicy`, which computes its digest from its
+own inputs, and no public function accepts a `PolicyClaim`. The claim type
+itself is shared between the two origins; a separate type for a computed
+claim was not needed once the constructor stopped accepting claims.
+
+Taking the policy also lets the constructor check that every exception used
+is an entry of that policy's register, field for field. A decoder cannot
+check this, because the witness carries a digest of the register and not the
+register.
+
 ## Why the policy digest is not a hash of JSON
 
 The digest identifies a rule set. It is computed over length-prefixed binary
@@ -110,28 +144,62 @@ that the standard `b3sum` tool reproduces the digest from the fixture bytes.
 Every field of the preimage is either fixed-width or length-prefixed, and the
 two lists carry counts, so no two policies share a preimage.
 
+### Little-endian, unlike Keep's other preimages
+
+Keep's identity preimages and store formats write integers big-endian. This
+preimage writes them little-endian. That was not a considered choice: the
+first draft used the platform-common order, the golden digests were computed
+over it, and the review that noticed it asked for the difference to be
+stated. Nothing depends on the order. It is recorded here and on the format
+page so that an independent implementation does not assume Keep's usual
+order. Changing it is cheap until a witness is emitted, and after that it is
+a new domain string.
+
 ### What the policy contains
 
 The policy is everything that decides the verdict other than the source
 being checked. The format page lists each input and each exclusion with its
-reason. Two exclusions were choices:
+reason. These were choices:
 
-- **The checker version is outside the policy.** If it were inside, every
-  release of the checker would produce a new digest for unchanged rules, and
-  the digest would stop answering "were these two commits held to the same
-  rules". The rule version is inside instead. The cost is a discipline: a
-  change to what the mechanism reports that changes no other input must raise
-  the rule version. Nothing enforces that today.
+- **The crate root file is inside.** The resolver reads the module tree from
+  the `mod` declarations of one file. Pointing it at another file changes
+  which sources are checked at all, so it decides the verdict as much as the
+  source prefix does. It was first left out and added on review.
+- **The checker version is outside.** If it were inside, every release of
+  the checker would produce a new digest for unchanged rules, and the digest
+  would stop answering "were these two commits held to the same rules". The
+  rule version is inside instead. The cost is a discipline: a change to what
+  the mechanism reports that changes no other input must raise the rule
+  version. Nothing enforces that today.
 - **The adapter name set of the name-set law is outside.** That mechanism
   does not exist on `main`. When it lands it takes its own mechanism
   identifier, and the preimage layout for that identifier adds the name set.
   A digest is only comparable between witnesses of the same mechanism, and
   the mechanism identifier is the second field of the preimage, so the two
   layouts cannot collide.
+- **A register entry's rationale is outside,** as the next section explains.
 
 The bounds are inside because a bound turns a pass into a refusal: a tree
 that resolves within 1,000 lookups and one that needs 1,001 get different
 outcomes from the same rules.
+
+### The rule version is a `u32`
+
+The profile admits integers to 2^53 - 1. The record caps `rule_version` at
+4,294,967,295 because the preimage writes it as four bytes, and a value the
+witness could carry but the preimage could not would have no digest. Four
+bytes is far more than a hand-raised version needs; the width was chosen to
+match the preimage's other counts.
+
+### The mechanism identifier and rule version live in a test for now
+
+`keep.import-direction.resolver` and rule version `1` are policy inputs, but
+the resolver has no use for them until it emits a witness, and a constant
+with no production reader is dead code the lints refuse. They are stated in
+the one law that builds the policy from the resolver's constants. Emission
+(#283) moves them beside the resolver. Until then the format page's table of
+mechanism identifiers is the registry, and that law is what holds the
+committed digest to it.
 
 ## Record shape
 
@@ -172,6 +240,71 @@ name. The resolver reports a file and a name; it does not report a line. A
 a SHOULD of the ruling on the replacement mechanism. A mechanism that reports
 lines takes a new record version that adds the member and the sort key.
 
+### Exception entries are the register's
+
+The architectural exception register (issue #285) gives every exception a
+scope of one file and one name, an owner, a rationale, a retirement issue
+and an approving decision record. A witness's `exceptions_used` items and the
+policy preimage's register entries carry those fields under the register's
+own names: `file`, `name`, `owner`, `retirement_issue` and `approving_adr`.
+An earlier draft carried `file`, `name` and an `owner` that held an issue
+number, which matched nothing; aligning with the register before any fixture
+reached `main` cost a regeneration, and afterwards would have cost a record
+version.
+
+Two departures from the register's shape:
+
+- **`file` and `name` are not nested in a `scope` object.** Nesting would
+  take the record to four containers deep for one grouping that adds no
+  information. The names are still the register's.
+- **`rationale` is left out, of the witness and of the preimage.** It is
+  free prose. In a witness it would be the only unbounded natural-language
+  field, repeated in every witness that uses the entry. In the preimage it
+  would move the policy digest whenever somebody reworded a sentence, though
+  the rules had not changed. The durable statement of why an exception
+  exists is the decision record the entry cites, and `approving_adr` carries
+  its path. The register's own law requires that record to name the entry's
+  file and name.
+
+The witness bounds these fields and does not repeat the register's form
+rules (a login, `owner/repo#N`, a numbered file under `docs/adr/`). The
+register owns those rules and may change them; a witness that restated them
+would have to change with it. The constructor instead requires each
+exception used to equal an entry of the policy's register, which the
+register's law has already admitted.
+
+### Two ordering rules
+
+Members are ordered by UTF-16 code units, because that is RFC 8785's rule
+and Parley-vous's. Array items are ordered by UTF-8 bytes. The second rule
+is deliberate and is not an oversight of the first:
+
+- the array order is the record's own rule, about values, and the profile
+  only says "keep the order given". RFC 8785 has no array-sorting rule to
+  follow;
+- UTF-8 byte order is the order of Rust's `str` comparison and of the
+  `BTreeSet` the values are held in, of `LC_ALL=C sort`, and of the register,
+  which sorts its entries the same way. An emitter gets it without writing a
+  comparator, and a reviewer can check a fixture with standard tools;
+- UTF-16 order for values would need a custom comparator at every site that
+  builds a set, for no reader's benefit.
+
+The two orders disagree only where one string holds a character above U+FFFF
+at the position where the other holds one from U+E000 to U+FFFF. There, the
+golden witness `escaped.witness.json` pins the array rule by bytes, and a
+law refuses the same items in UTF-16 order.
+
+### Control characters are a written set
+
+No witness string holds U+0000 to U+001F or U+007F to U+009F. The first
+implementation used `char::is_control`, and the page said "U+0000 to U+001F
+and U+007F", so the page and the code disagreed about the C1 range. The
+decision is to refuse C1 as well: those characters have no visible form, and
+a path or a name that holds one cannot be read back by a person. The set is
+written as ranges in the code and on the page so that a change to the
+standard library's or Unicode's definition of a control character cannot
+move the format.
+
 ### Governed modules are names, not files
 
 `governed_modules` lists the top-level module names the policy governs,
@@ -188,6 +321,18 @@ The witness does not restate what the limitation is: the corpus does, and it
 outlives the mechanism. The alternative, a free-text description per
 limitation, could not be compared between witnesses.
 
+### The witness is the `value` of a result line
+
+Parley-vous specifies the members every line carries and lets a tool define
+the rest of its result line in its own schema. It defines no member for the
+result itself; `value` appears only in one example schema. Keep puts the
+witness under `value` and calls the line's event `result`, following that
+example. The reasons are that the canonical bytes are then one contiguous
+object a reader can lift out and hash or decode, and that the record's
+members cannot collide with present or future line members. No witness
+member reuses a line member's name in any case, so flattening later remains
+possible.
+
 ### Closed decoder, open schema
 
 Parley-vous schemas are open so that a minor version can add an optional
@@ -197,12 +342,22 @@ published schema file follows the Parley-vous convention and stays open. A
 `1.1.0` witness is therefore valid against a `1.1.0` schema and refused by
 this decoder until the decoder is extended.
 
+### The schema is documentation, and its lengths are characters
+
+The schema file exists so that a Parley-vous command can declare the record.
+No validator runs it. JSON Schema's `maxLength` counts characters; the
+decoder bounds UTF-8 bytes, because a byte bound is what limits the record's
+size. The two were not reconciled by converting the schema to a looser
+character count, since any character count either admits strings the decoder
+refuses or refuses strings the decoder admits. The page and the schema's
+description say that the decoder governs.
+
 ### The `$id`
 
 The schema's `$id` is
 `https://flyingrobots.dev/keep/schemas/keep.architecture.witness/1.0.0`,
-following the pattern Parley-vous uses for tool schemas. It is an identifier
-and is not required to be served.
+following the pattern Parley-vous uses for its own and for tool schemas
+under the same domain. It is an identifier and is not required to be served.
 
 ## Bounds
 
@@ -230,6 +385,10 @@ and the bound makes its stack use constant.
 - **Hash the witness's `governed_modules` and `exceptions_used` JSON as the
   digest.** It would cover only what was used, not the rules, and would hash
   serializer output.
+- **Remove the control-character escapes from the writer and parser.** See
+  above.
+- **A distinct type for a computed policy claim.** Unneeded once no public
+  constructor accepts a claim.
 
 ## Open questions
 
@@ -239,3 +398,5 @@ and the bound makes its stack use constant.
   the zoo's expected observations, so that it cannot be left stale.
 - Whether `checker_version` should name the commit of the checker and not
   only its package version, which is `0.0.0` today and distinguishes nothing.
+- Whether the preimage should be made big-endian, like Keep's others, before
+  the first witness is emitted.

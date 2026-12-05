@@ -46,7 +46,7 @@ refuses any other member and refuses the absence of any of these.
 | --- | --- | --- |
 | `checked_commit` | object | The commit the check ran against, and whether the tree matched it |
 | `checker_version` | string | The version of the program that ran the check |
-| `exceptions_used` | array of objects | Register entries that admitted a name the check observed |
+| `exceptions_used` | array of objects | Entries of the exception register that admitted a name the check observed |
 | `format` | string | Always `keep.architecture.witness` |
 | `format_version` | string | Always `1.0.0` |
 | `governed_modules` | array of strings | The top-level modules held to the law |
@@ -81,11 +81,31 @@ says how a later version adds one.
 
 ### `exceptions_used` items
 
+An item is one entry of the architectural exception register
+(`xtask/src/source_structure/exception_register.rs`), with the register's
+fields under the register's names. The register nests `file` and `name` in a
+scope; the witness writes them beside the other fields.
+
 | Member | Kind | Meaning |
 | --- | --- | --- |
-| `file` | string | Repository-relative path of the importing file |
-| `name` | string | The adapter-owned name as the file writes it |
-| `owner` | string | The issue that retires the exception |
+| `approving_adr` | string | Repository-relative path of the decision record that approves the entry |
+| `file` | string | Repository-relative path of the one file the entry covers |
+| `name` | string | The one adapter-owned name that file may write |
+| `owner` | string | The GitHub login of the maintainer who answers for the entry |
+| `retirement_issue` | string | The issue that removes the entry, written `owner/repo#N` |
+
+The register's `rationale` field is not carried. The
+[rationale](rationale.md#exception-entries-are-the-registers) says why.
+
+The witness bounds each member as the table under
+[Field bounds](#field-bounds) states. It does not repeat the register's own
+law, which holds `owner` to a login, `retirement_issue` to `owner/repo#N` and
+`approving_adr` to a numbered file under `docs/adr/` that names the entry.
+
+An array holds at most one entry for one `file` and `name`. A witness built
+from a policy must use only entries of that policy's register, each field
+equal; the constructor refuses any other with `ExceptionNotInRegister`. A
+decoder cannot check that, because a witness does not carry the register.
 
 ### `known_limitations` items
 
@@ -104,12 +124,25 @@ For the resolver the zoo records 17 of the first kind and 5 of the second.
 
 | Field | Bound |
 | --- | --- |
-| Every string | Not empty; no character from U+0000 to U+001F and no U+007F |
-| `file` | At most 1,024 bytes; a path under `keep.golden-file-worldline.path/v1` (relative, `/`-separated, no empty, `.` or `..` segment, no backslash, colon or NUL) |
-| `name`, `owner`, `corpus`, `fixture`, `mechanism`, `checker_version` | At most 255 bytes |
+| Every string | Not empty; no control character, as defined below |
+| `file`, `approving_adr` | At most 1,024 bytes; a path under `keep.golden-file-worldline.path/v1` (relative, `/`-separated, no empty, `.` or `..` segment, no backslash, colon or NUL) |
+| `name`, `owner`, `retirement_issue`, `corpus`, `fixture`, `mechanism`, `checker_version` | At most 255 bytes |
 | `governed_modules` items | At most 255 bytes; an ASCII Rust identifier, `[A-Za-z_][A-Za-z0-9_]*` |
 | `governed_modules` | At least one item |
 | The whole record | At most 61,440 bytes |
+
+**Control characters.** No string in a witness holds a code point from U+0000
+to U+001F or from U+007F to U+009F. That is 65 code points: the C0 controls,
+DELETE and the C1 controls. The set is this format's, written out here and
+in the code as a list of ranges; it does not follow any library's or any
+Unicode version's definition of "control". U+0020, U+007E and U+00A0 are
+admitted. A decoder refuses a string holding one of the 65 with
+`TextRefusal::ControlCharacter`.
+
+**Lengths are bytes.** Every length bound counts UTF-8 bytes. The schema
+file's `maxLength` keywords count characters, as JSON Schema defines them, so
+a string of non-ASCII characters can satisfy the schema and exceed the bound.
+The decoder governs.
 
 Strings are sequences of Unicode scalar values. Nothing is normalized: two
 paths that differ only in normalization form are two paths.
@@ -117,15 +150,25 @@ paths that differ only in normalization form are two paths.
 ### Array order
 
 Every array is in strictly ascending order, so it is sorted and has no
-repeated item. Items compare field by field as UTF-8 bytes:
+repeated item. Items compare field by field, each field as its UTF-8 bytes:
 
 - `governed_modules` by the module name;
 - `violations` by `file`, then `name`;
-- `exceptions_used` by `file`, then `name`, then `owner`;
+- `exceptions_used` by `file`, then `name`. One `file` and `name` appear at
+  most once, so those two fields decide the order;
 - `known_limitations` by `corpus`, then `fixture`, then `kind`.
 
 A decoder refuses an array that is not in this order. The order never comes
 from a filesystem or a hash map.
+
+This is a second ordering rule beside the profile's member order, and the
+two differ. Member names are ordered by UTF-16 code units; array items by
+UTF-8 bytes. They disagree for a character at or above U+E000 in the Basic
+Multilingual Plane compared with one outside it: U+FF5E is `EF BD 9E` in
+UTF-8 and `FF5E` in UTF-16, U+1F600 is `F0 9F 98 80` and `D83D DE00`, so
+U+FF5E sorts first in an array and would sort second as a member name. The
+golden witness `escaped.witness.json` holds exactly that pair. The
+[rationale](rationale.md#two-ordering-rules) says why there are two rules.
 
 ### Size bound
 
@@ -156,24 +199,45 @@ it is not Keep's general canonical JSON profile, which does not exist yet.
 - **Integers.** Shortest decimal form: `0`, or a digit from `1` to `9`
   followed by digits. No sign, fraction, exponent or leading zero. The
   largest admitted integer is 9,007,199,254,740,991, which is 2^53 - 1.
-- **Strings.** `"` is written `\"` and `\` is written `\\`. U+0008, U+0009,
-  U+000A, U+000C and U+000D are written `\b`, `\t`, `\n`, `\f` and `\r`. Every
-  other character below U+0020 is written `\u00` followed by two lowercase
-  hexadecimal digits. Every other character, U+007F and all non-ASCII
-  characters included, is written as itself in UTF-8. No other escape is
-  admitted: not `\/`, not `\u` for a character that has another form, not
-  uppercase hexadecimal, not a surrogate escape. This is the rule of RFC 8785
-  section 3.2.2.2.
-- **Array order.** Kept as given by the profile; the record's own rules above
-  fix it.
+- **Strings.** `"` is written `\"` and `\` is written `\\`. Every other
+  character a version `1.0.0` witness can hold is written as itself in
+  UTF-8, U+00A0 and all other non-ASCII characters included. No other escape
+  is admitted: not `\/`, not `\u` for a character that has another form, not
+  uppercase hexadecimal, not a surrogate escape.
+- **Array order.** The profile keeps the order given; the record's rules
+  above fix it.
 - **Nesting.** At most three containers deep, which is the depth of the
   record.
 - **Trailing bytes.** Refused.
 
-For the values the profile admits, its bytes are the bytes RFC 8785 (JCS)
-produces. The profile is narrower than RFC 8785: it has no number
-serialization rule beyond unsigned integers, and a decoder under it refuses
-noncanonical input where RFC 8785 only defines output.
+### Control-character escapes cannot occur in `1.0.0`
+
+The profile's full string rule also covers characters below U+0020: U+0008,
+U+0009, U+000A, U+000C and U+000D are written `\b`, `\t`, `\n`, `\f` and
+`\r`, and every other one is written `\u00` followed by two lowercase
+hexadecimal digits. The writer and the parser implement that, and a parser
+refuses a control character written raw.
+
+No field of record version `1.0.0` admits a control character, so **no valid
+witness contains any of those escapes**, and no golden witness can show one.
+A decoder that meets `\n` in a field parses it and then refuses the field.
+The arms exist so that the profile's string rule is whole. One private law,
+`control_characters_are_written_and_read_by_the_profile_string_rule`, holds
+them to bytes written by hand. That is the only evidence for them.
+
+### Relation to RFC 8785
+
+The member order and the string rule are taken from RFC 8785 (JCS), sections
+3.2.3 and 3.2.2.2. The profile is narrower: it has no number rule beyond
+unsigned integers, and its decoder refuses noncanonical input where RFC 8785
+only defines output.
+
+What is checked: the four golden witnesses were written by hand from the
+rules above and the encoder reproduces them, and `jq -cjS .` over each
+golden witness reproduces its bytes. `jq` sorts members by code point and is
+not a JCS implementation; for these ASCII member names the orders agree. No
+RFC 8785 implementation runs in this repository, so byte equality with RFC
+8785 is the design intent and is not a tested claim.
 
 ## Decoding
 
@@ -186,7 +250,7 @@ noncanonical input where RFC 8785 only defines output.
 3. It holds each object to exactly its members, each member to its kind, each
    vocabulary to its words, and each array to its order
    (`WitnessDecodeError`).
-4. It builds the witness through the same checked constructors a caller uses
+4. It builds the witness through the same field constructors a caller uses
    (`WitnessError`).
 5. It re-encodes the admitted witness and requires the bytes to equal the
    input (`WitnessDecodeError::NotCanonical`). No input is known to reach
@@ -196,6 +260,15 @@ A decoded `policy_digest` is a claim. The decoder checks its form, not that
 it is the digest of any policy. To verify it, build the policy and compare
 digests.
 
+### A decoded claim cannot build a witness
+
+`ArchitectureWitness::new` takes an `ArchitecturePolicy`, which computes its
+own digest. It does not take a `PolicyClaim`. A claim read out of a decoded
+witness has the same type as a computed one, but no public function builds a
+witness from a claim, so bytes from outside cannot be relabelled as a
+witness Keep computed. The emitter (#283) must keep it so: it builds every
+witness from the policy the check ran with, never from a decoded record.
+
 ## Policy digest
 
 The policy is everything that decides the verdict other than the source
@@ -204,9 +277,9 @@ JSON is never hashed.
 
 ### Preimage
 
-Integers are little-endian. `text` is a `u32` byte length followed by that
-many UTF-8 bytes. Lists are a `u32` count followed by the items in strictly
-ascending UTF-8 byte order.
+Integers are **little-endian**. `text` is a `u32` byte length followed by
+that many UTF-8 bytes. A list is a `u32` count followed by its items in
+strictly ascending order.
 
 | Order | Field | Encoding | Value on `main` |
 | --- | --- | --- | --- |
@@ -214,25 +287,42 @@ ascending UTF-8 byte order.
 | 2 | Mechanism identifier | `text` | `keep.import-direction.resolver` |
 | 3 | Rule version | `u32` | `1` |
 | 4 | Source prefix | `text` | `src/` |
-| 5 | Adapter module | `text` | `adapters` |
-| 6 | Governed modules | list of `text` | `authenticated_read`, `pipeline`, `store` |
-| 7 | Exception ceiling | `u32` | `0` |
-| 8 | Exception register | list of entries, each `text` file, `text` name, `text` owner, ordered by file, name, owner | empty |
-| 9 | Source byte bound | `u64` | `1048576` |
-| 10 | Module load bound | `u64` | `2000` |
-| 11 | Resolution depth bound | `u64` | `16` |
-| 12 | Resolution lookup bound | `u64` | `1000` |
-| 13 | Expanded segment bound | `u64` | `4096` |
+| 5 | Crate root file | `text` | `src/lib.rs` |
+| 6 | Adapter module | `text` | `adapters` |
+| 7 | Governed modules | list of `text`, ascending as UTF-8 bytes | `authenticated_read`, `pipeline`, `store` |
+| 8 | Exception ceiling | `u32` | `0` |
+| 9 | Exception register | list of entries, ascending by file then name as UTF-8 bytes; each entry is five `text` fields in the order file, name, owner, retirement issue, approving decision record | empty |
+| 10 | Source byte bound | `u64` | `1048576` |
+| 11 | Module load bound | `u64` | `2000` |
+| 12 | Resolution depth bound | `u64` | `16` |
+| 13 | Resolution lookup bound | `u64` | `1000` |
+| 14 | Expanded segment bound | `u64` | `4096` |
 
-The preimage for `main` is 181 bytes and its digest is
-`e7299037293952c5857803314d08d89f0a64a6964da1e3dadabd13ca5737f0c6`.
+The preimage for `main` is 195 bytes and its digest is
+`0fb27342c66f87d1d67424c608ed57b8aad3b276e30b1bd239374f79c266a28a`.
+
+The golden policy with one register entry (file
+`src/store/reference_port_tests.rs`, name `ReferenceStore`, owner
+`flyingrobots`, retirement issue `flyingrobots/keep#255`, decision record
+`docs/adr/0004-hexagonal-boundary-architecture.md`) and a ceiling of `1` has
+a preimage of 343 bytes and the digest
+`5fadecd8e6f37f0b0dc06e803d7da88a01fbb166480b3fd1bfae25d495b7e6a5`.
+
+**Byte order differs from Keep's other preimages.** The identity preimages
+of `BlobId`, `ChunkId` and `LayoutId` and the store formats use big-endian
+integers. This preimage uses little-endian. There is no technical reason for
+the difference: it was written that way first and the golden digests were
+computed over it. It is stated here so that nobody assumes Keep's usual
+order. The preimage is not a store format and shares no code with those.
 
 ### What is in the policy and what is not
 
 In, because changing it can change the verdict on unchanged source:
 
 - the mechanism and its rule version;
-- the boundary: the source prefix and the adapter module's name;
+- the boundary: the source prefix, the crate root file whose `mod`
+  declarations root the module tree the checker reads, and the adapter
+  module's name;
 - the governed modules;
 - the exception register, entry by entry, and its ceiling;
 - the five bounds that turn a pass into a refusal.
@@ -244,6 +334,8 @@ Out:
 - **The checker version.** It is a separate member. A rule change that alters
   what the mechanism reports raises the rule version, which is in the policy;
   a release that changes nothing about the rules does not move the digest.
+- **A register entry's rationale.** It is free prose that explains an entry
+  and does not decide what the entry admits.
 - **Known limitations.** They describe the mechanism's reach and do not
   decide a verdict.
 - **The adapter name set of the name-set law.** That mechanism does not exist
@@ -254,8 +346,8 @@ Out:
 
 A policy input left out of the preimage would make two different rule sets
 look identical. The law `changing_any_one_policy_input_changes_the_digest`
-enumerates the inputs and destructures the policy without a rest pattern, so
-a new input does not compile until it has a mutation there.
+changes each of 20 inputs in turn and destructures the policy without a rest
+pattern, so a new input does not compile until it has a mutation there.
 
 ### Mechanism identifiers
 
@@ -263,9 +355,14 @@ a new input does not compile until it has a mutation there.
 | --- | --- | --- |
 | `keep.import-direction.resolver` | `1` | The resolver under `xtask/src/source_structure/import_direction/` |
 
-No production code names the identifier or the rule version yet; the law
-that binds the committed digest to the resolver's constants states them
-(`xtask/src/source_structure/import_direction/tests/witness_policy.rs`).
+No production code names the identifier or the rule version yet. They are
+stated in one test, the law that binds the committed digest to the
+resolver's constants
+(`xtask/src/source_structure/import_direction/tests/witness_policy.rs`),
+until emission (#283) gives them a production home.
+
+`rule_version` is a `u32` in the preimage, so the record admits `0` to
+`4294967295` although the profile's integers reach 2^53 - 1.
 
 ## Carrying a witness on Parley-vous
 
@@ -273,22 +370,38 @@ The record is shaped to ride the Parley-vous protocol (specification v0.3)
 without redesign. Keep does not depend on Parley-vous and does not speak the
 protocol yet; that is issues
 [#277](https://github.com/flyingrobots/keep/issues/277) and
-[#278](https://github.com/flyingrobots/keep/issues/278). The assumptions made
-from the specification are:
+[#278](https://github.com/flyingrobots/keep/issues/278).
 
-- A tool's result is one line whose `value` member holds the tool's record
-  and whose `_schema` member holds the record's identifier and version. The
-  witness is that `value`.
-- A command declares the records it emits by `{ "id", "version" }` under
-  `emits` and publishes each schema in a `schema` line.
-  [`keep.architecture.witness.schema.json`](keep.architecture.witness.schema.json)
-  is that schema document: it describes the whole result line.
+What the specification says:
+
+- Every line carries `event`, `t`, `seq`, `run` and `_schema`, and
+  `_schema` is `{ "id", "version" }` naming the schema the line validates
+  against (section 1.3).
+- A command declares the message types it emits by `{ "id", "version" }`
+  under `emits`, and publishes each schema in a `schema` line (sections 4.1
+  to 4.3).
+- A tool may define its own result schema; a reader that ships no schema for
+  a tool-owned result must not validate it against another (section 4.6).
+- Every integer field has a maximum of 9,007,199,254,740,991.
 - A record whose UTF-8 serialization exceeds 65,536 bytes may move to a
-  sidecar. The witness bound keeps every witness on one line.
-- Every integer field has a maximum of 9,007,199,254,740,991. The profile has
-  the same maximum.
+  sidecar (section 5).
+
+What is Keep's choice:
+
+- **The witness sits under a member named `value`.** The specification
+  defines no `value` member and does not say where a tool's result goes in
+  its line. `value` appears once, in the example schema for
+  `theme-book.count` in section 4.2. Keep follows that example. The protocol
+  permits it, because a tool's result line is described by the tool's own
+  schema, and does not require it.
+- The line's `event` is `result`, also from that example.
+- [`keep.architecture.witness.schema.json`](keep.architecture.witness.schema.json)
+  describes the whole result line, with the witness as the schema of
+  `value`.
 - No witness member, at any depth, is named `event`, `t`, `seq`, `run`,
-  `value`, `_schema`, `inv`, `session`, `tool` or `v`.
+  `value`, `_schema`, `inv`, `session`, `tool` or `v`, so the record could be
+  flattened into a line later without a clash.
+- The witness bound keeps every witness on one line.
 
 Only the bytes of the `value` are canonical. The line around them belongs to
 Parley-vous, which fixes no canonical JSON for a line.
@@ -302,9 +415,8 @@ The schema is open, as Parley-vous schemas are: it does not set
 No JSON Schema validator runs in this repository, so nothing validates the
 golden witnesses against the schema file. The named check is the decoder:
 
-- `the_clean_fixture_decodes_to_its_typed_value`,
-  `the_violation_fixture_decodes_to_its_typed_value` and
-  `the_exception_fixture_decodes_to_its_typed_value` admit each golden
+- `the_clean_fixture_decodes_to_its_typed_value` and the three laws beside
+  it for the violation, exception and escaped fixtures admit each golden
   witness;
 - the laws in `xtask/src/architecture_witness/tests/schema_agreement.rs` hold
   the schema file to the decoder: each object declares and requires exactly
@@ -312,7 +424,8 @@ golden witnesses against the schema file. The named check is the decoder:
   version, vocabularies and rule-version maximum.
 
 Those laws compare names and vocabularies. They do not check the schema's
-`pattern`, `minLength` or `maxLength` keywords against the decoder's bounds.
+`pattern`, `minLength` or `maxLength` keywords against the decoder's bounds,
+and `maxLength` counts characters where the decoder counts bytes.
 
 ## Evidence
 
@@ -326,19 +439,23 @@ cargo test -p xtask --locked --bin xtask witness_policy
 
 | Claim | Law |
 | --- | --- |
-| Each golden witness re-encodes from its typed value to the committed bytes | `the_clean_witness_encodes_to_its_committed_bytes` and the two beside it |
+| Each golden witness re-encodes from its typed value to the committed bytes | `the_clean_witness_encodes_to_its_committed_bytes` and the three beside it |
+| `\"`, `\\`, a non-ASCII path and the UTF-8 array order are pinned by bytes | `the_escaped_witness_encodes_to_its_committed_bytes` |
+| An array in UTF-16 order where UTF-8 order differs is refused | `an_array_in_utf16_order_where_utf8_order_differs_is_refused` |
+| The control set is U+0000 to U+001F and U+007F to U+009F | the eight laws in `tests/text_alphabet.rs` |
 | The policy preimage is the committed bytes | `the_main_policy_preimage_is_the_committed_bytes` |
 | The policy digest is the committed golden value | `the_main_policy_digest_is_the_committed_golden_value` |
 | The digest is the digest of the constants the resolver runs with | `the_policy_the_resolver_runs_with_has_the_committed_digest` |
 | Changing any one policy input changes the digest | `changing_any_one_policy_input_changes_the_digest` |
+| A witness uses only entries of its policy's register | the laws in `tests/register_agreement.rs` |
 | Each noncanonical spelling is refused by name | the laws in `tests/canonical_json_refusals.rs` |
-| Each single-field mutation of a golden witness is refused by name | the laws in `tests/corruption.rs` |
+| Each single-field mutation of a golden witness is refused by name | the laws in `tests/member_corruption.rs` and `tests/finding_corruption.rs` |
 | Encode, decode, encode is stable | `every_generated_witness_survives_encode_decode_encode_unchanged` |
 | No single-byte change is admitted as a second spelling | `no_single_byte_change_to_a_fixture_is_admitted_as_another_spelling` |
 | The size bound is exact | `a_witness_exactly_at_the_size_bound_is_admitted_and_decodes` and `a_witness_one_byte_over_the_size_bound_is_refused_at_construction` |
 
 The decoder has a fuzz target, `fuzz/fuzz_targets/architecture_witness.rs`,
-seeded with the three golden witnesses.
+seeded with the four golden witnesses.
 
 ### What is not shown
 
@@ -347,9 +464,12 @@ seeded with the three golden witnesses.
   a source file and compares digests, because nothing reads source into a
   witness yet.
 - `WitnessDecodeError::NotCanonical` has no law that reaches it.
-- No law checks that `exceptions_used` is a subset of the policy's register
-  or that the violations and exceptions are disjoint. The emitter (#283) owes
-  both.
+- No law checks that the violations and the exceptions used are disjoint.
+  The emitter (#283) owes that.
+- The live-policy law reads the register and its ceiling as committed. It
+  does not run the register's own admission (`exception_ratchet::hold`), so
+  with a non-empty register it would not prove the entries were admitted.
 - The generated law uses four fixed seeds and 256 cases. It does not run with
   a random seed.
 - No fuzz campaign has run against the target outside hosted CI.
+- Byte equality with an RFC 8785 implementation is not tested.

@@ -55,7 +55,7 @@ graph. Its facade refuses inputs over one mebibyte before parsing; integration
 laws cover valid nested JSON, malformed bytes, excessive nesting, and duplicate
 members below an enclosing object and array.
 
-The `architecture_witness` seeds are the three golden witnesses under
+The `architecture_witness` seeds are the four golden witnesses under
 `conformance/architecture-witness/v1`. The target feeds arbitrary bytes through
 the strict decoder of the
 [Keep Architecture Witness](../docs/formats/architecture-witness/README.md)
