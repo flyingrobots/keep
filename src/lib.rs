@@ -71,7 +71,6 @@ mod gc;
 mod layout;
 mod pipeline;
 mod profile;
-mod reference;
 mod retention;
 mod segment_digest;
 mod store;
@@ -191,6 +190,10 @@ pub use adapters::{
 #[cfg(any(test, feature = "repository-tasks"))]
 #[doc(hidden)]
 pub use adapters::{CatalogPublicationBoundary, CatalogPublicationObserver};
+pub use adapters::{
+    IngestionAllocation, IngestionError, PublishError, PublishedBlob, ReferenceStagedContent,
+    ReferenceStore, ReferenceStoreCapacity, StagedBlob,
+};
 #[cfg(feature = "repository-tasks")]
 #[doc(hidden)]
 pub use adapters::{
@@ -226,10 +229,6 @@ pub use pipeline::{
 };
 pub use profile::{
     ProfileBoundary, RegisteredStorageProfile, StorageProfileAdmissionError, StorageProfileId,
-};
-pub use reference::{
-    IngestionAllocation, IngestionError, PublishError, PublishedBlob, ReferenceStagedContent,
-    ReferenceStore, ReferenceStoreCapacity, StagedBlob,
 };
 pub use retention::{
     LivenessGeneration, LivenessGenerationError, RegisteredRetentionProfile, RetentionAnchor,
