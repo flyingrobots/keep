@@ -142,3 +142,22 @@ fn dependency_policy_job_refuses_failure_tolerance() {
         "true",
     );
 }
+
+#[test]
+fn quality_job_refuses_a_job_condition() {
+    let workflow = mutate_quality(RUNNER, "    runs-on: ubuntu-latest\n    if: false\n");
+
+    assert_value_refusal(&admit(&workflow), "jobs.quality.if", "absent", "false");
+}
+
+#[test]
+fn dependency_policy_job_refuses_a_job_condition() {
+    let workflow = mutate_policy(RUNNER, "    runs-on: ubuntu-latest\n    if: false\n");
+
+    assert_value_refusal(
+        &admit(&workflow),
+        "jobs.dependency-policy.if",
+        "absent",
+        "false",
+    );
+}
