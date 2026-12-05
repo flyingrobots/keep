@@ -21,7 +21,7 @@ use crate::adapters::{CanonicalStoreFormatMarker, FilesystemStoreAdmission};
 
 /// Leaves `root` in the marker-linked state: `FORMAT` and `FORMAT.next` name
 /// one canonical inode beside the complete namespace.
-fn link_marker(root: &Path) -> TestResult<()> {
+pub(super) fn link_marker(root: &Path) -> TestResult<()> {
     drop(initialize(root)?);
     Ok(fs::hard_link(
         root.join("FORMAT"),
@@ -101,7 +101,7 @@ fn a_directory_at_the_marker_is_a_link_mismatch() -> TestResult<()> {
 /// Unix laws for a verification the filesystem fails after the marker was
 /// observed to be a regular file.
 #[cfg(unix)]
-mod failed_open {
+pub(super) mod failed_open {
     use std::os::unix::fs::PermissionsExt;
 
     use super::super::{StoreInitializationPrefix as Prefix, initialization_observation};
@@ -110,7 +110,7 @@ mod failed_open {
 
     /// Replaces `FORMAT` with a regular file of the canonical bytes that no
     /// one may open: its kind is observable, its inode and bytes are not.
-    fn make_marker_unreadable(root: &Path) -> io::Result<()> {
+    pub(in super::super) fn make_marker_unreadable(root: &Path) -> io::Result<()> {
         let marker = root.join("FORMAT");
         fs::remove_file(&marker)?;
         fs::write(&marker, CanonicalStoreFormatMarker::version_two().encoded())?;
@@ -121,7 +121,7 @@ mod failed_open {
     ///
     /// A superuser is not denied, so no open failure can be provoked this
     /// way and the law cannot run. It fails rather than pass unrun.
-    fn require_unprivileged_user(probe: &str) -> TestResult<()> {
+    pub(in super::super) fn require_unprivileged_user(probe: &str) -> TestResult<()> {
         if permission_denial_is_enforced(probe)? {
             Ok(())
         } else {
@@ -147,7 +147,9 @@ mod failed_open {
     }
 
     /// Requires an observation failure whose source is the kernel's `EACCES`.
-    fn require_denied_observation<T>(result: Result<T, Error>) -> TestResult<()> {
+    pub(in super::super) fn require_denied_observation<T>(
+        result: Result<T, Error>,
+    ) -> TestResult<()> {
         match result {
             Err(Error::Io {
                 phase: Phase::ObservePrefix,
