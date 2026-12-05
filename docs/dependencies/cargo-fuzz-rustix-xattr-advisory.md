@@ -113,7 +113,7 @@ Two alternatives were rejected:
 - **Drop `--locked`** so Cargo resolves Rustix 1.1.6. This removes an unreachable defect and gives up the fixed tool graph that [the fuzz dependency admission](libfuzzer-sys-0.4.13.md) relies on; every run could then resolve different versions of 100 packages.
 - **Install a prebuilt `cargo-fuzz`.** A binary's dependency versions cannot be read from this repository, which is a weaker position than the current one.
 
-The installed version is still inside the advisory's affected range. Moving `cargo-fuzz` to a release whose published lockfile resolves Rustix 1.1.6 or later is follow-up work that cannot start until upstream publishes such a release. This record does not change the pin.
+The installed version is still inside the advisory's affected range. Moving `cargo-fuzz` to a release whose published lockfile resolves Rustix 1.1.6 or later is owned by [issue #247](https://github.com/flyingrobots/keep/issues/247), which is blocked until upstream publishes such a release. This record does not change the pin.
 
 ## Review triggers
 
