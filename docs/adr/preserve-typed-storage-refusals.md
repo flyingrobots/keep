@@ -199,3 +199,125 @@ misclassification: `observe_linked` in
 `src/adapters/store_initialization/initialization_observation.rs` maps every
 `verify_named` failure, including an I/O failure, to
 `StoreInitializationRefusal::MarkerLinkMismatch` and drops the cause.
+
+## Addition on 2026-12-05: nameable payloads
+
+A typed payload that a caller cannot name is evidence the caller cannot
+recover: `downcast_ref` needs the type. Issue
+[#249](https://github.com/flyingrobots/keep/issues/249) owned the payloads
+that were typed but private to the crate. Each is now a public type. This
+section replaces the #249 list under "What remains" above.
+
+| Payload | Kind | Reached through | Change |
+| --- | --- | --- | --- |
+| `FilesystemMountRefusal` | `Unsupported` | Platform admission of a store whose protocol directory is on another device or mount | Exported |
+| `EntrySpellingMismatch` | `InvalidData` | Any macOS exact lookup that resolves a differently spelled entry | Exported on every platform; its field is private behind `expected()` |
+| `ExactRecordRefusal` | `InvalidData` | Store initialization's marker stage; `FilesystemRetentionSnapshot::retained_root` | Exported; the payload is now the refusal itself |
+| `ChunkVerificationError` | `InvalidData` | The reader a `TransferSource::stream_layout` consumer receives | Exported |
+| `TransferStop` | `Other` | The writer a transfer hands to a `ContentReads` implementation | Exported; moved to `src/pipeline/transfer_stop.rs` |
+
+Every outer `io::ErrorKind` and every `Display` text is unchanged. The enums
+are `#[non_exhaustive]` and documented. No payload carries content bytes or a
+path.
+
+These are evidence types, not capabilities. An outside caller can construct
+the four enums, as it can the existing `FilesystemProfileRefusal` and
+`FilesystemNamespaceRefusal`: `#[non_exhaustive]` on an enum does not prevent
+that. Keep never accepts one from a caller as proof of anything, and a
+value's existence proves nothing about a store.
+
+Four decisions were made along the way.
+
+`ExactRecordError` stays private, and `ExactRecordError::into_io` now carries
+`ExactRecordRefusal` itself. The wrapper's other variant, `Io`, is never a
+payload: `into_io` returns that `io::Error` unwrapped. Exporting the wrapper
+would have published a variant no caller can receive. The payload's `Debug`
+text therefore loses its `Refused(..)` wrapper. Verification's corruption
+classifier downcasts the refusal and classifies exactly as before.
+
+`ChunkVerificationError` is exported instead of being replaced by the public
+`TransferSourceError`, which carries the same coordinates. An `io::Error`
+payload must be `Send + Sync`, and `TransferSourceError::View` boxes an error
+that is not.
+
+`TransferStop` is exported although no caller of the transfer functions
+receives it, which the section above gave as the reason to leave it out.
+`ContentReads` is public and unsealed, so an implementation outside the crate
+is a public boundary too: it emits into the transfer's writer and needs to
+tell the transfer's stop from a failure of its own.
+
+`EntrySpellingMismatch` carries the entry name the lookup asked for. That is
+exactly one path component, a protocol name within its directory, never a
+path and never the differently spelled name the directory holds. The type is
+defined on every platform so portable code can name it; only the macOS
+lookup constructs it. The numbers in `FilesystemMountRefusal` are host-local
+diagnostics, like those of `FilesystemEntryIdentity`: Darwin renumbers a
+device each time a volume mounts.
+
+### Laws
+
+`tests/refusal_payload` holds one public law per payload. Each provokes the
+refusal through a public entry point, downcasts the payload, and asserts its
+exact evidence:
+
+- `FilesystemMountRefusal::Device`: `FilesystemStoreAdmission::reopen` of a
+  store with a second APFS volume attached over `staging`, with both device
+  numbers checked against `stat`. macOS only.
+- `EntrySpellingMismatch`: `FilesystemStoreAdmission::reopen` after `FORMAT`
+  is renamed `format`. macOS only; on a case-sensitive volume the law
+  requires `FilesystemNamespaceRefusal::MissingFormatMarker` instead.
+- `ExactRecordRefusal::KindOrLength`: `retained_root` with a directory under
+  the selected root's name. `ExactRecordRefusal::KindLengthOrIdentity`:
+  initialization with `FORMAT.next` replaced by a byte-equal copy, through
+  the `repository-tasks` phase observer.
+- `ChunkVerificationError::Missing`: `stream_layout` over a durable snapshot
+  whose catalog holds a layout and none of its chunks, with the typed
+  `TransferSourceError::ChunkMissing` required to agree.
+- `TransferStop::{Sink, AlreadyStopped, Cancelled}`: `transfer_blob` over a
+  `ContentReads` implementation defined in the test.
+
+These parts of the exported types have no public law:
+
+- `FilesystemMountRefusal::Mount`, and the Linux producer of either variant.
+  Linux needs root to mount a second ext4 filesystem, and macOS reports the
+  device number for both coordinates, so `Device` always refuses first there.
+  The in-crate laws over `admit_child_identity` cover both variants.
+- `ChunkVerificationError::{Hash, IdentityMismatch}` through `stream_layout`.
+  The in-crate reader law covers `IdentityMismatch`. No law provokes `Hash`
+  through the reader; it has no law at any level.
+- The other four `ExactRecordRefusal` variants. They leave through the same
+  `into_io` conversion. The in-crate exact-record laws cover `Bytes` and
+  `RemainedVisible`. `TrailingBytes` needs a record that grows between its
+  length check and its read, and `LengthOverflow` cannot occur where `usize`
+  is no wider than `u64`; neither has a law at any level.
+- `TransferStop::Accounting`, which needs a count past `u64::MAX`.
+
+### What remains after #249
+
+No typed payload that crosses a public API is private. Every type in `src`
+that implements `Error` is exported from the crate root with all features
+enabled, except `ExactRecordError`, which no longer leaves the crate.
+
+One message remains. `src/adapters/unsupported_filesystem.rs` returns
+`Unsupported` with a sentence, and it stays that way for these reasons:
+
+- It compiles only on platforms other than Linux and macOS. No hosted job
+  builds one, and the crate does not build for `wasm32-wasip1` on the pinned
+  toolchain because a dependency needs an unstable feature there. A change
+  to this file would ship without ever having been compiled.
+- No existing `FilesystemProfileRefusal` variant says that the platform has
+  no admitted profile. Typing the refusal means a new public variant whose
+  only producer is that uncompiled file.
+- The message is the only refusal such a platform returns from root opening
+  and directory admission, so `Unsupported` already classifies it and there
+  is no second case for a caller to tell apart by text.
+
+Type it when a job builds a platform without a production adapter.
+
+[#248](https://github.com/flyingrobots/keep/issues/248) fixed the
+`observe_linked` classification. The function now lives in
+`src/adapters/store_initialization/initialization_marker_link.rs` and
+reports a failed observation as `StoreInitializationError::Io` at
+`ObservePrefix` with the filesystem's error as its source. This supersedes
+the last paragraph of "What remains" above, which describes the
+misclassification.
