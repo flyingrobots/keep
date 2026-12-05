@@ -54,8 +54,13 @@ fn byte_and_c_strings_are_literals_not_identifiers() {
 }
 
 #[test]
-fn a_raw_identifier_keeps_its_prefix_so_it_is_never_a_keyword() {
-    assert_eq!(identifiers("r#type::r#mod"), ["r#type", "r#mod"]);
+fn a_raw_identifier_denotes_its_bare_name_and_is_never_a_keyword() {
+    let tokens = tokens("r#use use").unwrap_or_default();
+    let read: Vec<(Option<&str>, Option<&str>)> = tokens
+        .iter()
+        .map(|token| (token.name(), token.keyword()))
+        .collect();
+    assert_eq!(read, [(Some("use"), None), (Some("use"), Some("use"))]);
 }
 
 #[test]

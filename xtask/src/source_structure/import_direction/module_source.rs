@@ -116,11 +116,14 @@ impl Scanner<'_> {
         self.peek(ahead) == Some(&RustToken::Punctuation(punctuation))
     }
 
-    fn peek_identifier(&self, ahead: usize) -> Option<&str> {
-        match self.peek(ahead) {
-            Some(RustToken::Identifier(name)) => Some(name),
-            _ => None,
-        }
+    /// The name of the token `ahead`, raw-spelled or not.
+    fn peek_name(&self, ahead: usize) -> Option<&str> {
+        self.peek(ahead).and_then(RustToken::name)
+    }
+
+    /// Whether the token `ahead` is the keyword `word`, never a raw identifier.
+    fn peek_keyword(&self, ahead: usize, word: &str) -> bool {
+        self.peek(ahead).and_then(RustToken::keyword) == Some(word)
     }
 
     fn body(&mut self, nesting: Nesting, depth: u8) -> Result<ModuleSource, ModuleSourceError> {
@@ -162,14 +165,14 @@ impl Scanner<'_> {
             RustToken::Punctuation(':') if !self.after_generic_close => {
                 self.extern_prelude_path(module);
             }
-            RustToken::Identifier(word) => match word.as_str() {
-                "mod" => self.module_declaration(module, depth)?,
-                "use" => self.use_item(module)?,
-                "extern" => self.crate_alias(module),
-                "type" => self.type_alias(module),
-                _ => self.path(word, PathAnchor::Scope, module),
+            _ => match (token.keyword(), token.name()) {
+                (Some("mod"), _) => self.module_declaration(module, depth)?,
+                (Some("use"), _) => self.use_item(module)?,
+                (Some("extern"), _) => self.crate_alias(module),
+                (Some("type"), _) => self.type_alias(module),
+                (_, Some(name)) => self.path(name, PathAnchor::Scope, module),
+                _ => {}
             },
-            _ => {}
         }
         Ok(())
     }
@@ -181,7 +184,7 @@ impl Scanner<'_> {
         else {
             return;
         };
-        if self.peek_is(0, '[') && self.peek_identifier(1) == Some("path") && self.peek_is(4, ']') {
+        if self.peek_is(0, '[') && self.peek_name(1) == Some("path") && self.peek_is(4, ']') {
             self.pending_path = Some(value.clone());
             self.advance(5);
         }
@@ -192,7 +195,7 @@ impl Scanner<'_> {
         module: &mut ModuleSource,
         depth: u8,
     ) -> Result<(), ModuleSourceError> {
-        let Some(name) = self.peek_identifier(0).map(str::to_owned) else {
+        let Some(name) = self.peek_name(0).map(str::to_owned) else {
             return Ok(());
         };
         let path_attribute = self.pending_path.take();
@@ -230,6 +233,14 @@ impl Scanner<'_> {
             UseTreeError::Malformed => ModuleSourceError::MalformedUse,
             UseTreeError::TooDeep => ModuleSourceError::UseTooDeep,
         })?;
+        // A renamed `include` import would splice source in under another name.
+        let imports_include = leaves.iter().any(|leaf| {
+            leaf.path
+                .segments
+                .last()
+                .is_some_and(|last| last == "include")
+        });
+        module.includes_source |= imports_include;
         module.imports.extend(leaves);
         self.advance(length.saturating_add(1));
         self.pending_path = None;
@@ -237,10 +248,10 @@ impl Scanner<'_> {
     }
 
     fn crate_alias(&mut self, module: &mut ModuleSource) {
-        let is_self_alias = self.peek_identifier(0) == Some("crate")
-            && self.peek_identifier(1) == Some("self")
-            && self.peek_identifier(2) == Some("as");
-        if let (true, Some(alias)) = (is_self_alias, self.peek_identifier(3)) {
+        let is_self_alias = self.peek_keyword(0, "crate")
+            && self.peek_keyword(1, "self")
+            && self.peek_keyword(2, "as");
+        if let (true, Some(alias)) = (is_self_alias, self.peek_name(3)) {
             module.crate_aliases.push(alias.to_owned());
             module.imports.push(Import {
                 path: WrittenPath {
@@ -257,7 +268,7 @@ impl Scanner<'_> {
     /// binding of `Name`, so an alias cannot rename an adapter item unseen.
     /// Generic aliases and aliases of non-path types bind nothing.
     fn type_alias(&self, module: &mut ModuleSource) {
-        let Some(name) = self.peek_identifier(0) else {
+        let Some(name) = self.peek_name(0) else {
             return;
         };
         if !self.at_module_level || !self.peek_is(1, '=') {
@@ -269,7 +280,7 @@ impl Scanner<'_> {
             (PathAnchor::Scope, 2_usize)
         };
         let mut segments = Vec::new();
-        while let Some(segment) = self.peek_identifier(at) {
+        while let Some(segment) = self.peek_name(at) {
             segments.push(segment.to_owned());
             let continues =
                 self.peek_is(at.saturating_add(1), ':') && self.peek_is(at.saturating_add(2), ':');
@@ -290,7 +301,7 @@ impl Scanner<'_> {
         if !self.peek_is(0, ':') {
             return;
         }
-        if let Some(first) = self.peek_identifier(1).map(str::to_owned) {
+        if let Some(first) = self.peek_name(1).map(str::to_owned) {
             self.advance(2);
             self.path(&first, PathAnchor::ExternPrelude, module);
         }
@@ -300,7 +311,7 @@ impl Scanner<'_> {
     fn path(&mut self, first: &str, anchor: PathAnchor, module: &mut ModuleSource) {
         let mut segments = vec![first.to_owned()];
         while self.peek_is(0, ':') && self.peek_is(1, ':') {
-            let Some(next) = self.peek_identifier(2).map(str::to_owned) else {
+            let Some(next) = self.peek_name(2).map(str::to_owned) else {
                 break;
             };
             segments.push(next);

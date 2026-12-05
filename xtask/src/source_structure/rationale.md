@@ -48,6 +48,9 @@ the same inward-dependency debt as the code it tests.
 A module-level `type Name = path;` is read as a binding of `Name`, so an
 alias in any module outside `adapters` cannot rename an adapter item unseen.
 `extern crate self as name;` binds `name` in the module that declares it.
+A raw identifier denotes the same name as its plain spelling
+(`crate::r#Name` is `crate::Name`) and is never a keyword, so `r#use`
+introduces no item.
 
 No Rust parser is in the `xtask` dependency graph and adding one was ruled
 out, so the law uses its own lexer and `use`-tree expansion. It refuses
@@ -59,7 +62,9 @@ these constructs with a typed `ImportDirectionError` instead of guessing:
 - a `mod name;` with no file or with two candidate files;
 - one module placed in two different files;
 - `#[path]` on an inline module;
-- `include!`, under any qualification, in a governed module;
+- `include!` in a governed module, under any qualification or raw
+  spelling, and any `use` leaf there whose final segment is `include`, so
+  a rename cannot splice source in under another name;
 - a source that is not UTF-8 or exceeds 1 MiB;
 - a crate root that no longer declares a governed module or `adapters`.
 
@@ -95,16 +100,23 @@ The structure refusals reach every module outside `adapters`, not only the
 governed four, because the whole tree is read to resolve re-exports. Valid
 Rust that is refused today includes a `macro_rules!` body that contains a
 `use` item with a metavariable (`use $crate::x;`, `use $path;`), a macro body
-that contains `mod name;` for a file that does not exist, and a
-`#[cfg_attr(.., path = "..")]` module with no file at its default location.
+that contains `mod name;` for a file that does not exist, a
+`#[cfg_attr(.., path = "..")]` module with no file at its default location,
+and one module placed in two files by `cfg`
+(`#[cfg(unix)] #[path = "unix.rs"] mod imp;` beside
+`#[cfg(not(unix))] #[path = "other.rs"] mod imp;`), which returns
+`ModuleDeclaredTwice`. For the last, give the two modules different names
+and re-export the chosen one under `cfg`, or keep the pair inside
+`src/adapters`, where platform code belongs.
 When one of these fires on valid code, do not weaken the law in passing:
 move the construct into `src/adapters` if it belongs there, or spell it so
 that the `use` or `mod` is not inside the macro body, or extend the scanner
 with a law for the new form in its own change. Refusals carry the file but
 no line number, because tokens carry no position.
 
-The law has no fuzz target and no property test. This is an accepted
-deviation from the repository rule that every parser and decoder is fuzzed:
+The law has no fuzz target and no property test. I accepted this as a
+deviation from the repository rule that every parser and decoder is fuzzed;
+the decision is recorded on PR #239. The reasons:
 the lexer reads only this repository's own tracked source through the
 structure check, each file is capped at 1 MiB, and recursion is capped at 16
 levels. It is not a precedent for any parser of stored or external bytes.

@@ -69,7 +69,9 @@ fn tree(
     let mut segments = prefix.to_vec();
     loop {
         match tokens.next() {
-            Some(RustToken::Identifier(name)) => segments.push(name.clone()),
+            Some(token) if token.name().is_some() => {
+                segments.extend(token.name().map(str::to_owned));
+            }
             Some(RustToken::Punctuation('*')) => {
                 leaves.push((segments, ImportBinding::Glob));
                 return Ok(());
@@ -111,12 +113,15 @@ fn named_leaf(tokens: &mut Tokens<'_>, mut segments: Vec<String>) -> Result<Leaf
         segments.pop();
     }
     let renamed = tokens
-        .next_if_eq(&&RustToken::Identifier("as".to_owned()))
+        .next_if(|token| token.keyword() == Some("as"))
         .is_some();
     let name = if renamed {
         match tokens.next() {
-            Some(RustToken::Identifier(name)) => name.clone(),
-            _ => return Err(UseTreeError::Malformed),
+            Some(token) => token
+                .name()
+                .map(str::to_owned)
+                .ok_or(UseTreeError::Malformed)?,
+            None => return Err(UseTreeError::Malformed),
         }
     } else {
         segments.last().cloned().ok_or(UseTreeError::Malformed)?

@@ -8,15 +8,38 @@
 /// One lexical unit the import law distinguishes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum RustToken {
-    /// An identifier or keyword. A raw identifier keeps its `r#` prefix, so
-    /// `r#use` is never read as the keyword it escapes.
+    /// An identifier written plainly, which may be a keyword.
     Identifier(String),
+    /// An identifier written `r#name`, held without its prefix. It denotes
+    /// the same name as `name` and is never a keyword.
+    RawIdentifier(String),
     /// One punctuation character; `::` arrives as two colons.
     Punctuation(char),
     /// The unprocessed text between a string literal's delimiters.
     StringLiteral(String),
     /// A number, character, byte or lifetime.
     OpaqueLiteral,
+}
+
+impl RustToken {
+    /// The name this token denotes, however it is spelled. Everything that
+    /// resolves or compares names reads this.
+    pub(super) fn name(&self) -> Option<&str> {
+        match self {
+            Self::Identifier(name) | Self::RawIdentifier(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The word this token may be a keyword as. A raw identifier answers
+    /// `None`: `r#use` introduces no item. Everything that recognises a
+    /// keyword reads this.
+    pub(super) fn keyword(&self) -> Option<&str> {
+        match self {
+            Self::Identifier(word) => Some(word),
+            _ => None,
+        }
+    }
 }
 
 /// The construct that reached the end of the source without its terminator.
@@ -138,8 +161,7 @@ fn identifier(cursor: &mut Cursor<'_>) -> RustToken {
             .is_some_and(is_identifier_start);
     if raw {
         cursor.bump();
-        let name = cursor.take_while(is_identifier_continue);
-        return RustToken::Identifier(format!("r#{name}"));
+        return RustToken::RawIdentifier(cursor.take_while(is_identifier_continue).to_owned());
     }
     RustToken::Identifier(word.to_owned())
 }

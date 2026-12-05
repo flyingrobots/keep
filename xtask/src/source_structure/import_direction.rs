@@ -14,8 +14,10 @@
 //! fixed set of constructs with a typed error instead of guessing: an
 //! unterminated comment or literal, a `use` item that is not a use tree,
 //! unbalanced braces, a module without exactly one file, `#[path]` on an
-//! inline module, a source that is not bounded UTF-8, and `include!` in a
-//! governed module. It does not refuse everything it cannot resolve.
+//! inline module, a source that is not bounded UTF-8, and `include!` or an
+//! import of it in a governed module. It does not refuse everything it
+//! cannot resolve. A raw identifier denotes its plain name and is never a
+//! keyword.
 //!
 //! Known blind spots, not claimed to be complete: an import produced by
 //! expanding a macro defined outside the governed module; anything
