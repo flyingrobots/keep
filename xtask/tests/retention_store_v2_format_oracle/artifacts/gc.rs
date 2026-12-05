@@ -5,7 +5,12 @@ const GC_CANDIDATE_SET_DOMAIN: &[u8] = b"keep.gc-candidate-set/v2\0";
 const GC_INTENT_DOMAIN: &[u8] = b"keep.gc-retirement-intent/v2\0";
 const GC_INTENT_CHECKSUM_DOMAIN: &[u8] = b"keep.gc-retirement-intent-checksum/v2\0";
 const GC_RECEIPT_CHECKSUM_DOMAIN: &[u8] = b"keep.gc-retirement-receipt-checksum/v2\0";
+// Fixture-only stand-in domains. Both were definition rows read by the
+// migration records and left `definition.tsv` with migration (ADR-0010). The
+// frozen GC fixtures still carry the digests they produced, so the oracle
+// keeps the two preimages to reconstruct those exact bytes.
 const EMPTY_DISPOSITION_SET_DOMAIN: &[u8] = b"keep.empty-disposition-set/v2\0";
+const POOL_STAND_IN_DOMAIN: &[u8] = b"keep.store-v1-pool-inventory/v2\0";
 
 struct GcSource {
     candidate_segment_digest: [u8; 32],
@@ -40,12 +45,47 @@ fn gc_source() -> Result<GcSource, String> {
     })
 }
 
+/// Digest standing in for the segment-pool identity: a two-entry counted set
+/// naming the version-1 one-zero segment and its generation-one catalog.
+///
+/// Each 56-byte entry is a kind byte (`1` segment, `2` catalog), seven zero
+/// bytes, a generation, the artifact length, and the artifact digest.
+fn pool_stand_in_digest() -> Result<[u8; 32], String> {
+    let segment = decode_hex(V1_SEGMENT)?;
+    let catalog = decode_hex(V1_CATALOG)?;
+    require_length(&segment, 337, "version-1 source segment")?;
+    require_length(&catalog, 352, "version-1 source catalog")?;
+    let mut preimage = 2_u32.to_be_bytes().to_vec();
+    push_pool_entry(&mut preimage, 1, 0, 337, array_32(&segment, 273)?);
+    push_pool_entry(&mut preimage, 2, 1, 352, array_32(&catalog, 320)?);
+    require_length(&preimage, 116, "pool stand-in preimage")?;
+    Ok(hash(POOL_STAND_IN_DOMAIN, &[&preimage]))
+}
+
+fn push_pool_entry(bytes: &mut Vec<u8>, kind: u8, generation: u64, length: u64, digest: [u8; 32]) {
+    bytes.push(kind);
+    bytes.extend_from_slice(&[0; 7]);
+    push_u64(bytes, generation);
+    push_u64(bytes, length);
+    bytes.extend_from_slice(&digest);
+}
+
+fn array_32(bytes: &[u8], offset: usize) -> Result<[u8; 32], String> {
+    let end = offset
+        .checked_add(32)
+        .ok_or_else(|| "digest offset overflow".to_owned())?;
+    bytes
+        .get(offset..end)
+        .and_then(|field| <[u8; 32]>::try_from(field).ok())
+        .ok_or_else(|| "digest field absent".to_owned())
+}
+
 fn build_gc_intent(
     profile_digest: [u8; 32],
-    inventory_digest: [u8; 32],
     manifest: &ManifestArtifact,
 ) -> Result<Artifact, String> {
     let source = gc_source()?;
+    let pool_digest = pool_stand_in_digest()?;
     let mut candidates = Vec::with_capacity(72);
     candidates.extend_from_slice(&source.candidate_segment_digest);
     push_u64(&mut candidates, source.candidate_segment_length);
@@ -73,7 +113,7 @@ fn build_gc_intent(
     push_u32(&mut bytes, 1);
     bytes.extend_from_slice(&profile_digest);
     bytes.extend_from_slice(&source.catalog_proof_digest);
-    bytes.extend_from_slice(&inventory_digest);
+    bytes.extend_from_slice(&pool_digest);
     bytes.extend_from_slice(&empty_dispositions);
     push_u64(&mut bytes, 4);
     push_u64(&mut bytes, 5);

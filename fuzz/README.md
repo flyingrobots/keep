@@ -70,7 +70,7 @@ retention-manifest, and retention-head decoders. The canonical one-root
 generation keeps mutations inside framing, semantic, ordering, checksum, and
 digest validation; every admitted value must retain its exact input bytes.
 
-The `migration_format` seeds select public migration record decoders and bounded recovery planning. Receipt seeds carry exact marker and intent dependencies; malformed seeds exercise version, mandatory-flag and checksum refusals. Recovery seeds include valid prefixes and contradictory transition evidence. Properties require v1 admission only without migration evidence, precise pre-intent effect refusal, and complete success only with a full namespace and jointly admitted records. See [migration compatibility evidence](../docs/testing-evidence/migration-compatibility-fuzz.md) for the fuzz-only envelope, bounds, replay and oracle limits.
+The `format_marker` seeds select the public `FORMAT` marker decoder: the canonical marker, an unsupported version, and a corrupt checksum. Every admitted input must be exactly the one registered marker and retain its exact bytes.
 
 The `gc_format` seeds select the public GC retirement-intent and
 retirement-receipt decoders. The receipt seed carries its exact intent

@@ -6,8 +6,7 @@ use super::{ReaderLockDevice, ReaderLockFile, ReaderLockMount};
 /// Device, mount, and file coordinates of the locked `reader.lock`.
 ///
 /// The mount coordinate is `statx.stx_mnt_id`, a mount instance that changes
-/// across unmount, remount, and reboot; like the migration intent's root
-/// mount identity it is same-process evidence, and a restart comparison uses
+/// across unmount, remount, and reboot; it is same-process evidence, and a restart comparison uses
 /// the device and file coordinates only.
 ///
 /// Each coordinate has its own type; constructing this value does not prove

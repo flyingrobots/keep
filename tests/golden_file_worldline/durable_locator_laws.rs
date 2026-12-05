@@ -43,9 +43,7 @@ fn run_isolated(law: &str, operation: fn() -> TestResult) -> Result<(), Box<dyn 
     {
         return operation();
     }
-    let output = Command::new("timeout")
-        .arg("20s")
-        .arg(std::env::current_exe()?)
+    let output = watchdog_command()?
         .args(child_arguments)
         .env(CHILD, law)
         .output()?;
@@ -59,13 +57,36 @@ fn run_isolated(law: &str, operation: fn() -> TestResult) -> Result<(), Box<dyn 
     Ok(())
 }
 
+// GNU timeout bounds wall-clock time on Linux. macOS ships no equivalent, so its
+// child gets a CPU ceiling inside the native runner's whole-command deadline.
+#[cfg(target_os = "linux")]
+fn watchdog_command() -> Result<Command, Box<dyn Error>> {
+    let mut command = Command::new("timeout");
+    command.arg("20s").arg(std::env::current_exe()?);
+    Ok(command)
+}
+
+#[cfg(target_os = "macos")]
+fn watchdog_command() -> Result<Command, Box<dyn Error>> {
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", "ulimit -t 20; exec \"$@\"", "locator-law"])
+        .arg(std::env::current_exe()?);
+    Ok(command)
+}
+
 fn deleted_current_directory() -> Result<(), Box<dyn Error>> {
     let sandbox = TestDirectory::create("durable-locator-deleted-cwd")?;
     let restore = WorkingDirectory(std::env::current_dir()?);
     std::env::set_current_dir(sandbox.path())?;
     std::fs::remove_dir(sandbox.path())?;
 
-    let result = DurableStore::open(Path::new("."), policy()?, ReaderAttemptLimit::DEFAULT);
+    let result = DurableStore::open(
+        Path::new("."),
+        policy()?,
+        ReaderAttemptLimit::DEFAULT,
+        keep::StoreExpectation::NoExpectation,
+    );
 
     restore.restore()?;
     let refusal = result
@@ -95,7 +116,12 @@ fn change_directory_after_open() -> Result<(), Box<dyn Error>> {
     let second_blob = identify(b"second store")?.target;
     let restore = WorkingDirectory(std::env::current_dir()?);
     std::env::set_current_dir(first.path())?;
-    let store = DurableStore::open(Path::new("."), policy()?, ReaderAttemptLimit::DEFAULT)?;
+    let store = DurableStore::open(
+        Path::new("."),
+        policy()?,
+        ReaderAttemptLimit::DEFAULT,
+        keep::StoreExpectation::NoExpectation,
+    )?;
     assert!(
         store.contains_blob(first_blob)?,
         "initial store must contain its own blob"
