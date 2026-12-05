@@ -84,3 +84,7 @@ The report preserves the catalog generation/digest used by catalog and blob oper
 Immutable admitted-view operations have no moving observation to classify; ambiguity is produced by the durable collection path, retaining at most the last conflicting coordinate pair and the original attempt-limit cause.
 
 Raw layout/root decoder errors also convert into `VerificationError` without losing their typed causes; these conversions name unadmitted input subjects and cannot manufacture a report.
+
+## Refusal stage
+
+A refusal names the stage of evidence it is about with `VerificationStage`; the vocabulary, its per-subject meaning and its mapping onto conformance ledgers are decided in [ADR-0014](../../adr/0014-verification-refusal-stage.md).
