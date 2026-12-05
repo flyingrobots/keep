@@ -68,25 +68,55 @@ fn segment(input: &[u8]) {
 }
 
 fn recovery(input: &[u8]) {
-    if let Ok(RecoverySegmentStage::Truncated(RecoverySegmentTruncation::Seal {
-        offset,
-        required,
-        observed,
-    })) = classify_recovery_segment_stage(input, SegmentReadPolicy::MAXIMUM)
-    {
-        let offset = usize::try_from(offset);
-        assert!(offset.is_ok(), "seal offset must fit its supplied slice");
-        if let Ok(offset) = offset {
-            let tail = input.get(offset..);
-            assert!(tail.is_some(), "seal offset must be within supplied bytes");
-            if let Some(tail) = tail {
-                assert_eq!(tail.len(), observed);
-                assert_eq!(required, 128);
-                assert!(observed < required);
-                fixed_fields(tail);
-            }
+    let Ok(RecoverySegmentStage::Truncated(truncation)) =
+        classify_recovery_segment_stage(input, SegmentReadPolicy::MAXIMUM)
+    else {
+        return;
+    };
+    match truncation {
+        RecoverySegmentTruncation::Header { .. } => {}
+        RecoverySegmentTruncation::TailHeader { offset, .. }
+        | RecoverySegmentTruncation::Record { offset, .. } => {
+            let _tail = tail_after_reusable_prefix(input, offset);
+        }
+        RecoverySegmentTruncation::Seal {
+            offset,
+            required,
+            observed,
+        } => {
+            let tail = tail_after_reusable_prefix(input, offset);
+            assert_eq!(tail.len(), observed);
+            assert_eq!(required, 128);
+            assert!(observed < required);
+            fixed_fields(tail);
         }
     }
+}
+
+/// Splits a truncated stage at its boundary and returns the incomplete tail.
+///
+/// A truncation is discardable, so the bytes before it must themselves be a
+/// lawful reusable prefix: an incomplete tail cannot excuse duplicate or
+/// otherwise refused records (#173).
+fn tail_after_reusable_prefix(input: &[u8], offset: u64) -> &[u8] {
+    let split = usize::try_from(offset)
+        .ok()
+        .and_then(|offset| input.split_at_checked(offset));
+    assert!(
+        split.is_some(),
+        "truncation offset must be within supplied bytes"
+    );
+    let Some((prefix, tail)) = split else {
+        return &[];
+    };
+    assert!(
+        matches!(
+            classify_recovery_segment_stage(prefix, SegmentReadPolicy::MAXIMUM),
+            Ok(RecoverySegmentStage::Reusable(_))
+        ),
+        "bytes before a truncation must be a reusable prefix"
+    );
+    tail
 }
 
 fn fixed_fields(tail: &[u8]) {

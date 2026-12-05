@@ -50,6 +50,7 @@ fn seed_preparation_preserves_a_replayable_recovery_counterexample()
     let corpus = root.join("fuzz/corpus");
     let first = seed_contents(&corpus)?;
     verify_recovery_counterexample(&first)?;
+    verify_duplicate_tail_counterexamples(&first)?;
     prepare(root)?;
     assert_eq!(seed_contents(&corpus)?, first);
 
@@ -162,6 +163,42 @@ fn verify_recovery_counterexample(
             observed: 2
         }
     );
+    Ok(())
+}
+
+// Oracle: KEEP-RECOVERY-010 and the v1 layout; two 145-byte one-zero records
+// follow the 64-byte header, so the copies sit at offsets 64 and 209 (#173).
+fn verify_duplicate_tail_counterexamples(
+    contents: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (name, _encoded) in segment_seeds::DUPLICATE_TAIL_COUNTEREXAMPLES {
+        let bytes = contents
+            .get(&format!("segment_format/{name}"))
+            .ok_or_else(|| format!("materialized {name} is missing"))?;
+        let (&selector, input) = bytes.split_first().ok_or("counterexample is empty")?;
+        assert_eq!(selector, 5, "{name} must reach the recovery parser");
+        let error = keep::classify_recovery_segment_stage(input, keep::SegmentReadPolicy::MAXIMUM)
+            .err()
+            .ok_or_else(|| format!("materialized {name} did not trigger duplicate refusal"))?;
+        let keep::RecoverySegmentStageError::Record {
+            source:
+                keep::SegmentReadError::DuplicateRecordIdentity {
+                    first_index,
+                    duplicate_index,
+                    first_offset,
+                    duplicate_offset,
+                    ..
+                },
+        } = error
+        else {
+            return Err(format!("{name}: wrong materialized refusal: {error:?}").into());
+        };
+        assert_eq!(
+            (first_index, duplicate_index, first_offset, duplicate_offset),
+            (0, 1, 64, 209),
+            "{name}"
+        );
+    }
     Ok(())
 }
 
