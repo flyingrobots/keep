@@ -93,6 +93,13 @@ mod tests {
         assert_eq!(decoded("a\\\n    b"), "ab");
     }
 
+    /// Oracle: the Rust reference skips only space, tab, LF and CR after a
+    /// string continuation; U+00A0 is content.
+    #[test]
+    fn a_line_continuation_keeps_whitespace_the_compiler_keeps() {
+        assert_eq!(decoded("a\\\n \t\r\n\u{a0}b"), "a\u{a0}b");
+    }
+
     #[test]
     fn an_escape_the_compiler_rejects_is_kept_as_written() {
         assert_eq!(decoded(r"\q\xZZ\u{110000}\xff"), r"\q\xZZ\u{110000}\xff");

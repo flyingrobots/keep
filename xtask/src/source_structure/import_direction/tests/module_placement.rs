@@ -100,3 +100,34 @@ fn a_path_attribute_inside_an_inline_module_of_a_directory_owner_omits_the_file_
         names(&[("src/reference/inner/suite/cases.rs", "Policy")])
     );
 }
+
+/// An absolute `#[path]` names a file outside the repository; joining it
+/// under the declaring directory would read a different, tracked file.
+#[test]
+fn an_absolute_path_attribute_is_refused_and_not_rebased() {
+    let reference = "#[path = \"/custom.rs\"]\nmod rooted;\n";
+    assert_eq!(
+        observed(&[
+            ("src/reference.rs", reference),
+            ("src/custom.rs", "use crate::Policy;\n")
+        ]),
+        names(&[(
+            "refused",
+            "module `crate::reference::rooted` declared in `src/reference.rs` has the \
+             absolute path `/custom.rs`, which the law does not follow"
+        )])
+    );
+}
+
+/// An inline adapter module is the same ownership boundary as a file-backed
+/// one: its body is never admitted, so a dormant child needs no file.
+#[test]
+fn an_inline_adapter_module_is_not_descended_into() {
+    let root = "mod adapters {\n    #[cfg(any())]\n    mod dormant;\n    pub struct Policy;\n}\n\
+        mod authenticated_read;\nmod layout;\nmod pipeline;\nmod reference;\nmod store;\n";
+    let reference = "use crate::adapters::Policy;\n";
+    assert_eq!(
+        observed(&[("src/lib.rs", root), ("src/reference.rs", reference)]),
+        names(&[("src/reference.rs", "Policy")])
+    );
+}
