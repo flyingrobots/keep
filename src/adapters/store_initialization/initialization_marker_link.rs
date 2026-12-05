@@ -29,6 +29,9 @@ use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 /// filesystem's error as its source.
 pub(super) fn observe_linked(root: &Dir) -> Result<Prefix, Error> {
     let canonical = CanonicalStoreFormatMarker::version_two();
+    // Every open of either name is preceded by its own kind observation,
+    // this first open of the stage included.
+    require_regular_marker(root, names::MARKER_STAGE)?;
     let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
     let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
     for name in [names::MARKER_STAGE, names::MARKER] {
