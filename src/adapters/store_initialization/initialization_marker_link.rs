@@ -43,10 +43,10 @@ pub(super) fn open_linked_stage(root: &Dir) -> Result<MarkerStage, Error> {
     // Every open of either name is preceded by its own kind observation,
     // this first open of the stage included.
     require_regular_marker(root, names::MARKER_STAGE)?;
-    let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
-    let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
-    verify_link(root, identity)?;
-    Ok(MarkerStage::admitted(stage, identity))
+    let file = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
+    let stage = MarkerStage::admitted(file).map_err(observation)?;
+    verify_link(root, stage.identity())?;
+    Ok(stage)
 }
 
 /// Requires `FORMAT.next` and `FORMAT` to name the canonical marker inode `identity`.
