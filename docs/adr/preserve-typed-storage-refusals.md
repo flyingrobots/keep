@@ -143,24 +143,59 @@ The recovery-stage `Display` text is unchanged. The other messages keep
 their wording except the profile refusals, which now name the one unmet
 requirement.
 
-Runtime downcast laws cover each row except three. No caller can make the
+Runtime downcast laws cover each row except two. No caller can make the
 namespace entry count overflow: the loop refuses with `UnexpectedEntry` as
 soon as the count passes the number of canonical names. `RootPrefix` needs a
-path prefix component, which no Unix path has. `RemoteMount` needs a
-non-local APFS mount, which no law creates. The Linux laws exercise the
-admission predicates with stated inputs; no law uses a real foreign,
-read-only or case-folding Linux mount.
+path prefix component, which no Unix path has. The profile laws exercise the
+pure admission predicates (`admit_darwin_properties`,
+`admit_linux_properties`, `require_coordinate_fields`) with stated inputs,
+one law per requirement and one per ordering. Two macOS laws also use the
+real `/dev` and `/System` mounts. No law uses a real remote APFS mount or a
+real foreign, read-only or case-folding Linux mount.
 
-These remain and are not decided here:
+### What remains
 
+Issue #110 is now a container. Two tasks own the rest.
+
+[#249](https://github.com/flyingrobots/keep/issues/249) owns payloads that a
+caller outside the crate cannot name, and the last message:
+
+- `FilesystemMountRefusal` (`src/adapters/filesystem_mount_refusal.rs`) is
+  typed but private to the crate. It is the `Unsupported` payload when a
+  protocol directory is on another device or mount.
+- `EntrySpellingMismatch` (`src/adapters/filesystem_entry_spelling.rs`) is
+  typed but private. It is the `InvalidData` payload of every exact-lookup
+  refusal on macOS, where a name resolves to an entry spelled differently.
+- `ExactRecordError` and its `ExactRecordRefusal`
+  (`src/adapters/filesystem_exact_record.rs`) are typed but private.
+  `ExactRecordError::into_io` makes them an `InvalidData` payload; store
+  initialization (`store_initialization/initialization_entries.rs`) and the
+  retention snapshot (`retention/filesystem_retention_snapshot.rs`) return
+  that error.
+- `ChunkVerificationError` (`src/authenticated_read/chunk_verification.rs`)
+  is private and reaches one public seam. `ChunkReader::read` returns it as
+  an `InvalidData` payload, and `TransferSource::stream_layout` hands that
+  reader to the caller's consumer as `&mut dyn Read`. A consumer that reads
+  therefore sees a payload it cannot name. The same refusal is always
+  available typed: `stream_layout` returns it as
+  `TransferSourceError::{ChunkMissing, ChunkHash, ChunkIdentityMismatch}`
+  through `ChunkReader::transfer_refusal`, and `copy_layout` returns that
+  `CopyError::Source` before it looks at the consumer's outcome. The
+  reconstruction and range-read paths never wrap it in an `io::Error`; they
+  map it to `ReconstructionError` and `RangeReadError`.
 - `src/adapters/unsupported_filesystem.rs` still returns a message. It
   compiles only on platforms other than Linux and macOS, where no hosted job
   builds or tests it.
-- `FilesystemMountRefusal` is typed but private to the crate, so a caller
-  outside it cannot name the type to downcast it.
-- `observe_linked` in
-  `src/adapters/store_initialization/initialization_observation.rs` maps
-  every `verify_named` failure, including an I/O failure, to
-  `StoreInitializationRefusal::MarkerLinkMismatch` and drops the cause.
-  Keeping the cause would change how an I/O failure there is classified,
-  which is a behaviour change outside this record.
+
+`TransferStop` (`src/pipeline/transfer.rs`) is private but is not in this
+list, because no caller of the transfer functions receives it. The writer
+returns it to the view's read core only after recording the failure, and
+`run` reports a recorded failure as `TransferError::{Sink, Cancelled,
+Accounting}` before it looks at what the read core returned. Only a
+`ContentReads` implementation sees it, as the error of its own write.
+
+[#248](https://github.com/flyingrobots/keep/issues/248) owns the one
+misclassification: `observe_linked` in
+`src/adapters/store_initialization/initialization_observation.rs` maps every
+`verify_named` failure, including an I/O failure, to
+`StoreInitializationRefusal::MarkerLinkMismatch` and drops the cause.
