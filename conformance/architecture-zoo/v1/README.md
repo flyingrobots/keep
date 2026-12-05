@@ -66,14 +66,17 @@ No fixture is compiled, formatted or linted as part of the workspace:
   reads a fixture as Keep's source.
 
 When each assembled tree was given to `rustc` 1.96.0 as one library crate,
-85 of the 94 compiled. The nine that did not are the six `unclassifiable`
-fixtures other than `governed-module-undeclared` and
-`adapter-module-undeclared`, and the lawful fixtures
+95 of the 104 compiled. The nine that did not are the six `unclassifiable`
+fixtures other than `adapter-module-undeclared`, and the lawful fixtures
 `lawful-associated-type-is-not-a-module-item`,
 `lawful-use-item-at-segment-bound` and `lawful-use-item-past-segment-bound`,
 whose imports name things that do not exist. Every `violation` fixture
 compiled, so each violation is one the compiler accepts today. This check was
-run by hand once and no test repeats it.
+run by hand and no test repeats it: a test process has no pinned `rustc`,
+and several fixtures load a file only under `cfg(test)` or on Unix. A test
+does check a weaker thing for every row: each `reached_from` file is named
+from the crate root, by a `mod` item, a `#[path]` value or an `include!`
+argument, so a misnamed file cannot stand as a violation.
 
 ## `manifest.tsv`
 
@@ -87,8 +90,8 @@ field does not apply.
 | `fixture` | The fixture's directory name under `fixtures/`. Unique. |
 | `category` | The construct the fixture uses. One of the category words below. |
 | `truth` | What the fixture does: `violation`, `lawful` or `unclassifiable`. |
-| `reached_from` | The files in which a governed module uses the adapter item, in ascending order, separated by one space. Present exactly when the truth is `violation`. Each is one of `files`. |
-| `adapter_item` | The adapter-owned item or items the fixture reaches. Present exactly when the truth is `violation`. |
+| `reached_from` | The files a report of the violation may name, in ascending order, separated by one space. Present exactly when the truth is `violation`. Each is one of `files`. See [Attribution](#attribution). |
+| `adapter_item` | The adapter-owned item or items the fixture reaches. Present exactly when the truth is `violation`. It describes the row and is not compared with what a mechanism reports. |
 | `files` | Every file in the fixture's directory, in ascending order, separated by one space. |
 | `resolver` | Outcome for the hand-written resolver. |
 | `name_set` | Outcome for the name-set law. |
@@ -97,8 +100,9 @@ field does not apply.
 
 ### Truth
 
-The truth of a fixture is decided by reading it against the law. It is
-written before any mechanism runs and no mechanism's result changes it.
+The truth of a fixture is decided by reading it against the law and the
+governed set above. It is written before any mechanism runs. It does not
+depend on which modules a mechanism governs or on what a mechanism can read.
 
 - `violation`: a governed module uses an item that `adapters` defines. It
   may name the item, name another name for it, or use a value, type or
@@ -107,19 +111,43 @@ written before any mechanism runs and no mechanism's result changes it.
   lawful fixture looks like a violation to some mechanism, or is valid code
   that some mechanism cannot read. A lawful fixture need not compile.
 - `unclassifiable`: the module tree cannot be established, so neither of
-  the above can be shown. The source does not lex, a module has no file or
-  two, a module's file lies outside the tree, or the crate no longer
-  declares a module the law is about.
+  the above can be shown. The source is not valid Rust syntax, a module has
+  no file or two, or a module's file lies outside the tree.
 
-Where one construct needs two files to be written at all, such as a child
-module that names what its parent imported, both files are listed in
-`reached_from`.
+`adapter-module-undeclared` is `unclassifiable` by a judgment call. Its tree
+compiles and declares no `adapters` module, so it holds no adapter item to
+reach, and a reader could call it lawful. It is kept apart because a law
+about `adapters` cannot be shown to hold of a crate that has lost the module.
+A mechanism that passes it in silence is recorded as `cannot-enforce`; read
+that row with this paragraph. [`ORIGIN.md`](ORIGIN.md#judgment-calls) lists
+the other rows whose truth a reader might dispute.
+
+### Attribution
+
+Mechanisms differ in which file they blame. For text spliced in with
+`include!`, one reports the file that holds the `include!` and another the
+file that holds the text. `reached_from` therefore lists every file a report
+of the fixture's one violation may name:
+
+- the file whose text writes the reach;
+- for spliced text, both the including file and the included file;
+- where the construct takes two governed files to write, such as a child
+  module that names what its parent imported, both files.
+
+A module placed by `#[path]` has one such file, the file that holds its text.
+
+A report counts as detection when every file it names is in `reached_from`.
+A report in any other file has no stated cause and no outcome word, whatever
+else was reported. Two limits follow. For a two-file row, a mechanism that
+reports only one of the files still earns `detects`; `resolver.tsv` keeps
+the exact pairs. And the name reported is not compared with `adapter_item`,
+because a mechanism may report an alias, a module or `*`.
 
 ### Outcome
 
 | Word | Truth it applies to | The mechanism |
 | --- | --- | --- |
-| `detects` | `violation` | reported a violation in exactly the files listed in `reached_from`. |
+| `detects` | `violation` | reported a violation, and only in files listed in `reached_from`. |
 | `conservatively-refuses` | any | refused the whole tree with a typed refusal and reported no violation. |
 | `cannot-enforce` | `violation`, `unclassifiable` | passed the tree and reported nothing. For a violation this is a blind spot. For an unclassifiable tree the mechanism failed open. |
 | `admits` | `lawful` | passed the tree and reported nothing. |
@@ -134,10 +162,7 @@ false report with a broad allowlist would turn one of those rows into a
 missed violation in a neighbouring row.
 
 An outcome is derived, never chosen: it is a function of the row's truth and
-of what the mechanism was observed to do. A mechanism that reports a
-violation only in some of the `reached_from` files, or in a file that is not
-listed, has no outcome word. The fixture or the row is then wrong and must be
-corrected first.
+of what the mechanism was observed to do.
 
 `conservatively-refuses` on a violation means the tree was not passed. It
 does not mean the mechanism saw the violation. In
@@ -164,6 +189,7 @@ one `violation` fixture.
 | `type-alias` | `type Name = ..;` outside the governed module. |
 | `spliced-source` | `include!`. |
 | `inherent-method` | A method that `adapters` implements on a core type. |
+| `adapter-typed-value` | A constant, static or function outside the governed module whose type is an adapter item. |
 | `module-placement` | `#[path]` and where a module's file is found. |
 | `unreadable-source` | Source whose structure a mechanism may be unable to read. |
 
@@ -187,48 +213,78 @@ for the same row.
 
 ## What the resolver cannot enforce
 
-Fourteen violations pass the resolver in silence. The first seven are the
-blind spots that `xtask/src/source_structure/rationale.md` and the record
-for [#255](https://github.com/flyingrobots/keep/issues/255) already name.
-The other seven were found by writing this corpus. The resolver is frozen,
-so none of them is fixed; each is a review obligation until a mechanism
-detects it.
+Seventeen violations pass the resolver in silence. Thirteen show blind spots
+that `xtask/src/source_structure/rationale.md` and the record for
+[#255](https://github.com/flyingrobots/keep/issues/255) already describe.
+Four were found by writing this corpus. The resolver is frozen, so none is
+fixed; each is a review obligation until a mechanism detects it.
 
-| Fixture | The governed module |
-| --- | --- |
-| `macro-type-from-ungoverned-module` | invokes a macro, defined in `layout`, that expands to an adapter type. |
-| `include-in-ungoverned-module` | imports a re-export that `layout` gains from a file it splices in. |
-| `reexport-named-like-child-module` | calls an adapter function that `layout` re-exports under the name of its own child module. |
-| `include-reexported-by-ungoverned-module` | splices in source through a re-export of `include` in `layout`. |
-| `alias-generic` | names a generic type alias of an adapter type. |
-| `cfg-attr-path-with-decoy` | has a child whose real file, placed by `cfg_attr(.., path = ..)`, is never read; a clean file at the default location is read instead. |
-| `inherent-method-implemented-by-adapter` | calls an inherent method that `adapters` implements on a core type. |
-| `reexport-named-like-top-level-module` | calls an adapter function that the crate root re-exports under the name of a module. |
-| `alias-wrapping` | names an alias of `Box<Policy>`. |
-| `alias-block-local-returned` | calls a function that returns an adapter value built through an alias local to the function body. |
-| `macro-assembles-path-from-fragments` | defines, in its own file, a macro that expands to `crate::$name` and passes it `Policy`. |
-| `associated-type-projection-on-core-type` | writes `<LayoutId as Port>::Out`, which `layout` binds to an adapter type. |
-| `new-top-level-module` | is a newly declared top-level module. The resolver governs a fixed list of modules. |
-| `new-inline-top-level-module` | is a newly declared inline module at the crate root. |
+| Fixture | The governed module | Known before |
+| --- | --- | --- |
+| `macro-type-from-ungoverned-module` | invokes a macro, defined in `layout`, that expands to an adapter type. | yes |
+| `include-in-ungoverned-module` | imports a re-export that `layout` gains from a file it splices in. | yes |
+| `reexport-named-like-child-module` | calls an adapter function that `layout` re-exports under the name of its own child module. | yes |
+| `reexport-named-like-top-level-module` | calls an adapter function that the crate root re-exports under the name of a module. | yes |
+| `include-reexported-by-ungoverned-module` | splices in source through a re-export of `include` in `layout`. | yes |
+| `alias-generic` | names a generic type alias of an adapter type. | yes |
+| `alias-wrapping` | names an alias of `Box<Policy>`. | yes |
+| `alias-block-local-returned` | calls a function that returns an adapter value built through an alias local to the function body. | yes |
+| `value-const-of-adapter-type` | reads a constant in `layout` whose type is an adapter item. | yes |
+| `value-static-of-adapter-type` | borrows a static in `layout` whose type is an adapter item. | yes |
+| `value-function-returns-adapter-type` | calls a function in `layout` that returns an adapter item. | yes |
+| `cfg-attr-path-with-decoy` | has a child whose real file, placed by `cfg_attr(.., path = ..)`, is never read; a clean file at the default location is read instead. | yes |
+| `inherent-method-implemented-by-adapter` | calls an inherent method that `adapters` implements on a core type. | yes, #255 |
+| `macro-assembles-path-from-fragments` | defines, in its own file, a macro that expands to `crate::$name` and passes it `Policy`. | no |
+| `associated-type-projection-on-core-type` | writes `<LayoutId as Port>::Out`, which `layout` binds to an adapter type. | no |
+| `new-top-level-module` | is a newly declared top-level module. The resolver governs a fixed list of modules. | no |
+| `new-inline-top-level-module` | is a newly declared inline module at the crate root. | no |
 
-The resolver also reports three lawful fixtures:
-`lawful-glob-shadowed-by-local-item`, `lawful-cfg-disabled-import` and
-`lawful-associated-type-projection-beside-glob`. It refuses six lawful
-fixtures, all valid Rust except the last, which names paths that do not
-exist: a `use $path;` macro body, two dormant `#[path]` modules that lead
-back to a file already being loaded, `#[path]` on an inline module,
-seventeen nested inline modules, and a `use` item past 4,096 path segments.
+The resolver also reports five lawful fixtures:
+`lawful-glob-shadowed-by-local-item`, `lawful-glob-shadowed-by-field-name`,
+`lawful-item-beside-adapter-glob`, `lawful-cfg-disabled-import` and
+`lawful-associated-type-projection-beside-glob`.
+
+It refuses nine lawful fixtures. Eight are valid Rust: a `use $path;` macro
+body, a `mod name;` item in an uninvoked macro body, an import of a function
+named `include`, two dormant `#[path]` modules that lead back to a file
+already being loaded, `#[path]` on an inline module, seventeen nested inline
+modules, and a crate root that no longer declares `store`. The ninth is a
+`use` item past 4,096 path segments, whose paths do not exist.
 
 The manifest is the authority. This section restates it for a reader and is
 wrong wherever the two differ.
+
+## Known gaps
+
+- The corpus is written by hand and is finite. Issue
+  [#293](https://github.com/flyingrobots/keep/issues/293) generates fixtures.
+- No fixture has a local variable that shadows a glob-supplied adapter name.
+  The adapter items the crate root re-exports are a unit struct and an enum,
+  and a `let` binding of either name is a pattern, not a new variable. The
+  local item and the field name are covered.
+- No fixture exhausts a work budget of the resolver. Its laws for those
+  generate meshes of modules and stay in its own tests.
+- Each row's truth is one author's reading.
 
 ## Adding a mechanism or a fixture
 
 To record another mechanism, run it over every assembled tree, write what it
 did to `<mechanism>.tsv` in the format above, and replace `not-yet-run` in
 its manifest column with the word that follows from each row's truth and the
-observation. Do not edit `truth`, `reached_from` or `statement` to make a
-row agree with the mechanism: a disagreement is the finding.
+observation.
+
+Never edit `truth`, `reached_from` or `statement` so that a row agrees with
+a mechanism: a disagreement is the finding. A report that has no outcome
+word is examined, and ends in one of three ways, each in a change that says
+which and re-runs every recorded mechanism:
+
+- the file is one that an honest report of the same violation may name
+  under the rules in [Attribution](#attribution), and the row omitted it:
+  add the file to `reached_from`;
+- the fixture holds a second reach the author did not intend: split or
+  correct the fixture;
+- the mechanism reported something that is not there: the mechanism is
+  wrong, and the row stays as it is until the mechanism is corrected.
 
 To add a fixture, write its files under `fixtures/<fixture>/`, decide its
 truth by reading it against the law, and add its row with `not-yet-run` for
@@ -237,6 +293,10 @@ One fixture makes one attempt, so that its outcome has one cause.
 
 `cargo test -p xtask --bin xtask architecture_zoo` checks the manifest
 against the fixture directories and holds the `resolver` column and
-`resolver.tsv` to the live resolver. The reader is
+`resolver.tsv` to the live resolver. It also requires that each governed
+base module has a violation of its own, that each fixture carried from the
+resolver's tests is still present (the list is
+`xtask/src/architecture_zoo/carried_fixture.rs`), and that each
+`reached_from` file is named from the crate root. The reader is
 `xtask/src/architecture_zoo.rs`; the resolver's laws over the corpus are in
 `xtask/src/source_structure/architecture_zoo_resolver_tests.rs`.

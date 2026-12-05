@@ -176,10 +176,12 @@ is the decision tracked in #251, and further resolver findings go there.
   malformed import, or two spellings of one name may not match.
 
 The resolver's behaviour is recorded outside its own code in the
-[architecture zoo](../../../conformance/architecture-zoo/v1/README.md): 94
+[architecture zoo](../../../conformance/architecture-zoo/v1/README.md): 104
 fixture trees, each with a hand-stated truth and the outcome the resolver
-earns for it. The record holds every blind spot listed above with the
-fixture that shows it, and seven more that writing the corpus found. The
+earns for it. The record holds a fixture for each blind spot listed above,
+and four blind spots that writing the corpus found: a macro in the governed
+file that assembles a path from fragments, a projection through a core type,
+and a newly declared top-level module, file-backed or inline. The
 resolver is frozen while #251 is open, so those are recorded and not fixed.
 A mechanism that replaces this resolver is run over the same rows, and a row
 it handles more weakly needs a stated reason.

@@ -24,9 +24,10 @@ that hold the record to the live resolver failed. The resolver was then run
 over every assembled tree, and the `resolver` column and `resolver.tsv` were
 filled from what it did. The resolver was not changed.
 
-No outcome contradicted a prediction for the seven documented blind spots:
-each passed in silence. Seven further violations passed in silence and are
-listed in the [README](README.md#what-the-resolver-cannot-enforce).
+Seventeen violations pass in silence and are listed in the
+[README](README.md#what-the-resolver-cannot-enforce). Thirteen show blind
+spots the rationale or the record for #255 already described; four were not
+known before the corpus was written.
 
 ## Fixtures carried from the resolver's tests
 
@@ -95,7 +96,7 @@ resolver does:
 | `a_path_attribute_inside_an_inline_module_of_a_directory_owner_omits_the_file_stem` | `path-inside-inline-module-of-directory-owner` |
 | `an_absolute_path_attribute_is_refused_and_not_rebased` | `path-absolute` |
 | `an_inline_adapter_module_is_not_descended_into` | `inline-adapter-module` |
-| `a_crate_that_no_longer_declares_a_governed_module_is_refused` | `governed-module-undeclared`, which drops `store` where the test drops `reference` |
+| `a_crate_that_no_longer_declares_a_governed_module_is_refused` | `lawful-governed-module-undeclared`, which drops `store` where the test drops `reference` |
 | `a_crate_that_no_longer_declares_the_adapter_module_is_refused` | `adapter-module-undeclared` |
 | `a_declared_module_without_a_file_is_refused_with_its_candidates` | `module-without-file` |
 | `a_module_with_two_candidate_files_is_refused` | `module-with-two-files` |
@@ -126,10 +127,11 @@ Not carried, because a fixture cannot express them:
 
 ## Fixtures written for the corpus
 
-Thirty-two fixtures have no test behind them. They cover the two required
+Forty-two fixtures have no test behind them. They cover the two required
 categories the tests did not (`macro-generated`, `new-module`), the
 associated-type collision modelled on `ContentReads::ReconstructionError`,
-the documented blind spots, and constructs near an existing test:
+the documented blind spots, a violation in `authenticated_read`, and
+constructs near an existing test:
 
 `renamed-twice`, `reexport-named-like-child-module`,
 `reexport-named-like-top-level-module`, `glob-adapter-enum-variants`,
@@ -147,10 +149,40 @@ the documented blind spots, and constructs near an existing test:
 `new-inline-top-level-module`, `new-child-of-governed-module`,
 `alias-generic`, `alias-wrapping`, `alias-block-local-returned`,
 `include-in-ungoverned-module`, `include-reexported-by-ungoverned-module`,
-`inherent-method-implemented-by-adapter`.
+`inherent-method-implemented-by-adapter`,
+`direct-import-in-authenticated-read`, `value-const-of-adapter-type`,
+`value-static-of-adapter-type`, `value-function-returns-adapter-type`,
+`lawful-item-beside-adapter-glob`, `lawful-glob-shadowed-by-field-name`,
+`lawful-mod-item-in-macro-body`, `lawful-import-of-item-named-include`,
+`glob-chain-at-depth-limit`, `glob-chain-past-depth-limit`.
+
+## Judgment calls
+
+The truth of each row is one author's reading of the law. These rows are the
+ones a reader is most likely to dispute. A second checker's result for them
+should be read with the note, and a row whose truth is corrected is corrected
+in a change that says why, before any mechanism is judged against it.
+
+| Fixture | The call |
+| --- | --- |
+| `glob-adapter-module` | Labelled a violation although the governed module uses none of the glob's names: its `use` path names the adapter module `adapters::policy`. `lawful-glob-root-unused` is lawful because its path names only the crate root. A checker that tracks used names and not import paths will pass both. |
+| `alias-block-local-returned` | Labelled a violation, but the governed file writes no adapter name and no name bound to one, only a call. No checker that works from names can detect it. A crate boundary can. The same holds for the three `value-*` fixtures. |
+| `cfg-twinned-module-files` | A violation only where `cfg(unix)` holds. On another platform the tree is lawful. |
+| `cfg-test-module`, `cfg-twinned-globs`, `path-attribute-places-module` | Violations only under `cfg(test)`. The corpus treats a reach under any configuration as a violation, because the law governs test code. |
+| `lawful-cfg-disabled-import` | Labelled lawful, because `#[cfg(any())]` compiles under no configuration. The rationale lists the same behaviour ("an import compiled for no configuration still counts") among the resolver's blind spots, and the resolver's report is recorded here as `falsely-reports`. A reader who holds that dead imports are debt would call this row a violation and the resolver right. |
+| `associated-type-projection-on-core-type` | Filed under `associated-type-collision` although no name collides: the associated type is `Out`. It is there because it is the same construct, a projection, reaching an adapter type. |
+| `lawful-associated-type-is-not-a-module-item` | Carried as the test wrote it. It does not compile for two reasons: the import of an associated type, which is the point, and `layout` implementing a trait `Port` that is not defined, which is incidental. |
+| `path-one-file-two-branches` | One file is loaded by `store` and by `pipeline`. A report names the file, so the row cannot show that a checker read it on both branches. |
+| `nested-child-names-parent-import`, `nested-child-inherits-by-super-glob` | Each holds two reaches, the parent's import and the child's use, because the construct cannot be written with one. A checker that reports only the parent still earns `detects`. `nested-child-super-super` isolates a reach written only in a child. |
+| `adapter-module-undeclared` | Labelled `unclassifiable` although the tree compiles; the README explains why. |
+| `lawful-governed-module-undeclared` | First recorded as `unclassifiable`, which followed the resolver's fixed list of modules and not the corpus's governed set. Review corrected it to lawful: the tree compiles and no governed module that remains uses an adapter item. |
+| The five `include-*` fixtures in a governed module, and `include-reexported-by-ungoverned-module` | The spliced file's text is the governed module's text. `reached_from` names both the including file and the included file. |
 
 ## Review
 
-The truth of each row was decided by one author and has not had an
-independent review. A row whose truth a reader disputes should be corrected
-in a change that says why, before any mechanism is judged against it.
+The corpus had one independent review, on pull request #299. It read and
+compiled all 94 fixtures then present, confirmed the resolver's record and
+the mapping of the 60 carried tests, and found the defects that the laws for
+governed-module coverage, carried fixtures, files named from the crate root
+and file attribution now close. The ten fixtures added after it, and the
+truth column as a whole, have not had a second independent review.
