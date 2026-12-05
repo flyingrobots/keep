@@ -1,20 +1,30 @@
 # ADR-0010: One Current Storage Format
 
 - Status: Accepted
-- Date: 2026-10-27; amended 2026-11-04, 2026-11-05 and 2026-12-05
-- Amendments:
-  - 2026-11-04 (#199, #198): retitled from "One Storage Format" to "One Current
-    Storage Format"; Keep reads old sealed segments and writes the current
-    format after the first release (Future format changes replaced the chain of
-    one-step upgrade tools with frozen segment decoders, a metadata upgrade and
-    optional segment rewriting, and added the upgrade's source-consistency lock);
-    the definition-digest rule became a requirement that #205 must close; opening
-    requires an expected-state choice, with its limit stated.
-  - 2026-11-05 (#198): listed which routes make the choice and which four take
-    none; recorded the unimplemented `KEEP-CRASH-079` and `KEEP-CRASH-080` rows
-    (#221) and the narrow torn-copy law; separated `FORMAT.next` as
-    initialization's stage from committed stores, and the repository-task
-    entry points as the fourth route.
+- Date: 2026-10-27; amended 2026-10-28, 2026-11-03, 2026-11-04, 2026-11-05 and 2026-12-05
+- Amendments (the four commits of 2026-10-27, `e4d0ad20`, `34ef0146`,
+  `ed9df372` and `3cf88d0d`, are treated as the original record):
+  - 2026-10-28 (`1c9f28d7`, #198): future format changes became a chain of
+    one-step upgrade tools, each reading its source marker and refusing any
+    other, with an alternative rejected for a single tool embedding every
+    reader.
+  - 2026-11-03 (`4f963a4b`, #199): the upgrade tool holds the source's writer
+    lock from before its first read until completion is durable, and refuses a
+    live-copy source.
+  - 2026-11-04 (`9690fb80`, `7903f414`, `9a44159c`; #199, #198): retitled from
+    "One Storage Format" to "One Current Storage Format". Keep reads old sealed
+    segments and writes the current format after the first release: the chain
+    of one-step tools was replaced by frozen segment decoders, a metadata
+    upgrade and optional segment rewriting, and the source-consistency lock was
+    carried over to the metadata upgrade. The definition-digest rule became a
+    requirement that #205 must close. Opening requires an expected-state
+    choice, and an expected state does not detect a rollback that leaves the
+    catalog unchanged. Recovery and verification take no expectation.
+  - 2026-11-05 (`bea75ae9`, `0ab39da6`; #198): listed which routes make the
+    choice and which four take none, naming the repository-task entry points
+    as the fourth; recorded the unimplemented `KEEP-CRASH-079` and
+    `KEEP-CRASH-080` rows (#221) and the narrow torn-copy law; separated
+    `FORMAT.next` as initialization's stage from committed stores.
   - 2026-12-05 (#320): wording only, no rule changed. Dated the Context section,
     added this list and the shipped state, and stated that the expectation
     examples go beyond what ships.
@@ -111,8 +121,8 @@ version-1 admission is removed.
 Every grammar change must change the definition digest. Today the digest does
 not cover the segment, catalog, and head grammars
 ([#205](https://github.com/flyingrobots/keep/issues/205)), so this is a
-requirement rather than a current property, and #205 must close no later than the
-first release. Before the first release, a grammar change regenerates the affected
+requirement rather than a current property, and #205 must close before the first
+release. Before the first release, a grammar change regenerates the affected
 golden fixtures and needs no conversion. After the first release, it follows
 [Future format changes](#future-format-changes).
 
@@ -236,7 +246,7 @@ rows never existed on `main`, nothing is released, and both routes refuse when
 their state is ambiguous. Until they land, process death during recovery, and
 the gate running again when a finalization is retried after one, are untested.
 [#221](https://github.com/flyingrobots/keep/issues/221) tracks the rows and must
-close no later than the first release, as #205 must.
+close before the first release, as #205 must.
 
 Step 4's torn-copy law is met narrowly. The laws enumerate every mix of two
 quiescent published states, and a half-length copy of any one file over the
@@ -392,6 +402,11 @@ On main, checked 2026-12-05 against `origin/main`:
 - Keep writes one format. A store carries the `FORMAT` marker for
   `keep.segment-store/v2`, identified by `StoreFormatDefinitionDigest::VERSION_TWO`
   (`src/adapters/store_format/`). A store is created by direct initialization.
+  That store contains the version-1 segment header, catalog and publication-head
+  layouts (`src/adapters/segment_header.rs`, `catalog_decoder.rs` and
+  `publication_head_decoder.rs` each carry version 1). The version in `FORMAT`
+  is separate from those per-record versions, so a refused version-1 store is
+  not a refused version-1 segment.
 - Keep reads only that format. A root without `FORMAT`, such as a version-1
   store, is refused. No migration, version-1 admission or
   `FilesystemVersionTwoAdmission` remains under `src`, and no frozen decoder for
