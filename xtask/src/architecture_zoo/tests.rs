@@ -8,9 +8,11 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use super::BLIND_SPOT_FIXTURES;
+use super::carried_fixture::CARRIED_FIXTURES;
 use super::fixture_tree::Zoo;
 use super::manifest_word::{Category, Outcome, Truth};
+use super::module_reach::{named_from_root, unescaped};
+use super::{BLIND_SPOT_FIXTURES, GOVERNED_BASE_MODULES, is_file_of_module};
 
 #[test]
 fn every_category_the_ruling_requires_has_at_least_one_fixture() -> Result<(), Box<dyn Error>> {
@@ -101,4 +103,94 @@ fn the_mechanisms_that_have_not_run_are_recorded_as_not_yet_run() -> Result<(), 
         .collect();
     assert_eq!(ran, Vec::<String>::new());
     Ok(())
+}
+
+/// A governed module with no violation of its own could be dropped from a
+/// mechanism's governed list without any row changing.
+#[test]
+fn every_governed_module_of_the_base_has_a_violation_reached_only_from_it()
+-> Result<(), Box<dyn Error>> {
+    let rows = Zoo::committed().manifest()?;
+    let has_violation = |module: &str| {
+        rows.iter().any(|row| {
+            row.truth == Truth::Violation
+                && row
+                    .reached_from
+                    .iter()
+                    .all(|file| is_file_of_module(file, module))
+        })
+    };
+    let without: Vec<&str> = GOVERNED_BASE_MODULES
+        .into_iter()
+        .filter(|module| !has_violation(module))
+        .collect();
+    assert_eq!(without, Vec::<&str>::new());
+    Ok(())
+}
+
+#[test]
+fn every_fixture_carried_from_the_resolvers_tests_is_still_in_the_manifest()
+-> Result<(), Box<dyn Error>> {
+    let rows = Zoo::committed().manifest()?;
+    let missing: Vec<&str> = CARRIED_FIXTURES
+        .into_iter()
+        .filter(|carried| !rows.iter().any(|row| row.fixture == *carried))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
+    Ok(())
+}
+
+/// A violation written in a file nothing names is not in the tree, and a
+/// mechanism that passes it has missed nothing.
+#[test]
+fn every_file_a_violation_is_reached_from_is_named_from_the_crate_root()
+-> Result<(), Box<dyn Error>> {
+    let zoo = Zoo::committed();
+    let mut orphaned = Vec::new();
+    for row in zoo.manifest()? {
+        let named = named_from_root(&zoo.sources(&row.fixture)?);
+        let unnamed = row.reached_from.difference(&named);
+        orphaned.extend(unnamed.map(|file| format!("{}: {file}", row.fixture)));
+    }
+    assert_eq!(orphaned, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_file_is_named_by_a_mod_item_a_path_value_or_an_include_argument_and_not_otherwise() {
+    let tree = [
+        ("src/lib.rs", "mod store;\n"),
+        (
+            "src/store.rs",
+            "mod child;\n#[path = \"\\x66oo\\u{2e}rs\"]\nmod escaped;\n",
+        ),
+        ("src/store/child.rs", "include!(\"spliced.rs\");\n"),
+        ("src/store/inner/mod.rs", ""),
+        ("src/foo.rs", ""),
+        ("src/spliced.rs", ""),
+        ("src/orphan.rs", "mod store;\n"),
+    ];
+    let sources = tree
+        .iter()
+        .map(|(file, text)| ((*file).to_owned(), (*text).to_owned()))
+        .collect();
+    let named: Vec<String> = named_from_root(&sources).into_iter().collect();
+    assert_eq!(
+        named,
+        [
+            "src/foo.rs",
+            "src/lib.rs",
+            "src/spliced.rs",
+            "src/store.rs",
+            "src/store/child.rs"
+        ]
+    );
+}
+
+#[test]
+fn only_hexadecimal_byte_and_scalar_escapes_are_decoded() {
+    assert_eq!(
+        unescaped("\\x66oo\\u{2e}rs \\n \\xzz \\u{110000} \\"),
+        "foo.rs \\n \\xzz \\u{110000} \\"
+    );
 }

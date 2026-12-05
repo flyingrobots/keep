@@ -11,11 +11,11 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use crate::architecture_zoo::BLIND_SPOT_FIXTURES;
 use crate::architecture_zoo::fixture_tree::Zoo;
 use crate::architecture_zoo::manifest::ZooRow;
 use crate::architecture_zoo::manifest_word::Outcome;
 use crate::architecture_zoo::observation::{Observation, parse_record};
+use crate::architecture_zoo::{BLIND_SPOT_FIXTURES, GOVERNED_BASE_MODULES, is_file_of_module};
 
 use super::import_direction::observed_adapter_imports;
 
@@ -45,59 +45,78 @@ fn variant_name(debug: &str) -> String {
         .collect()
 }
 
-/// The line the record would hold for this observation, with the outcome
-/// word in front; `recorded` is rendered the same way.
-fn line(fixture: &str, outcome: &str, observation: &str, detail: &str) -> String {
-    format!("{fixture}\t{outcome}\t{observation}\t{detail}")
-}
-
-/// The line the live resolver earns for `row`.
-fn observed_line(row: &ZooRow, observation: &Observation) -> String {
-    let outcome = observation
-        .outcome(row.truth, &row.reached_from)
-        .map_or_else(
-            |unattributable| format!("{unattributable:?}"),
-            |outcome| outcome.word().to_owned(),
-        );
-    let (kind, detail) = observation.record();
-    line(&row.fixture, &outcome, kind, &detail)
-}
-
 /// One fixture as the record states it and as the resolver treats it.
 struct RecordedFixture {
     row: ZooRow,
-    recorded: String,
+    /// The `observation` and `detail` fields of the fixture's record line.
+    recorded: (String, String),
     observation: Observation,
 }
 
-fn recorded_and_observed() -> Result<Vec<RecordedFixture>, Box<dyn Error>> {
+impl RecordedFixture {
+    /// The recorded line and the line the resolver earns, when they differ.
+    /// A line is the outcome word, then the observation and its detail.
+    fn disagreement(&self) -> Option<(String, String)> {
+        let line = |outcome: &str, observation: &str, detail: &str| {
+            format!("{}\t{outcome}\t{observation}\t{detail}", self.row.fixture)
+        };
+        let (kind, detail) = &self.recorded;
+        let recorded = line(self.row.resolver.word(), kind, detail);
+        let outcome = self
+            .observation
+            .outcome(self.row.truth, &self.row.reached_from)
+            .map_or_else(
+                |unattributable| format!("{unattributable:?}"),
+                |outcome| outcome.word().to_owned(),
+            );
+        let (kind, detail) = self.observation.record();
+        let observed = line(&outcome, kind, &detail);
+        (recorded != observed).then_some((recorded, observed))
+    }
+
+    /// The same fixture with another outcome word in the manifest.
+    fn with_outcome(&self, resolver: Outcome) -> Self {
+        Self {
+            row: ZooRow {
+                resolver,
+                ..self.row.clone()
+            },
+            recorded: self.recorded.clone(),
+            observation: self.observation.clone(),
+        }
+    }
+
+    /// The same fixture with other fields in its record line.
+    fn with_record(&self, observation: &str, detail: &str) -> Self {
+        Self {
+            row: self.row.clone(),
+            recorded: (observation.to_owned(), detail.to_owned()),
+            observation: self.observation.clone(),
+        }
+    }
+}
+
+/// Every manifest row with its record line and the live observation.
+fn recorded_fixtures() -> Result<Vec<RecordedFixture>, Box<dyn Error>> {
     let zoo = Zoo::committed();
     let record = parse_record(&zoo.text("resolver.tsv")?)?;
-    let mut lines = Vec::new();
+    let unrecorded = ("unrecorded".to_owned(), "-".to_owned());
+    let mut fixtures = Vec::new();
     for row in zoo.manifest()? {
-        let (kind, detail) = record
-            .get(&row.fixture)
-            .map_or(("unrecorded", "-"), |(kind, detail)| (kind, detail));
-        let recorded = line(&row.fixture, row.resolver.word(), kind, detail);
-        let observation = observe(&zoo, &row.fixture)?;
-        lines.push(RecordedFixture {
+        fixtures.push(RecordedFixture {
+            recorded: record.get(&row.fixture).unwrap_or(&unrecorded).clone(),
+            observation: observe(&zoo, &row.fixture)?,
             row,
-            recorded,
-            observation,
         });
     }
-    Ok(lines)
+    Ok(fixtures)
 }
 
 #[test]
 fn the_resolver_does_with_every_fixture_what_the_record_says() -> Result<(), Box<dyn Error>> {
-    let (recorded, observed): (Vec<String>, Vec<String>) = recorded_and_observed()?
-        .into_iter()
-        .map(|fixture| {
-            let observed = observed_line(&fixture.row, &fixture.observation);
-            (fixture.recorded, observed)
-        })
-        .filter(|(recorded, observed)| recorded != observed)
+    let (recorded, observed): (Vec<String>, Vec<String>) = recorded_fixtures()?
+        .iter()
+        .filter_map(RecordedFixture::disagreement)
         .unzip();
     assert_eq!(
         recorded.join("\n"),
@@ -118,27 +137,32 @@ fn the_record_holds_no_fixture_the_manifest_lacks() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-/// Calibration: the comparison above can fail for every row. Each row's
-/// recorded outcome is replaced by each other outcome word in turn, and the
-/// count of replacements that still agree with the resolver must be zero.
+/// Mutation: the comparison of the first law is run again on a changed
+/// record. For every fixture, each other outcome word in the manifest, a
+/// different observation kind and a lengthened detail must each disagree
+/// with the resolver; a change that still agrees is listed.
 #[test]
-fn changing_any_one_recorded_outcome_disagrees_with_the_resolver() -> Result<(), Box<dyn Error>> {
+fn every_single_change_to_a_fixtures_record_disagrees_with_the_resolver()
+-> Result<(), Box<dyn Error>> {
     let mut surviving = Vec::new();
-    for RecordedFixture {
-        row, observation, ..
-    } in recorded_and_observed()?
-    {
-        let resolver = row.resolver;
-        let observed = observation.outcome(row.truth, &row.reached_from).ok();
-        let others = Outcome::WORDS
+    for fixture in recorded_fixtures()? {
+        let (kind, detail) = &fixture.recorded;
+        let other_words = Outcome::WORDS
             .into_iter()
-            .filter(|(other, _)| *other != resolver);
-        for (other, word) in others {
-            if observed == Some(other) {
-                surviving.push(format!("{} as {word}", row.fixture));
+            .filter(|(other, _)| *other != fixture.row.resolver)
+            .map(|(other, word)| (word, fixture.with_outcome(other)));
+        let other_records = [
+            ("kind", fixture.with_record("unrecorded", detail)),
+            (
+                "detail",
+                fixture.with_record(kind, &format!("{detail} more")),
+            ),
+        ];
+        for (change, changed) in other_words.chain(other_records) {
+            if changed.disagreement().is_none() {
+                surviving.push(format!("{} as {change}", fixture.row.fixture));
             }
         }
-        assert_eq!(observed, Some(resolver), "{}", row.fixture);
     }
     assert_eq!(surviving, Vec::<String>::new());
     Ok(())
@@ -159,5 +183,28 @@ fn every_documented_blind_spot_fixture_passes_the_resolver_in_silence() -> Resul
         .map(|fixture| (fixture, Observation::Silent))
         .collect();
     assert_eq!(observed, silent);
+    Ok(())
+}
+
+/// The resolver governs a fixed list. If a base module left that list, the
+/// violations reached only from it would pass in silence, and this law
+/// names the module.
+#[test]
+fn the_resolver_detects_a_violation_reached_only_from_each_governed_base_module()
+-> Result<(), Box<dyn Error>> {
+    let fixtures = recorded_fixtures()?;
+    let detected_in = |module: &str| {
+        fixtures.iter().any(|fixture| {
+            let reached = &fixture.row.reached_from;
+            let outcome = fixture.observation.outcome(fixture.row.truth, reached);
+            outcome == Ok(Outcome::Detects)
+                && reached.iter().all(|file| is_file_of_module(file, module))
+        })
+    };
+    let undetected: Vec<&str> = GOVERNED_BASE_MODULES
+        .into_iter()
+        .filter(|module| !detected_in(module))
+        .collect();
+    assert_eq!(undetected, Vec::<&str>::new());
     Ok(())
 }
