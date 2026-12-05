@@ -1,4 +1,5 @@
-//! This module owns the CI documentation-job execution contract.
+//! This module owns the CI workflow contract: the documentation job's execution and,
+//! through `tool_install`, the tool-install jobs.
 
 mod reviewed_step;
 mod tool_install;

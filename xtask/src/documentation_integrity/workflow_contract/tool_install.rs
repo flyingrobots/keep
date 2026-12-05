@@ -16,6 +16,10 @@ const INSTALL_ACTION_PREFIX: &str = "taiki-e/install-action@";
 const OVERRIDING_JOB_FIELDS: &[&str] = &["env", "defaults", "container"];
 /// A `run` body containing this word is treated as installing a tool.
 const INSTALL_WORD: &str = "install";
+/// The only runner the covered jobs may select.
+const REVIEWED_RUNNER: &str = "ubuntu-latest";
+/// Expected-value text for a job key that must not be present.
+const ABSENT: &str = "absent";
 const STRACE_INSTALL_COMMAND: &str =
     "sudo apt-get update\nsudo apt-get install --yes strace\nstrace --version";
 
@@ -25,6 +29,10 @@ struct ToolInstallJob {
     job: &'static str,
     /// Diagnostic location of the job.
     subject: &'static str,
+    /// Diagnostic location of the job's runner selection.
+    runs_on_field: &'static str,
+    /// Job keys that must be absent, each with its diagnostic location.
+    absent_fields: &'static [(&'static str, &'static str)],
     /// Diagnostic location of an action reference in the job.
     action_field: &'static str,
     /// Diagnostic location of the install action's tool list.
@@ -39,6 +47,11 @@ const REVIEWED_JOBS: &[ToolInstallJob] = &[
     ToolInstallJob {
         job: "quality",
         subject: "jobs.quality",
+        runs_on_field: "jobs.quality.runs-on",
+        absent_fields: &[
+            ("permissions", "jobs.quality.permissions"),
+            ("continue-on-error", "jobs.quality.continue-on-error"),
+        ],
         action_field: "jobs.quality.steps.uses",
         tool_field: "jobs.quality.steps.with.tool",
         tools: "b3sum@1.8.5",
@@ -47,6 +60,14 @@ const REVIEWED_JOBS: &[ToolInstallJob] = &[
     ToolInstallJob {
         job: "dependency-policy",
         subject: "jobs.dependency-policy",
+        runs_on_field: "jobs.dependency-policy.runs-on",
+        absent_fields: &[
+            ("permissions", "jobs.dependency-policy.permissions"),
+            (
+                "continue-on-error",
+                "jobs.dependency-policy.continue-on-error",
+            ),
+        ],
         action_field: "jobs.dependency-policy.steps.uses",
         tool_field: "jobs.dependency-policy.steps.with.tool",
         tools: "cargo-deny@0.18.9,cargo-audit@0.22.0",
@@ -89,6 +110,7 @@ fn admit_job(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), DocumentationE
             "tool install job does not override step execution",
         ));
     }
+    admit_job_shape(reviewed, job)?;
     let mut installs = 0_usize;
     for step in steps {
         if step["uses"].is_badvalue() {
@@ -104,19 +126,71 @@ fn admit_job(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), DocumentationE
     }
 }
 
+fn admit_job_shape(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), DocumentationError> {
+    if job["runs-on"].as_str() != Some(REVIEWED_RUNNER) {
+        return Err(DocumentationError::RepositoryValue {
+            path: CI_PATH,
+            field: reviewed.runs_on_field,
+            expected: REVIEWED_RUNNER,
+            observed: observed_text(&job["runs-on"]),
+        });
+    }
+    for (key, field) in reviewed.absent_fields {
+        if !job[*key].is_badvalue() {
+            return Err(DocumentationError::RepositoryValue {
+                path: CI_PATH,
+                field,
+                expected: ABSENT,
+                observed: observed_text(&job[*key]),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Renders an observed YAML value for a diagnostic; `None` when it is absent.
+fn observed_text(value: &Yaml) -> Option<String> {
+    if value.is_badvalue() {
+        None
+    } else if let Some(text) = value.as_str() {
+        Some(text.to_owned())
+    } else if let Some(flag) = value.as_bool() {
+        Some(flag.to_string())
+    } else {
+        Some("a non-scalar value".to_owned())
+    }
+}
+
 fn admit_run(reviewed: &ToolInstallJob, step: &Yaml) -> Result<(), DocumentationError> {
     let Some(run) = step["run"].as_str() else {
         return Ok(());
     };
     let run = run.trim_end_matches('\n');
-    if !run.contains(INSTALL_WORD) || reviewed.install_commands.contains(&run) {
-        Ok(())
-    } else {
-        Err(refuse(
+    if !run.contains(INSTALL_WORD) {
+        return Ok(());
+    }
+    if !reviewed.install_commands.contains(&run) {
+        return Err(refuse(
             reviewed,
             "run commands that install tools are reviewed",
-        ))
+        ));
     }
+    // A reviewed body is only the reviewed command under the default shell,
+    // environment and directory, so no other step field is admitted.
+    let unreviewed = step.as_hash().and_then(|fields| {
+        fields
+            .keys()
+            .map(|field| field.as_str().unwrap_or("non-string key"))
+            .find(|field| !matches!(*field, "name" | "run"))
+    });
+    let Some(field) = unreviewed else {
+        return Ok(());
+    };
+    Err(DocumentationError::RepositoryContractAt {
+        path: CI_PATH,
+        subject: format!("{}.steps.{field}", reviewed.subject),
+        requirement: "installing run step fields are exactly name and run",
+    })
 }
 
 fn admit_action(reviewed: &ToolInstallJob, step: &Yaml) -> Result<JobAction, DocumentationError> {
