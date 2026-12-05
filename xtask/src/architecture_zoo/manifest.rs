@@ -32,8 +32,8 @@ pub(crate) struct ZooRow {
     pub(crate) fixture: String,
     pub(crate) category: Category,
     pub(crate) truth: Truth,
-    /// The files in which a governed module reaches the adapter item; empty
-    /// unless the truth is a violation.
+    /// The files a report of the violation may name; empty unless the truth
+    /// is a violation.
     pub(crate) reached_from: BTreeSet<String>,
     pub(crate) files: BTreeSet<String>,
     pub(crate) resolver: Outcome,

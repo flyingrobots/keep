@@ -89,8 +89,18 @@ unclosed-inline-module	refuses	ModuleSource: crate source `src/store.rs` has unb
 stray-closing-brace	refuses	ModuleSource: crate source `src/store.rs` has unbalanced braces
 module-without-file	refuses	ModuleFile: module `crate::store::absent` declared in `src/store.rs` must have exactly one of `src/store/absent.rs` `src/store/absent/mod.rs`
 module-with-two-files	refuses	ModuleFile: module `crate::store::twice` declared in `src/store.rs` must have exactly one of `src/store/twice.rs` `src/store/twice/mod.rs`
-governed-module-undeclared	refuses	GovernedModuleMissing: import-direction law governs `crate::store`, which the crate no longer declares
+lawful-governed-module-undeclared	refuses	GovernedModuleMissing: import-direction law governs `crate::store`, which the crate no longer declares
 adapter-module-undeclared	refuses	AdapterModuleMissing: import-direction law forbids `crate::adapters`, which the crate no longer declares
 lawful-inline-modules-seventeen-deep	refuses	ModuleSource: crate source `src/store.rs` has inline modules nested past 16 levels
 lawful-use-item-at-segment-bound	silent	-
 lawful-use-item-past-segment-bound	refuses	ModuleSource: crate source `src/store.rs` has a `use` item that expands past 4096 path segments
+direct-import-in-authenticated-read	reports	src/authenticated_read.rs:ReadError
+value-const-of-adapter-type	silent	-
+value-static-of-adapter-type	silent	-
+value-function-returns-adapter-type	silent	-
+lawful-item-beside-adapter-glob	reports	src/pipeline.rs:Clean
+lawful-glob-shadowed-by-field-name	reports	src/store.rs:Policy
+lawful-mod-item-in-macro-body	refuses	ModuleFile: module `crate::store::generated_child` declared in `src/store.rs` must have exactly one of `src/store/generated_child.rs` `src/store/generated_child/mod.rs`
+lawful-import-of-item-named-include	refuses	IncludedSource: governed source `src/store.rs` invokes `include!` or imports an item named `include`; the law refuses both, because it cannot read spliced source or tell such an item from the macro
+glob-chain-at-depth-limit	reports	src/store.rs:Policy
+glob-chain-past-depth-limit	refuses	ResolutionTooDeep: resolving `crate::layout::g1` in `src/store.rs` nests past 16 lookups

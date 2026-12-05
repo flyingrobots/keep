@@ -16,12 +16,13 @@ pub(crate) enum Category {
     TypeAlias,
     SplicedSource,
     InherentMethod,
+    AdapterTypedValue,
     ModulePlacement,
     UnreadableSource,
 }
 
 impl Category {
-    pub(crate) const WORDS: [(Self, &'static str); 15] = [
+    pub(crate) const WORDS: [(Self, &'static str); 16] = [
         (Self::DirectImport, "direct-import"),
         (Self::RenamedImport, "renamed-import"),
         (Self::ReExport, "re-export"),
@@ -35,6 +36,7 @@ impl Category {
         (Self::TypeAlias, "type-alias"),
         (Self::SplicedSource, "spliced-source"),
         (Self::InherentMethod, "inherent-method"),
+        (Self::AdapterTypedValue, "adapter-typed-value"),
         (Self::ModulePlacement, "module-placement"),
         (Self::UnreadableSource, "unreadable-source"),
     ];
@@ -77,7 +79,7 @@ impl Truth {
 /// What one mechanism did with one fixture.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Outcome {
-    /// It reported the violation in every file that writes it.
+    /// It reported the violation, and only in files the row attributes it to.
     Detects,
     /// It refused the tree with a typed refusal and reported nothing.
     ConservativelyRefuses,

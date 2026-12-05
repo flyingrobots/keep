@@ -35,9 +35,9 @@ pub(crate) struct Unattributable {
 impl Observation {
     /// The outcome word for a fixture of this truth.
     ///
-    /// A report counts as detection only when the reporting files are
-    /// exactly the files the manifest says the violation is written in;
-    /// any other report has no stated cause and is refused.
+    /// A report counts as detection when every reporting file is one the
+    /// manifest attributes the violation to. A report in any other file has
+    /// no stated cause and is refused, whatever else was reported.
     pub(crate) fn outcome(
         &self,
         truth: Truth,
@@ -51,7 +51,7 @@ impl Observation {
             (Self::Reports(reports), _) => reports,
         };
         let reported_in: BTreeSet<String> = reports.iter().map(|(file, _)| file.clone()).collect();
-        if truth == Truth::Violation && reported_in == *reached_from {
+        if truth == Truth::Violation && reported_in.is_subset(reached_from) {
             Ok(Outcome::Detects)
         } else {
             Err(Unattributable {
