@@ -17,7 +17,10 @@ retrieved. The compiler should ultimately enforce the distinction.
 This section describes `main` at commit `3a9e1b87`, the tree the decision was
 made from. Part of it no longer describes `main`:
 [Consequences](#consequences) names what has landed since and what is still
-to come.
+to come. Every `src/reference` path in this section is where the file stood
+at that commit. Pull request
+[#306](https://github.com/flyingrobots/keep/pull/306) has since moved the
+module to `src/adapters/reference`, file names unchanged.
 
 **The module had two names.** `src/reference` calls itself an adapter: its
 module documentation opens "Capacity-bounded, non-durable reference storage
@@ -137,29 +140,38 @@ storage-specific encoding stays in adapters.
 
 ## Consequences
 
-- The import-direction law stops governing `src/reference`. The ports, the
+- The import-direction law stops governing the reference store. The ports, the
   pipeline and the read core stay governed. This landed in pull request
   [#298](https://github.com/flyingrobots/keep/pull/298) (#281):
   `GOVERNED_MODULES` lists `authenticated_read`, `pipeline` and `store`.
 - The ten exceptions are retired and none replaces them. This also landed in
-  #298, and the list holds no entry. Ungoverning `src/reference` retired the
-  eight pairs there and the three further entries, which sat in
-  `src/reference` files too. It could not retire the two pairs in
-  `src/store/reference_port_tests.rs`, because `src/store` stays governed.
-  #298 retired those by moving that file to
-  `src/reference/port_law_tests.rs`, where it runs the same port laws.
+  #298, and the list holds no entry. Ungoverning `src/reference`, where the
+  module then lived, retired the eight pairs there and the three further
+  entries, which sat in `src/reference` files too. It could not retire the
+  two pairs in `src/store/reference_port_tests.rs`, because `src/store`
+  stays governed. #298 retired those by moving that file beside the
+  reference store, where it runs the same port laws. It is now
+  `src/adapters/reference/port_law_tests.rs`.
 - The public API and every `LayoutId` value are unchanged. Pull request
   [#297](https://github.com/flyingrobots/keep/pull/297) (#276) added laws
   that hold the reference store and the durable snapshot to the frozen
   identities in `conformance/layout/v1/layouts.tsv`.
-- Relocation to `src/adapters/reference` follows as a separate mechanical
-  change, tracked in #289 and not yet made. Until then `src/reference` is
-  neither governed nor under `src/adapters`, so governed code can name
+- Relocation to `src/adapters/reference` landed as a separate mechanical
+  change in pull request
+  [#306](https://github.com/flyingrobots/keep/pull/306) (#289), with the
+  public API unchanged. Between #298 and #306 the module was neither
+  governed nor under `src/adapters`, so governed code could name
   `ReferenceStore` without the law noticing, as `src/pipeline/tests.rs` did
   at `3a9e1b87`. Pull request
   [#302](https://github.com/flyingrobots/keep/pull/302) (#279) moved the
-  laws in that file that need a store to
-  `src/reference/pipeline_law_tests.rs`.
+  laws in that file that need a store beside the reference store; they are
+  now in `src/adapters/reference/pipeline_law_tests.rs`. Since #306 the law
+  refuses a governed module that names a reference-store item.
+- As a descendant of `adapters`, the reference store can now name items
+  the other adapters keep private to that layer, including trusted
+  constructors and `calculate_layout_id`. It uses none, and only review
+  stops a later change from using one. The module documentation of
+  `src/adapters/reference/mod.rs` records this.
 - The shared format layer is not built. #286 decides where it lives and #287
   moves the derivation there.
 - Pull request #253 is on hold. This decision removes the only core consumer
