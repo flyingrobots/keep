@@ -232,22 +232,26 @@ once, each bounded to 1 MiB.
 
 An architectural exception lets one file write one name that an
 architectural law would otherwise refuse. The count of exceptions may fall
-and may not rise without an approved decision record, and the target is
-zero (ruling of 2026-12-05, idea 5; #285). Three modules carry the rule:
+and may not rise without a decision record, and the target is zero (ruling
+of 2026-12-05, idea 5; #285). Five modules carry the rule:
 
 - `architectural_exception.rs` owns the record. It has five required fields:
   a scope of one file and one name, an owner, a rationale, a retirement
-  issue and an approving decision record.
+  issue and the decision record it cites.
+- `exception_record_error.rs` owns the typed refusal of a record and its
+  diagnostic.
+- `decision_record.rs` owns which paths are numbered decision records, their
+  text, and whether a record names a scope.
 - `exception_register.rs` owns the committed list, which is empty.
-- `exception_ratchet.rs` owns `EXCEPTION_CEILING`, a literal `0`, and the
-  law that holds the register to it.
+- `exception_ratchet.rs` owns `EXCEPTION_CEILING`, a literal `0`, the law
+  that holds the register to it, and the `AdmittedRegister` that law
+  returns.
 
 `cargo xtask source-structure-check` refuses the tree, and the same laws
 run under `cargo test -p xtask`, when:
 
 - the register lists more entries than the ceiling. The ceiling is written
-  by hand and is never derived from the register, so adding an entry
-  changes two reviewed places;
+  by hand and is never derived from the register;
 - the register lists fewer entries than the ceiling. Retiring an entry
   lowers the ceiling in the same change, so no slack is left for a later
   entry to use;
@@ -256,35 +260,77 @@ run under `cargo test -p xtask`, when:
   all refused, so an entry cannot become a name-based allowlist;
 - an entry's owner is not one GitHub login, its rationale is empty or
   blank, or its retirement issue is not written `owner/repo#N`;
-- an entry's approving record is not written `docs/adr/NNNN-slug.md`, or
-  the repository holds no file at that path;
+- the decision record an entry cites is not written
+  `docs/adr/NNNN-slug.md`, or the repository holds no file at that path;
+- the cited record does not name the entry's scope. A record names a scope
+  when its text holds the file path in backticks and the item name in
+  backticks, each exactly as the entry writes it;
 - two neighbouring entries are not in strictly ascending order of file and
-  name, which also refuses one scope listed twice.
+  name, which also refuses one scope listed twice;
+- a numbered decision record cannot be opened as a regular file, is not
+  UTF-8, or exceeds 1 MiB. The check reads every numbered record through
+  the source inventory, whether or not an entry cites it, and fails closed.
 
 An entry that omits a field does not compile: the record has no default and
-no constructor that fills a field in.
+no constructor that fills a field in. Every refusal names the file to edit:
+`exception_register.rs` for an entry and `exception_ratchet.rs` for the
+ceiling, by repository-relative path.
 
-To add an exception, write and merge the decision record first. Then add
-the entry, naming that record, and raise `EXCEPTION_CEILING` by one in the
-same pull request. The check that consumes the register must also observe
-what the entry covers: the import-direction law refuses an entry it does
-not observe as stale.
+The count alone is not the ratchet. With a non-empty register, removing one
+entry and adding another leaves the count and the ceiling unchanged. The
+scope binding refuses that swap: the new entry's file and name must appear
+in the record it cites, so a new, changed or swapped scope needs an edit
+under `docs/adr/`, and that edit is the reviewed change the rule asks for.
+It also refuses an entry that cites a record written about something else.
+
+To add an exception, write the decision record first, naming the file and
+the item in backticks. Then add the entry, citing that record, and raise
+`EXCEPTION_CEILING` by one in the same pull request. That is three places:
+the record, the register and the ceiling. The check that consumes the
+register must also observe what the entry covers: the import-direction law
+refuses an entry it does not observe as stale.
+
+`hold` returns an `AdmittedRegister`, and nothing else can build one. The
+import-direction law takes that type, so it cannot be given a list the
+ratchet has not checked, whatever order the calling code is written in.
+The owner, the retirement issue and the record path are string fields held
+to their form by the record law, not newtypes: a `const` register entry
+cannot call a checked constructor that refuses.
+
+The register serves one law today. The import-direction law reports every
+entry it does not observe as stale, so it treats the whole register as its
+own. A second law that needs exceptions must not share the register as it
+is: the record first needs a field that says which law an entry belongs
+to, and each law must then read only its own entries.
 
 The 13 pairs the import-direction law landed with were held by a
 hand-written set that every entry had to belong to. That set is removed.
 It admitted any of its pairs without changing, so the two pairs for
 `src/store/reference_port_tests.rs` could have been listed again in a
-change that touched only the list. The ceiling refuses that.
+change that touched only the list. The ceiling and the scope binding
+refuse that.
 
 What these laws do not establish, and review still owes:
 
-- that the named decision record is accepted, and that it approves this
-  exception. The law checks only that a numbered record exists at the
-  path. The path is looked up in the source inventory, which includes
-  files that are present and not yet tracked;
+- that a person accepted the cited record. The law checks that a numbered
+  record exists and names the scope. It does not read the record's status,
+  because the author of an entry can type that word as easily as the
+  entry; who merged the record, and whether they meant to permit this
+  exception, is visible only in review;
+- that the record's mention of the file and the name is a permission. A
+  record that names both in order to forbid the exception also satisfies
+  the text check;
+- that the record is tracked. Records are found through the source
+  inventory, which includes files that are present and not yet tracked;
 - that the retirement issue exists or is open. The check performs no
   network access;
 - that the owner is a real account, or that the rationale is a good one.
+
+When a source file exceeds the line limit, the check reports the line-limit
+violations and does not show a ratchet or import-direction refusal found in
+the same run. The command still fails; the ratchet refusal appears once the
+line-limit violations are fixed. A decision record that cannot be read is
+reported before either.
 
 An empty register behind a ceiling of zero looks like dead code. It stays
 because it is the only thing that makes a first exception a reviewed
