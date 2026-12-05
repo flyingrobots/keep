@@ -83,7 +83,7 @@ function taking a `DurableReconstructionReceipt`.
   They are published as `keep::conformance::read_laws` behind the
   `adapter-conformance` feature; [Hold an adapter to the read
   laws](read-laws.md) is the page for adapter authors.
-- The reference backend runs them in `src/reference/port_law_tests.rs`;
+- The reference backend runs them in `src/adapters/reference/port_law_tests.rs`;
   the durable backend runs them over the migrated one-zero corpus in
   `src/adapters/retention/durable_port_law_tests.rs` on admitted Linux ext4.
 - `tests/read_law_conformance.rs` runs the published laws from outside the

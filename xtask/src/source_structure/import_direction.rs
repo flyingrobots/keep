@@ -3,8 +3,9 @@
 //! The content-store port, the pipeline and the shared read core must not
 //! name an adapter-owned item: neither a `crate::adapters` path nor any other
 //! name that resolves into that module, such as a crate-root re-export, a
-//! rename, a glob or a `super::` path. The reference store in `src/reference`
-//! is an adapter and is not governed.
+//! rename, a glob or a `super::` path. The reference store is one of those
+//! adapters: it lives in `src/adapters/reference`, so a governed module that
+//! names one of its items is refused like any other.
 //!
 //! The law is a tripwire, not a proof. I land it to catch an inward
 //! dependency that a contributor writes by accident: a plain, renamed,
@@ -48,7 +49,6 @@
 
 mod crate_modules;
 mod import_direction_error;
-mod import_exception;
 mod module_path;
 mod module_source;
 mod name_resolution;
@@ -62,12 +62,13 @@ use std::io::Read;
 
 use crate::repository_file::RepositoryRoot;
 
+use super::architectural_exception::ArchitecturalException;
+use super::exception_ratchet::AdmittedRegister;
 use super::repository_path::RepositoryPath;
 use super::source_error::SourceStructureError;
 use crate_modules::{CrateModules, Module};
 use import_direction_error::AdapterImport;
 pub(crate) use import_direction_error::ImportDirectionError;
-use import_exception::{IMPORT_EXCEPTIONS, ImportException};
 use module_path::ModulePath;
 use name_resolution::{
     GlobNames, RESOLUTION_DEPTH_LIMIT, RESOLUTION_LOOKUP_BUDGET, ResolutionRefusal,
@@ -100,10 +101,12 @@ pub(super) fn crate_sources(modules: &[RepositoryPath]) -> Vec<RepositoryPath> {
         .collect()
 }
 
-/// Reads the crate sources and holds them to the law and its exception list.
+/// Reads the crate sources and holds them to the law and the admitted
+/// exception register.
 pub(super) fn check(
     source_root: &RepositoryRoot,
     crate_sources: &[RepositoryPath],
+    register: AdmittedRegister<'_>,
 ) -> Result<(), SourceStructureError> {
     let mut sources = BTreeMap::new();
     for relative in crate_sources {
@@ -111,7 +114,7 @@ pub(super) fn check(
         sources.insert(relative.as_str().to_owned(), text);
     }
     let observed = observed_adapter_imports(&sources)?;
-    admit(&observed, &IMPORT_EXCEPTIONS)?;
+    admit(&observed, register)?;
     Ok(())
 }
 
@@ -247,27 +250,31 @@ fn adapter_names(
     Ok(names)
 }
 
-/// Holds the observed imports to the exception list, in both directions.
+/// Holds the observed imports to the admitted register, in both directions.
+///
+/// The register is an [`AdmittedRegister`], which only the exception ratchet
+/// builds, so this law cannot be handed an unchecked list.
 pub(super) fn admit(
     observed: &BTreeSet<AdapterImport>,
-    exceptions: &[ImportException],
+    register: AdmittedRegister<'_>,
 ) -> Result<(), ImportDirectionError> {
+    let exceptions = register.exceptions();
     let listed = |import: &AdapterImport| {
-        exceptions
-            .iter()
-            .any(|exception| exception.file == import.file && exception.name == import.name)
+        exceptions.iter().any(|exception| {
+            exception.scope.file == import.file && exception.scope.name == import.name
+        })
     };
-    let occurs = |exception: &ImportException| {
-        observed
-            .iter()
-            .any(|import| exception.file == import.file && exception.name == import.name)
+    let occurs = |exception: &ArchitecturalException| {
+        observed.iter().any(|import| {
+            exception.scope.file == import.file && exception.scope.name == import.name
+        })
     };
     let unlisted: Vec<AdapterImport> = observed
         .iter()
         .filter(|import| !listed(import))
         .cloned()
         .collect();
-    let stale: Vec<ImportException> = exceptions
+    let stale: Vec<ArchitecturalException> = exceptions
         .iter()
         .filter(|exception| !occurs(exception))
         .copied()

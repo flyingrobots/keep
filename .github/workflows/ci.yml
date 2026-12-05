@@ -32,9 +32,11 @@ jobs:
           strace --version
 
       - name: Install independent vector tool
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
-        with:
-          tool: b3sum@1.8.5
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/b3sum" "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin"
+          echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
+          sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
+          b3sum --version
 
       - name: Check Golden File Worldline corpus
         run: cargo xtask golden-file-worldline-check

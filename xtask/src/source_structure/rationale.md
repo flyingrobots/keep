@@ -31,10 +31,10 @@ used. No performance or full-workspace test claim is made.
 The source checker also owns the import-direction law for the hexagonal
 boundary in ADR-0004: `src/store`, `src/pipeline` and
 `src/authenticated_read` must not name an item owned by `src/adapters`.
-The reference store in `src/reference` is an adapter (ruling on #255), so
-the law does not govern it, although it does not yet sit under
-`src/adapters`. Until it moves there (#289), a governed module can name a
-reference-store item without a refusal.
+The reference store is an adapter (ruling on #255) and lives in
+`src/adapters/reference` (#289), so the law does not govern it and refuses a
+governed module that names one of its items. "Adapter" has one meaning in
+the law: an item under `src/adapters`.
 `import_direction.rs` owns the law and its governed-module list.
 
 The law is a tripwire, not a proof. I land it to catch an inward dependency
@@ -214,23 +214,142 @@ against a budget of 1,000. A tree that legitimately outgrows a budget
 should raise it in a change that records the new measurement, or give the
 resolver a memo table in a change of its own.
 
-Violations are listed in `import_direction/import_exception.rs`, each with
-its file, the adapter-owned name and the owning issue. An unlisted import
-fails the check, and so does a listed import that no longer occurs. The list
-is empty. It landed with 13 file-and-name pairs: 11 in `src/reference` and 2
-in a test file under `src/store` that ran the port laws against the
-reference store. All 13 retired when the law stopped governing
-`src/reference` and that test file moved beside the reference store (#281);
-none was replaced. A law still holds the hand-written set of those 13 pairs
-and requires every entry to be one of them, so no pair outside that set can
-be added without the set changing in review. Eleven of the 13 can never be
-listed again: they sit in `src/reference`, which the law no longer governs,
-so an entry for one is refused as stale. The two pairs for
-`src/store/reference_port_tests.rs` (`RangeReadError` and
-`ReconstructionError`) remain listable, because `src/store` is governed: a
-new file of that name that names either type could be listed again with no
-change to the set. #285 pins the count at zero.
-
+Violations are listed in the register of architectural exceptions,
+`exception_register.rs`, described under
+[Architectural exceptions](#architectural-exceptions). The law holds the
+register to what it observes, in both directions: an import that no entry
+lists fails the check, and so does an entry whose import no longer occurs.
+The register is empty. It landed with 13 file-and-name pairs: 11 in
+`src/reference`, where the reference store then lived, and 2 in a test file
+under `src/store` that ran the port laws against the reference store. All 13
+retired when the law stopped governing `src/reference` and that test file
+moved beside the reference store (#281); none was replaced. The reference
+store has since moved to `src/adapters/reference` (#289).
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at
 once, each bounded to 1 MiB.
+
+## Architectural exceptions
+
+An architectural exception lets one file write one name that an
+architectural law would otherwise refuse. The count of exceptions may fall
+and may not rise without a decision record, and the target is zero (ruling
+of 2026-12-05, idea 5; #285). Five modules carry the rule:
+
+- `architectural_exception.rs` owns the record. It has five required fields:
+  a scope of one file and one name, an owner, a rationale, a retirement
+  issue and the decision record it cites.
+- `exception_record_error.rs` owns the typed refusal of a record and its
+  diagnostic.
+- `decision_record.rs` owns which paths are numbered decision records, their
+  text, and whether a record names a scope.
+- `exception_register.rs` owns the committed list, which is empty.
+- `exception_ratchet.rs` owns `EXCEPTION_CEILING`, a literal `0`, the law
+  that holds the register to it, and the `AdmittedRegister` that law
+  returns.
+
+`cargo xtask source-structure-check` refuses the tree, and the same laws
+run under `cargo test -p xtask`, when:
+
+- the register lists more entries than the ceiling. The ceiling is written
+  by hand and is never derived from the register;
+- the register lists fewer entries than the ceiling. Retiring an entry
+  lowers the ceiling in the same change, so no slack is left for a later
+  entry to use;
+- an entry's scope is not one repository-relative `.rs` file and one
+  identifier. A directory, a pattern, `*`, a path and a list of names are
+  all refused, so an entry cannot become a name-based allowlist;
+- an entry's owner is not one GitHub login, its rationale is empty or
+  blank, or its retirement issue is not written `owner/repo#N`;
+- the decision record an entry cites is not written
+  `docs/adr/NNNN-slug.md`, or the repository holds no file at that path;
+- the cited record does not name the entry's scope. A record names a scope
+  when one line of its text holds the file path in backticks and the item
+  name in backticks, each exactly as the entry writes it. The pair is what
+  is bound: a record that names the file on one line and the name on
+  another, each perhaps paired with something else, is refused, and the
+  refusal says the record must name both on one line;
+- two neighbouring entries are not in strictly ascending order of file and
+  name, which also refuses one scope listed twice;
+- a numbered decision record is not a regular file (a symbolic link is
+  refused and named as a decision record), is not UTF-8, or exceeds 1 MiB. The check reads every numbered record through
+  the source inventory, whether or not an entry cites it, and fails closed.
+
+An entry that omits a field does not compile: the record has no default and
+no constructor that fills a field in. Every refusal names the file to edit:
+`exception_register.rs` for an entry and `exception_ratchet.rs` for the
+ceiling, by repository-relative path.
+
+The count alone is not the ratchet. With a non-empty register, removing one
+entry and adding another leaves the count and the ceiling unchanged. The
+scope binding refuses that swap: the new entry's file and name must appear
+together on one line of the record it cites. So a new, changed or swapped
+scope needs an edit under `docs/adr/`, unless a line of the cited record
+already holds that file and that name, for whatever purpose the line was
+written. That edit is the reviewed change the rule asks for. The binding
+also refuses an entry that cites a record written about something else.
+
+To add an exception, write the decision record first, naming the file and
+the item in backticks on one line. Markdown may wrap a sentence; keep the
+two on the same source line, for example as one list item per scope. Then add the entry, citing that record, and raise
+`EXCEPTION_CEILING` by one in the same pull request. That is three places:
+the record, the register and the ceiling. The check that consumes the
+register must also observe what the entry covers: the import-direction law
+refuses an entry it does not observe as stale.
+
+`hold` returns an `AdmittedRegister`, and nothing else can build one. The
+import-direction law takes that type, so it cannot be given a list the
+ratchet has not checked, whatever order the calling code is written in.
+An `AdmittedRegister` witnesses the record law, the order law and the
+ceiling that `hold` was given, not `EXCEPTION_CEILING` as such. The one
+production caller, `source_structure::check`, passes `EXCEPTION_CEILING`;
+tests pass other ceilings to reach the laws behind the count.
+
+The owner, the retirement issue and the record path are plain string
+fields by choice, held to their form by the record law when the ratchet
+runs. A `const fn` constructor could reject a malformed literal at compile
+time. I keep one law and one typed refusal for every field instead, so the
+checks are not split between the compiler and the ratchet and every
+refusal reads the same way in a CI log.
+
+The register serves one law today. The import-direction law reports every
+entry it does not observe as stale, so it treats the whole register as its
+own. A second law that needs exceptions must not share the register as it
+is: the record first needs a field that says which law an entry belongs
+to, and each law must then read only its own entries.
+
+The 13 pairs the import-direction law landed with were held by a
+hand-written set that every entry had to belong to. That set is removed.
+It admitted any of its pairs without changing, so the two pairs for
+`src/store/reference_port_tests.rs` could have been listed again in a
+change that touched only the list. The ceiling and the scope binding
+refuse that.
+
+What these laws do not establish, and review still owes:
+
+- that a person accepted the cited record. The law checks that a numbered
+  record exists and names the scope. It does not read the record's status,
+  because the author of an entry can type that word as easily as the
+  entry; who merged the record, and whether they meant to permit this
+  exception, is visible only in review;
+- that the record line is a permission. A line that names the file and
+  the item for another purpose satisfies the rule: a line that forbids the
+  exception, a line in a list of examples, or a line written for an entry
+  that has since retired. An entry can therefore be added, or moved to
+  such a scope, with no edit under `docs/adr/`;
+- that the record is tracked. Records are found through the source
+  inventory, which includes files that are present and not yet tracked;
+- that the retirement issue exists or is open. The check performs no
+  network access;
+- that the owner is a real account, or that the rationale is a good one.
+
+When a source file exceeds the line limit, the check reports the line-limit
+violations and does not show a ratchet or import-direction refusal found in
+the same run. The command still fails; the ratchet refusal appears once the
+line-limit violations are fixed. A decision record that cannot be read is
+reported before either.
+
+An empty register behind a ceiling of zero looks like dead code. It stays
+because it is the only thing that makes a first exception a reviewed
+decision and not a one-line edit, and because the designations the
+name-set law will need (#288) are recorded with the same record type.

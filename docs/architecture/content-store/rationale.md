@@ -36,9 +36,9 @@ otherwise, and the consumer could not tell. Sealing also lets the port gain
 methods without breaking an implementor Keep cannot see.
 
 The sealing trait is declared with the port in `src/store/transfer_source.rs`
-and implemented beside each backend, in `src/reference` and in the durable
-adapter. The port therefore names neither backend, and adding a backend
-changes no port file.
+and implemented beside each backend, in `src/adapters/reference` and in the
+durable adapter. The port therefore names neither backend, and adding a
+backend changes no port file.
 
 ## Alternatives rejected
 
@@ -70,18 +70,19 @@ qualified path, so a rename, a glob, a `super::` path, or a re-export through
 the crate root or another module is recognised as the adapter item it names.
 Test modules are governed too.
 
-The reference store in `src/reference` is an adapter and is not governed.
-Until it moves under `src/adapters` (#289), the law does not see a governed
-module that names a reference-store item, and that remains a review
-obligation.
+The reference store is an adapter and lives in `src/adapters/reference`
+(#289). The law does not govern it, and it refuses a governed module that
+names a reference-store item, as it does for any other adapter item.
 
 The law has a named exception list
-(`xtask/src/source_structure/import_direction/import_exception.rs`), which
-is empty. It landed with 13 file-and-name pairs naming `LayoutDecodePolicy`,
+(`xtask/src/source_structure/exception_register.rs`), which is empty and
+is held to a hand-written ceiling of zero (#285). It landed with 13
+file-and-name pairs naming `LayoutDecodePolicy`,
 `LayoutEncodeError`, `RangeReadError`, or `ReconstructionError`: 11 in
-`src/reference` and 2 in a test file under `src/store`. All 13 retired, with
-no replacement, when the law stopped governing the reference store and that
-test file moved to `src/reference/port_law_tests.rs` (#281). An import that
+`src/reference`, where the reference store then lived, and 2 in a test file
+under `src/store`. All 13 retired, with no replacement, when the law stopped
+governing the reference store and that test file moved beside it (#281); it
+is now `src/adapters/reference/port_law_tests.rs`. An import that
 is not listed fails the check, and a listed import that no longer occurs
 fails it as stale.
 

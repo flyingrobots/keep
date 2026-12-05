@@ -73,7 +73,6 @@ mod gc;
 mod layout;
 mod pipeline;
 mod profile;
-mod reference;
 mod retention;
 mod segment_digest;
 mod store;
@@ -134,7 +133,7 @@ pub use adapters::{
     RecoveryStageFingerprintAlgorithm, RecoveryStageFingerprintError, RecoveryStageLength,
     RecoveryStageMetadata, RecoveryStageMetadataError, RecoveryStageNamespacePhase,
     RecoveryStageParent, RecoveryStagePoolOutcome, RecoveryStageSynchronizationOutcome,
-    ReusableRecoverySegment, SealedSegment, SegmentDigest, SegmentDurabilityPhase, SegmentHeader,
+    ReusableRecoverySegment, SealedSegment, SegmentDurabilityPhase, SegmentHeader,
     SegmentHeaderError, SegmentPublication, SegmentPublicationError, SegmentReadError,
     SegmentReadPolicy, SegmentRecordAdmissionError, SegmentRecordChecksum,
     SegmentRecordDecodeError, SegmentRecordHeader, SegmentRecordHeaderError, SegmentRecordIdentity,
@@ -183,9 +182,9 @@ pub use adapters::{
     RetentionSelectedRootRefusal, RetentionStageAssessment, RetentionStageAssessments,
     RetentionStorageBoundary, RetentionStorageError, RetentionStorageProgress,
     RetentionTransitionDisposition, RetentionTransitionError, RetentionTransitionPreflight,
-    RetentionTransitionPreflightError, RetentionTransitionReadiness, RetentionViewCoordinates,
-    RetentionViewError, RetentionViewSource, VerifiedRetentionClosure, assess_head_stage,
-    assess_manifest_stage, assess_root_stage, collect_retention_view, collect_verification_view,
+    RetentionTransitionPreflightError, RetentionTransitionReadiness, RetentionViewError,
+    RetentionViewSource, VerifiedRetentionClosure, assess_head_stage, assess_manifest_stage,
+    assess_root_stage, collect_retention_view, collect_verification_view,
     execute_retention_publication, execute_retention_recovery, plan_retention_recovery,
     plan_retention_transition, preflight_retention_transition, prepare_retention_publication,
     verify_retention_closure,
@@ -193,6 +192,10 @@ pub use adapters::{
 #[cfg(any(test, feature = "repository-tasks"))]
 #[doc(hidden)]
 pub use adapters::{CatalogPublicationBoundary, CatalogPublicationObserver};
+pub use adapters::{
+    IngestionAllocation, IngestionError, PublishError, PublishedBlob, ReferenceStagedContent,
+    ReferenceStore, ReferenceStoreCapacity, StagedBlob,
+};
 #[cfg(feature = "repository-tasks")]
 #[doc(hidden)]
 pub use adapters::{
@@ -229,10 +232,6 @@ pub use pipeline::{
 pub use profile::{
     ProfileBoundary, RegisteredStorageProfile, StorageProfileAdmissionError, StorageProfileId,
 };
-pub use reference::{
-    IngestionAllocation, IngestionError, PublishError, PublishedBlob, ReferenceStagedContent,
-    ReferenceStore, ReferenceStoreCapacity, StagedBlob,
-};
 pub use retention::{
     LivenessGeneration, LivenessGenerationError, RegisteredRetentionProfile, RetentionAnchor,
     RetentionAnchorSetDigest, RetentionClosureCounter, RetentionClosureDigest,
@@ -242,8 +241,9 @@ pub use retention::{
     RetentionManifestLength, RetentionManifestLengthError, RetentionNamespace,
     RetentionNamespaceDigest, RetentionNamespaceError, RetentionPolicy,
     RetentionProfileAdmissionError, RetentionRoot, RetentionRootDigest, RetentionRootError,
-    RootGeneration, RootGenerationError,
+    RetentionViewCoordinates, RootGeneration, RootGenerationError,
 };
+pub use segment_digest::SegmentDigest;
 pub use store::{
     CommitReceipt, ContentReads, ContentStaging, StagedByteLimit, StagedContent, StagingLimits,
 };
