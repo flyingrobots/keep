@@ -25,3 +25,166 @@ in copied Docker source refuses `src/utils.rs`, and the clean source passes
 again after removing that fixture. All 41 existing/new source laws pass in
 Docker debug and release. No native tests or writable host Git mount were
 used. No performance or full-workspace test claim is made.
+
+## Import direction
+
+The source checker also owns the import-direction law for the hexagonal
+boundary in ADR-0004: `src/reference`, `src/store`, `src/pipeline` and
+`src/authenticated_read` must not name an item owned by `src/adapters`.
+`import_direction.rs` owns the law and its governed-module list.
+
+The law is a tripwire, not a proof. I land it to catch an inward dependency
+that a contributor writes by accident: a plain, renamed, grouped or glob
+import, a `super::` or inline path, a re-export chain, in production or test
+code. It resolves names without namespaces, macro expansion or an item
+table, so it can be evaded deliberately, and I will not harden it against
+that. A guarantee would have to come from the compiler, for example by
+putting the core and port modules in their own crate.
+
+A search for the text `crate::adapters` was rejected, because the crate root
+re-exports adapter items and a governed module reaches them as `crate::Name`.
+The law instead follows `mod` declarations from `src/lib.rs`, the way the
+compiler finds modules, and resolves each `use` leaf and each qualified path
+through renames, globs, `self::` and `super::`, the crate's `extern crate
+self` alias and re-exports by any module outside `adapters`. The adapter
+module is never opened: any path that resolves into it is adapter-owned.
+
+Test modules are in scope. The law evaluates no `cfg`, so excluding test
+code would rest on a guess, and a core test that needs an adapter type shows
+the same inward-dependency debt as the code it tests.
+
+A module-level `type Name = path;` is read as a binding of `Name`, so a
+plain alias of an adapter item in any module outside `adapters` is followed.
+`extern crate self as name;` binds `name` in the module that declares it.
+A `#[path]` value is read after its string escapes are decoded, and inside
+an inline module it starts at that module's directory, as the compiler
+reads it. In `use {::a, b};` each leaf keeps its own anchor. When a glob's
+names are collected from a module, a named binding there shadows a glob
+that supplies the same name.
+A raw identifier denotes the same name as its plain spelling
+(`crate::r#Name` is `crate::Name`) and is never a keyword, so `r#use`
+introduces no item.
+
+No Rust parser is in the `xtask` dependency graph and adding one was ruled
+out, so the law uses its own lexer and `use`-tree expansion. It refuses
+these constructs with a typed `ImportDirectionError` instead of guessing:
+
+- an unterminated comment, string or character literal;
+- a `use` item that is not a use tree, or one nested past 16 groups;
+- unbalanced braces, and inline modules nested past 16 levels;
+- a `mod name;` with no file or with two candidate files;
+- one module placed in two different files;
+- a `mod` whose file is already being loaded above it, such as a dormant
+  `#[cfg(any())] #[path = "self.rs"] mod again;`, which would otherwise be
+  read without end. The same file on two separate branches is admitted;
+- a path whose resolution nests past 16 lookups, or a glob whose names are
+  collected through more than 16 chained globs;
+- a module walk that reads more than 2,000 module files, or the resolution
+  of one written path or one glob that spends more than 1,000 lookups;
+- `#[path]` on an inline module;
+- `include!` in a governed module, under any qualification or raw
+  spelling, and any `use` leaf there whose final segment is `include`, so
+  a rename cannot splice source in under another name;
+- a source that is not UTF-8 or exceeds 1 MiB;
+- a crate root that no longer declares a governed module or `adapters`.
+
+That list is what the law refuses. It is not a claim that every construct
+the law cannot resolve is refused: the blind spots below pass silently.
+
+Known blind spots, which remain review obligations. The list records what
+has been found, and is not claimed to be complete:
+
+- an import produced by expanding a macro that is defined outside the
+  governed module is not seen, because macros are not expanded;
+- `include!` in an ungoverned module hides what that module re-exports;
+- a re-export in an ungoverned module that shares its name with a child
+  module there is not followed, because the resolver gives the module
+  precedence and has no value namespace: after
+  `pub(crate) mod helper {}` and
+  `pub(crate) use crate::adapters::verify_segment as helper;` in `src/blob`,
+  a governed `crate::blob::helper` passes, and so does a governed
+  `crate::gc` after `pub use adapters::verify_segment as gc;` in the crate
+  root;
+- `include` re-exported by an ungoverned module is not refused: after
+  `pub(crate) use core::include as inc;` in `src/blob`, a governed
+  `crate::blob::inc!("x.rs")` passes;
+- a type alias that is generic, sits inside a block, or wraps the adapter
+  type in another type (`type A = Box<adapters::X>;`) binds nothing, and a
+  `const`, `static` or function that returns an adapter value is not a name
+  for its type;
+- `cfg` is not evaluated, so an import compiled for no configuration still
+  counts, and a `#[cfg_attr(.., path = "..")]` module placement is not read,
+  so that module is looked for at its default location.
+
+Known false positives, all in the refusing direction:
+
+- with `use module::*;`, every identifier in the file that equals an
+  adapter-owned name bound in `module` is reported, including a local
+  variable, field or item of that name that shadows the glob;
+- a glob over an adapter module or adapter item (`use crate::Error::*;`,
+  where `Error` is adapter-owned) is reported as `*`, and any other file
+  that names something through that module, by path or by its own glob, has
+  that name reported as adapter-owned as well, because adapter names are
+  never enumerated.
+
+The structure refusals reach every module outside `adapters`, not only the
+governed four, because the whole tree is read to resolve re-exports. Valid
+Rust that is refused today includes a `macro_rules!` body that contains a
+`use` item with a metavariable (`use $crate::x;`, `use $path;`), a macro body
+that contains `mod name;` for a file that does not exist, a
+`#[cfg_attr(.., path = "..")]` module with no file at its default location,
+and one module placed in two files by `cfg`
+(`#[cfg(unix)] #[path = "unix.rs"] mod imp;` beside
+`#[cfg(not(unix))] #[path = "other.rs"] mod imp;`), which returns
+`ModuleDeclaredTwice`. For the last, give the two modules different names
+and re-export the chosen one under `cfg`, or keep the pair inside
+`src/adapters`, where platform code belongs. A governed module that imports
+an ordinary item literally named `include`, such as a function, is refused
+too, because the law cannot tell it from the macro; rename the item.
+When one of these fires on valid code, do not weaken the law in passing:
+move the construct into `src/adapters` if it belongs there, or spell it so
+that the `use` or `mod` is not inside the macro body, or extend the scanner
+with a law for the new form in its own change. Refusals carry the file but
+no line number, because tokens carry no position.
+
+`import_direction/name_resolution.rs` (349 lines),
+`import_direction/module_source.rs` (329 lines) and
+`import_direction/crate_modules.rs` (313 lines) are past the 300-line
+review threshold. The
+natural splits are to move `type_alias` and `crate_alias` into a module that
+owns alias bindings, and the glob-name collection out of name resolution;
+the next change that touches either file should make its split.
+
+The law has no fuzz target and no property test. I accepted this as a
+deviation from the repository rule that every parser and decoder is fuzzed;
+the decision is recorded on PR #239. The reasons:
+the lexer reads only this repository's own tracked source through the
+structure check, each file is capped at 1 MiB, and every recursion is
+bounded in depth and in work by typed refusals the code enforces. `use`
+groups and inline modules nest at most 16 levels. Name resolution nests at
+most 16 lookups, and a glob's names are collected through at most 16
+chained globs. One walk reads at most 2,000 module files, and resolving one
+written path or one glob spends at most 1,000 lookups. It is not a
+precedent for any parser of stored or external bytes.
+
+The two work budgets exist because nothing is memoised. A file shared by
+`#[path]` is read once for every module path that reaches it, and a missing
+name is sought along every ordering of modules that re-export from each
+other, so valid Rust can multiply the work without any cycle and without
+nesting deeply. The budgets are counters, chosen from a measurement of the
+committed tree when they landed: the walk read 132 module files, against a
+budget of 2,000, and the costliest single resolution spent 14 lookups,
+against a budget of 1,000. A tree that legitimately outgrows a budget
+should raise it in a change that records the new measurement, or give the
+resolver a memo table in a change of its own.
+
+Existing violations are listed in `import_direction/import_exception.rs`,
+each with its file, the adapter-owned name and the owning issue. An unlisted
+import fails the check, and so does a listed import that no longer occurs.
+A law holds a hand-written set of the 13 file-and-name pairs the list landed
+with and requires every entry to be one of them, so an entry can be removed
+but none can be added or swapped without that set changing in review.
+
+The law performs no write, changes no durable format or public API, and
+grants no storage authority. It holds every `src/**/*.rs` file in memory at
+once, each bounded to 1 MiB.

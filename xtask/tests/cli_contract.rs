@@ -89,7 +89,8 @@ fn missing_command_returns_the_versioned_usage_contract() -> Result<(), io::Erro
         b"Error: usage: cargo xtask \
           <benchmark-baseline|cdc-profile-conformance-check|\
           chunk-id-conformance-check|conformance-check|\
-          documentation-integrity-check|documentation-refusal-check|\
+          documentation-integrity-check|documentation-policy-profile|\
+          documentation-refusal-check|\
           durability-crash-matrix|golden-file-worldline-check|\
           prepare-fuzz-corpus|fuzz|\
           source-structure-check|verify>\n"

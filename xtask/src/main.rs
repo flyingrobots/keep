@@ -74,6 +74,11 @@ mod repository_fixture;
     clippy::redundant_pub_crate,
     reason = "the parent command dispatcher is the only consumer"
 )]
+mod resource_profile;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the parent command dispatcher is the only consumer"
+)]
 mod source_structure;
 #[allow(
     clippy::redundant_pub_crate,
@@ -118,6 +123,14 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), TaskError> {
         durability_crash_matrix::run_child(arguments)?;
         return Ok(());
     }
+    if command == resource_profile::LAUNCH_COMMAND {
+        resource_profile::run_launch(arguments)?;
+        return Ok(());
+    }
+    if command == resource_profile::STAGE_COMMAND {
+        resource_profile::run_stage(arguments)?;
+        return Ok(());
+    }
     refuse_extra(&mut arguments)?;
     match command.as_str() {
         "benchmark-baseline" => {
@@ -134,6 +147,10 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), TaskError> {
         }
         "documentation-integrity-check" => {
             documentation_integrity::check(repository_root)?;
+        }
+        "documentation-policy-profile" => {
+            let stdout = io::stdout();
+            resource_profile::run_documentation_policy(repository_root, &mut stdout.lock())?;
         }
         "documentation-refusal-check" => {
             documentation_integrity::check_refusals()?;

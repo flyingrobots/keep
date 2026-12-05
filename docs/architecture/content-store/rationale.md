@@ -23,6 +23,23 @@ authenticated bytes from either reference memory or a fenced durable view.
 Its semantic identities, borrowed reader, and typed refusals contain no
 physical location or serializer value.
 
+## Why the port is sealed
+
+`TransferSource` has a private `Sealed` supertrait, so only Keep can
+implement it. `copy_layout` and every other consumer rely on one promise the
+trait signature cannot express: each chunk the reader serves was
+authenticated against its identity before the consumer saw it. Both
+implementations keep that promise the same way, by serving through
+`ChunkReader` in the shared read core. An implementation outside the crate
+could hand a consumer unauthenticated bytes under a type that claims
+otherwise, and the consumer could not tell. Sealing also lets the port gain
+methods without breaking an implementor Keep cannot see.
+
+The sealing trait is declared with the port in `src/store/transfer_source.rs`
+and implemented beside each backend, in `src/reference` and in the durable
+adapter. The port therefore names neither backend, and adding a backend
+changes no port file.
+
 ## Alternatives rejected
 
 - Keeping the capability in `adapters/pipeline`, as the closed #107 branch
@@ -41,10 +58,30 @@ physical location or serializer value.
   aliased or re-exported import passes it), which is the evidence gap #168
   records for a similar assertion. Rust module privacy does not enforce the
   direction either, because crate-private adapter items remain nameable
-  anywhere in the crate. Inward dependency of `src/store`,
-  `src/authenticated_read`, `src/reference`, and `src/pipeline` is therefore
-  a review obligation until the repository gains a real dependency-direction
-  check.
+  anywhere in the crate.
+
+## Inward dependency is a checked law
+
+`cargo xtask source-structure-check` holds `src/store`,
+`src/authenticated_read`, `src/reference`, and `src/pipeline` to an
+import-direction law (`xtask/src/source_structure/import_direction.rs`). It
+builds the module tree from the crate root and resolves every `use` leaf and
+qualified path, so a rename, a glob, a `super::` path, or a re-export through
+the crate root or another module is recognised as the adapter item it names.
+Test modules are governed too.
+
+The law landed with a named exception list
+(`xtask/src/source_structure/import_direction/import_exception.rs`): 13
+file-and-name pairs in which the reference core and two test modules still
+name `LayoutDecodePolicy`, `LayoutEncodeError`, `RangeReadError`, or
+`ReconstructionError`. Moving those four types inward is #236, which owns
+every entry. The list can only shrink: an import that is not listed fails
+the check, a listed import that no longer occurs fails it as stale, and a
+law requires every entry to be one of the 13 landing pairs it holds by
+hand. The law reads source text without expanding macros, so it has blind
+spots; the known ones are recorded in
+`xtask/src/source_structure/rationale.md`, and for those inward dependency
+remains a review obligation.
 
 ## Evidence and compatibility
 
