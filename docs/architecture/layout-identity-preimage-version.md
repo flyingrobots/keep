@@ -12,12 +12,27 @@ pending.
 ## Answer
 
 **Yes. Today, if `FORMAT_VERSION` changed and the identity rule did not,
-every `LayoutId` would change.** It would change for two independent
-reasons, so splitting the constants would not prevent it:
+every `LayoutId` would change.** The version reaches the digest by three
+routes, so splitting the constants would not prevent it:
 
-1. `calculate_layout_id` hashes `FORMAT_VERSION` as the envelope integer.
+1. `calculate_layout_id` hashes `FORMAT_VERSION` as the envelope integer
+   (`layout_record_format.rs:45`).
 2. The canonical record `P`, which the preimage also hashes, carries
-   `FORMAT_VERSION` in its own header at bytes 16 and 17.
+   `FORMAT_VERSION` in its own header at bytes 16 and 17
+   (`layout_record_encoder.rs:56`).
+3. `record_checksum` hashes `FORMAT_VERSION` (`layout_record_format.rs:35`),
+   and that checksum is the last 32 bytes of `P`.
+
+A bump has a second consequence. `validate_format_version`
+(`layout_header_decoder.rs:60-67`) refuses any header whose version is not
+the current constant, so without a retained frozen version-1 decoder every
+existing version-1 record would be refused, not only re-identified.
+
+**Governing constraint.** The specification says migration "writes and
+verifies a new layout with a new `LayoutId`; it never rewrites or reinterprets
+an existing codec-1 identity"
+(`docs/formats/flat-chunk-layout-v1/README.md:386-388`). No option below may
+change an existing `LayoutId` without a migration.
 
 The specification does not say which constant the envelope integer is. It
 writes the literal `u16be(1)`. The code and the specification agree on every
@@ -36,6 +51,8 @@ below. This page recommends nothing.
 | --- | --- | --- | --- |
 | `FORMAT_VERSION` | `src/adapters/layout_record_format.rs:6` | The record format: the header `format_version` field | Header encoder `layout_record_encoder.rs:56`; header decoder check `layout_header_decoder.rs:61-67`; checksum preimage `layout_record_format.rs:35`; identity preimage `layout_record_format.rs:45` |
 | `IDENTITY_VERSION` | `src/adapters/layout_id_binary.rs:7` | The binary coordinate's `identity_version` field | `LayoutId::encode_binary` `layout_id_binary.rs:24`; `parse_binary` check `layout_id_binary.rs:91-99` |
+| `IDENTITY_VERSION` as a persisted check | `src/adapters/layout_id_binary.rs:7` | The same constant | `retention/root_anchor_prefix.rs:14` admits it at offset 75 of persisted retention root-anchor bytes, with `LAYOUT_CODEC` at offset 77 (line 15). The coordinate version is therefore also checked inside a durable record. |
+| `VERSION` (text) | `src/adapters/layout_id_text.rs:12` | The literal `"v1"` in the text coordinate `keep:layout:v1:...` | `Display` (line 21) and the parse check (line 94). It is a string with no link to either integer constant. |
 | `LAYOUT_CODEC` | `layout_record_format.rs:7` and `layout_id_binary.rs:8` | The layout codec | Two separate definitions, both `1` |
 
 `calculate_layout_id` (`layout_record_format.rs:42-50`) hashes, in order, the
@@ -47,8 +64,12 @@ decoder's expected-identity check (`layout_record_decoder.rs:160`).
 `record_checksum` (`layout_record_format.rs:29-40`) also hashes
 `FORMAT_VERSION`, under its own domain.
 
-`blob_id_binary.rs:7` defines a third `IDENTITY_VERSION`, for `BlobId`. It is
-outside this question.
+`blob_id_binary.rs:7` defines a third `IDENTITY_VERSION`, for `BlobId`, and
+`blob_id_text.rs:12` and `storage_profile_id_text.rs:12` hold their own
+`"v1"` literals. They are outside this question. The record's other
+identity-related integers (`CHUNK_IDENTITY_VERSION`,
+`PROFILE_IDENTITY_VERSION`, `layout_record_format.rs:15-16`) version nested
+identities, not the layout preimage.
 
 ### What the specification says the preimage binds
 
@@ -125,7 +146,7 @@ the header bytes and the checksum together.
 
 ## Inferences
 
-- A `FORMAT_VERSION` bump re-identifies every layout twice over. Keeping the
+- A `FORMAT_VERSION` bump re-identifies every layout three ways over. Keeping the
   envelope integer at `1` through a separate constant would leave the header
   change in `P`, so identities would still change. The coincidence of equal
   constants hides nothing for the digest. It hides a question about the
@@ -133,7 +154,11 @@ the header bytes and the checksum together.
 - If `FORMAT_VERSION` became `2` and `IDENTITY_VERSION` stayed `1`, the
   coordinate would say `identity_version = 1` while its digest was computed
   with envelope `2`. By the specification's lines 63-76 and 103-109 that
-  coordinate would misdescribe its own preimage. If instead both constants
+  coordinate would misdescribe its own preimage. No existing check would
+  refuse it: `encode_binary` writes `IDENTITY_VERSION` without reference to
+  the digest (`layout_id_binary.rs:24`), and `parse_binary` compares the field
+  only to `IDENTITY_VERSION` (`layout_id_binary.rs:50,91-99`) and never
+  hashes. If instead both constants
   moved together, a record format change would also force a new coordinate
   grammar even where the identity rule did not change.
 - Under the specification's compatibility rule (lines 375-390), a change to
@@ -175,6 +200,19 @@ None of these is chosen here.
    definition with one shared constant, so the coordinate field and the
    preimage cannot diverge.
 
+What each option means for the two extra places, the persisted
+root-anchor check and the text `"v1"`:
+
+- Option 1 leaves both as they are: three independent copies of one fact.
+- Option 2 changes neither; the sentence should name all of them.
+- Option 3 leaves the root-anchor check on `IDENTITY_VERSION`, which is
+  correct for a coordinate version, and leaves the text literal separate
+  unless it is derived from the coordinate version.
+- Option 4 misses both unless the shared constant also feeds
+  `root_anchor_prefix.rs:14` and the text literal. A shared constant that
+  skips them leaves stray copies, and the root-anchor copy guards persisted
+  bytes.
+
 Any of options 2 to 4 also needs a test that makes the oracle's three
 hardcoded `1` values distinguishable, because the oracle cannot fail on this
 today. No open card owns any of this. The nearest is
@@ -187,7 +225,9 @@ card, which the owner would create.
 - The experiment used two records, one of them empty. It did not run the
   production decoder against an altered constant.
 - No constant was changed and no test was run in the repository.
-- The search covered `src`, `tests`, `docs` and `conformance`. A decision
+- The search covered `src`, `tests`, `docs` and `conformance`. A bumped
+  constant's other readers were searched by name and literal, not by
+  offset. A decision
   record outside `docs/adr` was not looked for.
 - ADR-0002 line 85 and the specification's refusal rules (lines 94-95) were
   read as saying unknown versions are refused. I did not run the refusal
@@ -203,4 +243,6 @@ grep -n "identity-envelope\|identity_version\|format_version" \
 grep -n "identity_version\|envelope" \
   docs/adr/0002-separate-identity-from-physical-storage.md
 grep -n "1_u16" tests/layout_oracle/support.rs
+git grep -n "IDENTITY_VERSION\|FORMAT_VERSION\|LAYOUT_CODEC\|\"v1\"" -- \
+  src/adapters/layout_*.rs src/adapters/retention/root_anchor_prefix.rs
 ```
