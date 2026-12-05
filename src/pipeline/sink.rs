@@ -209,3 +209,6 @@ impl Error for WriteSinkError {
         }
     }
 }
+
+#[cfg(test)]
+mod order_tests;

@@ -53,13 +53,16 @@ destination holds its own staging scratch.
 
 ## Evidence
 
-- `src/pipeline/tests.rs`: every verified slice reaches the sink
-  in order; ranges transfer exactly; a window of one acknowledges every
+- `src/adapters/reference/pipeline_law_tests.rs`: every verified slice
+  reaches the sink in order; ranges transfer exactly; a window of one acknowledges every
   segment; a sink that fails mid-window and a cancellation each yield no
-  receipt while the partial prefix is exactly what the sink applied; a
-  write sink refuses out-of-order and repeated segments; copy between
-  reference stores round-trips; an absent layout and a staging refusal
-  commit nothing.
+  receipt while the partial prefix is exactly what the sink applied; copy
+  between reference stores round-trips; an absent layout and a staging
+  refusal commit nothing. These laws need a store that stages and commits,
+  so they live beside the reference store: `src/pipeline` is governed by
+  the import-direction law and names no storage adapter.
+- `src/pipeline/sink/order_tests.rs`: a write sink refuses out-of-order
+  and repeated segments.
 - `src/adapters/retention/durable_transfer_law_tests.rs`: a durable
   snapshot of the migrated one-zero corpus copies its exact layout into a
   reference store, transfers its authenticated byte into a sink, and refuses
