@@ -79,11 +79,28 @@ impl ArchitecturePolicy {
                 observed: parts.exceptions.len(),
             });
         }
-        witness_text::name(WitnessField::PolicySourcePrefix, parts.source_prefix)?;
-        witness_text::identifier(WitnessField::PolicyAdapterModule, parts.adapter_module)?;
+        let source_prefix =
+            witness_text::name(WitnessField::PolicySourcePrefix, parts.source_prefix)?;
+        let adapter_module =
+            witness_text::identifier(WitnessField::PolicyAdapterModule, parts.adapter_module)?;
         let mechanism = witness_text::name(WitnessField::Mechanism, parts.mechanism)?;
-        // Not yet implemented: the preimage holds the domain alone.
-        let preimage = Preimage(POLICY_DOMAIN.to_vec());
+        let mut preimage = Preimage(POLICY_DOMAIN.to_vec());
+        preimage.text(&mechanism)?;
+        preimage.unsigned_32(parts.rule_version);
+        preimage.text(&source_prefix)?;
+        preimage.text(&adapter_module)?;
+        preimage.count(governed.len())?;
+        for module in &governed {
+            preimage.text(module)?;
+        }
+        preimage.unsigned_32(parts.exception_ceiling);
+        preimage.count(parts.exceptions.len())?;
+        for entry in &parts.exceptions {
+            preimage.text(entry.file())?;
+            preimage.text(entry.name())?;
+            preimage.text(entry.owner())?;
+        }
+        preimage.bounds(parts.bounds);
         let digest = PolicyDigest::from_bytes(*blake3::hash(&preimage.0).as_bytes());
         Ok(Self {
             claim: PolicyClaim::admit(&mechanism, parts.rule_version, governed, digest)?,
@@ -130,5 +147,45 @@ fn governed_modules(modules: &[&str]) -> Result<BTreeSet<String>, PolicyError> {
     Ok(governed)
 }
 
-/// The preimage under construction.
+/// The preimage under construction. Every integer is little-endian.
 struct Preimage(Vec<u8>);
+
+impl Preimage {
+    fn unsigned_32(&mut self, value: u32) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+
+    /// Writes a count or length as a 32-bit prefix.
+    fn count(&mut self, observed: usize) -> Result<(), PolicyError> {
+        let prefix =
+            u32::try_from(observed).map_err(|_| PolicyError::PreimageLength { observed })?;
+        self.unsigned_32(prefix);
+        Ok(())
+    }
+
+    /// Writes text as its length in bytes, then its UTF-8 bytes.
+    fn text(&mut self, text: &str) -> Result<(), PolicyError> {
+        self.count(text.len())?;
+        self.0.extend_from_slice(text.as_bytes());
+        Ok(())
+    }
+
+    fn bounds(&mut self, bounds: ResolverBounds) {
+        let ResolverBounds {
+            source_bytes,
+            module_loads,
+            resolution_depth,
+            resolution_lookups,
+            expanded_segments,
+        } = bounds;
+        for bound in [
+            source_bytes,
+            module_loads,
+            resolution_depth,
+            resolution_lookups,
+            expanded_segments,
+        ] {
+            self.0.extend_from_slice(&bound.to_le_bytes());
+        }
+    }
+}
