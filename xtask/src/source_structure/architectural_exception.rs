@@ -4,22 +4,23 @@
 //! An exception lets one file write one name that an architectural law would
 //! otherwise refuse. Every field is required: the record has no default and
 //! no constructor that fills one in, so an entry that omits its owner, its
-//! rationale, its retirement issue or its approving decision record does not
-//! compile. A field that is present but blank, malformed or too wide is
-//! refused here with a typed [`ExceptionRecordError`]. The law performs no
+//! rationale, its retirement issue or its decision record does not compile.
+//! A field that is present but blank, malformed or too wide is refused here
+//! with a typed `ExceptionRecordError`, and so is an entry whose decision
+//! record does not name the entry's file and name. The law performs no
 //! network access: it does not ask whether the retirement issue is open.
+//!
+//! The owner, the retirement issue and the record path stay string fields
+//! held to their form by `admit`. A newtype for each would need a checked
+//! constructor, and a `const` register entry cannot call one that refuses.
 
-use std::collections::BTreeSet;
-use std::fmt;
 use std::path::Path;
 
-use crate::diagnostic::escaped_controls;
 use xtask::protocol_admission::posix_relative_path;
 
-/// The directory that holds numbered decision records.
-const DECISION_RECORD_DIRECTORY: &str = "docs/adr/";
-/// The digits that begin a decision record's file name.
-const DECISION_RECORD_NUMBER_DIGITS: usize = 4;
+use super::decision_record::{DecisionRecords, ScopeMention, is_decision_record_path};
+use super::exception_record_error::{ExceptionRecordError, ExceptionRecordRefusal};
+
 /// Characters that would let one scope select more than one file.
 const PATTERN_CHARACTERS: [char; 6] = ['*', '?', '[', ']', '{', '}'];
 
@@ -43,43 +44,33 @@ pub(crate) struct ArchitecturalException {
     pub(crate) rationale: &'static str,
     /// The issue that removes the exception, written `owner/repo#N`.
     pub(crate) retirement_issue: &'static str,
-    /// The decision record that approved it, `docs/adr/NNNN-slug.md`.
+    /// The decision record that names this scope, `docs/adr/NNNN-slug.md`.
     pub(crate) approving_adr: &'static str,
 }
 
-/// Why one record is refused.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ExceptionRecordRefusal {
-    /// The scope's file is not one repository-relative Rust source file.
-    ScopeNotOneFile,
-    /// The scope's name is not one identifier.
-    ScopeNotOneName,
-    /// The owner is not one GitHub login.
-    OwnerNotALogin,
-    /// The rationale is empty or blank.
-    RationaleMissing,
-    /// The retirement issue is not written `owner/repo#N`.
-    RetirementIssueMalformed,
-    /// The approving record is not `docs/adr/NNNN-slug.md`.
-    DecisionRecordMisplaced,
-    /// The approving record is not among the repository's files.
-    DecisionRecordMissing,
-}
-
-/// A record the law refuses, with the reason.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ExceptionRecordError {
-    /// The refused record, whole, so the diagnostic can name its scope.
-    pub(crate) exception: ArchitecturalException,
-    /// The first field, in declaration order, that fails.
-    pub(crate) refusal: ExceptionRecordRefusal,
-}
-
 impl ArchitecturalException {
-    /// Holds every field to its form, and the approving record to a file in
-    /// `present`, the repository-relative paths the repository holds.
-    pub(super) fn admit(&self, present: &BTreeSet<String>) -> Result<(), ExceptionRecordError> {
-        let checks = [
+    /// Holds every field to its form, and the cited decision record to one
+    /// of `records` that names this entry's file and name.
+    pub(super) fn admit(&self, records: &DecisionRecords) -> Result<(), ExceptionRecordError> {
+        let refusal = self.malformed_field().or_else(|| {
+            match records.mention(self.approving_adr, self.scope) {
+                ScopeMention::RecordMissing => Some(ExceptionRecordRefusal::DecisionRecordMissing),
+                ScopeMention::FileOmitted => Some(ExceptionRecordRefusal::DecisionRecordOmitsFile),
+                ScopeMention::NameOmitted => Some(ExceptionRecordRefusal::DecisionRecordOmitsName),
+                ScopeMention::Named => None,
+            }
+        });
+        refusal.map_or(Ok(()), |refusal| {
+            Err(ExceptionRecordError {
+                exception: *self,
+                refusal,
+            })
+        })
+    }
+
+    /// The first field, in declaration order, whose form is refused.
+    fn malformed_field(&self) -> Option<ExceptionRecordRefusal> {
+        let forms = [
             (
                 is_one_source_file(self.scope.file),
                 ExceptionRecordRefusal::ScopeNotOneFile,
@@ -101,40 +92,12 @@ impl ArchitecturalException {
                 is_decision_record_path(self.approving_adr),
                 ExceptionRecordRefusal::DecisionRecordMisplaced,
             ),
-            (
-                present.contains(self.approving_adr),
-                ExceptionRecordRefusal::DecisionRecordMissing,
-            ),
         ];
-        checks
+        forms
             .into_iter()
             .find(|(holds, _)| !holds)
-            .map_or(Ok(()), |(_, refusal)| {
-                Err(ExceptionRecordError {
-                    exception: *self,
-                    refusal,
-                })
-            })
+            .map(|(_, refusal)| refusal)
     }
-}
-
-/// Whether `path` could be an approving decision record, by its form alone.
-pub(super) fn is_decision_record_path(path: &str) -> bool {
-    path.strip_prefix(DECISION_RECORD_DIRECTORY)
-        .and_then(|file| file.strip_suffix(".md"))
-        .and_then(|stem| stem.split_once('-'))
-        .is_some_and(|(number, slug)| {
-            number.len() == DECISION_RECORD_NUMBER_DIGITS
-                && number.chars().all(|digit| digit.is_ascii_digit())
-                && is_slug(slug)
-        })
-}
-
-fn is_slug(slug: &str) -> bool {
-    !slug.is_empty()
-        && slug.chars().all(|character| {
-            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
-        })
 }
 
 fn is_one_source_file(file: &str) -> bool {
@@ -179,64 +142,6 @@ fn is_issue_reference(reference: &str) -> bool {
         && !number.starts_with('0')
         && number.chars().all(|digit| digit.is_ascii_digit());
     is_login(owner) && named && numbered
-}
-
-impl fmt::Display for ExceptionRecordError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let exception = &self.exception;
-        quoted(
-            formatter,
-            "architectural exception for ",
-            exception.scope.name,
-        )?;
-        quoted(formatter, " in ", exception.scope.file)?;
-        match self.refusal {
-            ExceptionRecordRefusal::ScopeNotOneFile => {
-                formatter.write_str(" does not cover exactly one Rust source file")
-            }
-            ExceptionRecordRefusal::ScopeNotOneName => {
-                formatter.write_str(" does not cover exactly one name")
-            }
-            ExceptionRecordRefusal::OwnerNotALogin => {
-                quoted(formatter, " has the owner ", exception.owner)?;
-                formatter.write_str(", which is not one GitHub login")
-            }
-            ExceptionRecordRefusal::RationaleMissing => formatter.write_str(" states no rationale"),
-            ExceptionRecordRefusal::RetirementIssueMalformed => {
-                quoted(
-                    formatter,
-                    " has the retirement issue ",
-                    exception.retirement_issue,
-                )?;
-                formatter.write_str(", which is not written `owner/repo#N`")
-            }
-            ExceptionRecordRefusal::DecisionRecordMisplaced => {
-                quoted(
-                    formatter,
-                    " names the decision record ",
-                    exception.approving_adr,
-                )?;
-                formatter.write_str(", which is not written `docs/adr/NNNN-slug.md`")
-            }
-            ExceptionRecordRefusal::DecisionRecordMissing => {
-                quoted(
-                    formatter,
-                    " names the decision record ",
-                    exception.approving_adr,
-                )?;
-                formatter.write_str(", which the repository does not hold")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ExceptionRecordError {}
-
-/// Writes `text` in backticks after `prefix`, with control characters escaped.
-pub(super) fn quoted(formatter: &mut fmt::Formatter<'_>, prefix: &str, text: &str) -> fmt::Result {
-    write!(formatter, "{prefix}`")?;
-    escaped_controls(formatter, text)?;
-    formatter.write_str("`")
 }
 
 #[cfg(test)]

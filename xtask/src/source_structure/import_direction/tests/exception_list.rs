@@ -1,15 +1,23 @@
 //! This module owns the laws that hold the exception list to its observations.
+//!
+//! Each list reaches the law as an `AdmittedRegister`, which only the
+//! exception ratchet builds, so every expected value is wrapped in the `Ok`
+//! of that admission. The ratchet is not the subject here:
+//! `exception_ratchet_tests.rs` owns it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::super::architectural_exception::{ArchitecturalException, ExceptionScope};
+use super::super::super::decision_record::DecisionRecords;
+use super::super::super::exception_ratchet::{AdmittedRegister, ExceptionRatchetError, hold};
 use super::super::admit;
 use super::super::import_direction_error::{AdapterImport, ImportDirectionError};
 use super::super::observed_adapter_imports;
 use super::crate_with;
 
-/// One fully formed entry for the fixture crate. The record law is not the
-/// subject here: `exception_ratchet_tests.rs` owns it.
+const APPROVING_ADR: &str = "docs/adr/0004-hexagonal-boundary-architecture.md";
+
+/// One fully formed entry for the fixture crate.
 const LISTED: ArchitecturalException = ArchitecturalException {
     scope: ExceptionScope {
         file: "src/reference.rs",
@@ -18,8 +26,21 @@ const LISTED: ArchitecturalException = ArchitecturalException {
     owner: "flyingrobots",
     rationale: "the fixture crate names an adapter policy",
     retirement_issue: "flyingrobots/keep#236",
-    approving_adr: "docs/adr/0004-hexagonal-boundary-architecture.md",
+    approving_adr: APPROVING_ADR,
 };
+
+const ONE_LISTED: &[ArchitecturalException] = &[LISTED];
+
+/// The register of `LISTED` alone, admitted against a record that names it.
+fn one_listed() -> Result<AdmittedRegister<'static>, ExceptionRatchetError> {
+    let text = "`src/reference.rs` may name `Policy`.\n".to_owned();
+    let records = DecisionRecords::from_texts(BTreeMap::from([(APPROVING_ADR.to_owned(), text)]));
+    hold(ONE_LISTED, 1, &records)
+}
+
+fn nothing_listed() -> Result<AdmittedRegister<'static>, ExceptionRatchetError> {
+    hold(&[], 0, &DecisionRecords::default())
+}
 
 fn import(file: &str, name: &str) -> AdapterImport {
     AdapterImport {
@@ -31,7 +52,10 @@ fn import(file: &str, name: &str) -> AdapterImport {
 #[test]
 fn observed_imports_that_match_the_exception_list_are_admitted() {
     let observed = BTreeSet::from([import("src/reference.rs", "Policy")]);
-    assert_eq!(admit(&observed, &[LISTED]), Ok(()));
+    assert_eq!(
+        one_listed().map(|register| admit(&observed, register)),
+        Ok(Ok(()))
+    );
 }
 
 #[test]
@@ -41,22 +65,22 @@ fn an_import_no_exception_lists_is_refused_by_name() {
         import("src/store.rs", "Policy"),
     ]);
     assert_eq!(
-        admit(&observed, &[LISTED]),
-        Err(ImportDirectionError::ExceptionsDisagree {
+        one_listed().map(|register| admit(&observed, register)),
+        Ok(Err(ImportDirectionError::ExceptionsDisagree {
             unlisted: vec![import("src/store.rs", "Policy")],
             stale: Vec::new(),
-        })
+        }))
     );
 }
 
 #[test]
 fn an_exception_whose_import_no_longer_occurs_is_refused_as_stale() {
     assert_eq!(
-        admit(&BTreeSet::new(), &[LISTED]),
-        Err(ImportDirectionError::ExceptionsDisagree {
+        one_listed().map(|register| admit(&BTreeSet::new(), register)),
+        Ok(Err(ImportDirectionError::ExceptionsDisagree {
             unlisted: Vec::new(),
             stale: vec![LISTED],
-        })
+        }))
     );
 }
 
@@ -64,11 +88,11 @@ fn an_exception_whose_import_no_longer_occurs_is_refused_as_stale() {
 fn an_exception_for_one_name_does_not_cover_another_name_in_the_same_file() {
     let observed = BTreeSet::from([import("src/reference.rs", "ReadError")]);
     assert_eq!(
-        admit(&observed, &[LISTED]),
-        Err(ImportDirectionError::ExceptionsDisagree {
+        one_listed().map(|register| admit(&observed, register)),
+        Ok(Err(ImportDirectionError::ExceptionsDisagree {
             unlisted: vec![import("src/reference.rs", "ReadError")],
             stale: vec![LISTED],
-        })
+        }))
     );
 }
 
@@ -96,10 +120,10 @@ fn a_governed_module_naming_an_adapter_item_is_refused_when_nothing_is_listed() 
     let store = "use crate::adapters::policy::Policy;\n";
     let observed = observed_adapter_imports(&crate_with(&[("src/store.rs", store)]));
     assert_eq!(
-        observed.map(|imports| admit(&imports, &[])),
-        Ok(Err(ImportDirectionError::ExceptionsDisagree {
+        observed.map(|imports| nothing_listed().map(|register| admit(&imports, register))),
+        Ok(Ok(Err(ImportDirectionError::ExceptionsDisagree {
             unlisted: vec![import("src/store.rs", "Policy")],
             stale: Vec::new(),
-        }))
+        })))
     );
 }

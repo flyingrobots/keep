@@ -8,9 +8,11 @@
 //! A record that omits a field is not a case here because it does not
 //! compile: the struct has no default and no constructor.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-use super::{ArchitecturalException, ExceptionRecordError, ExceptionRecordRefusal, ExceptionScope};
+use super::super::decision_record::DecisionRecords;
+use super::super::exception_record_error::{ExceptionRecordError, ExceptionRecordRefusal};
+use super::{ArchitecturalException, ExceptionScope};
 
 const APPROVING_ADR: &str = "docs/adr/0004-hexagonal-boundary-architecture.md";
 
@@ -25,8 +27,17 @@ const WELL_FORMED: ArchitecturalException = ArchitecturalException {
     approving_adr: APPROVING_ADR,
 };
 
-fn present(paths: &[&str]) -> BTreeSet<String> {
-    paths.iter().map(|path| (*path).to_owned()).collect()
+/// Text that names the scope of `WELL_FORMED`, and no other.
+const NAMING_TEXT: &str = "`src/store/port.rs` may name `RangeReadError` until #236.\n";
+
+/// One record at `path` holding `text`.
+fn record(path: &str, text: &str) -> DecisionRecords {
+    DecisionRecords::from_texts(BTreeMap::from([(path.to_owned(), text.to_owned())]))
+}
+
+/// The cited record, naming the scope of `WELL_FORMED`.
+fn approved() -> DecisionRecords {
+    record(APPROVING_ADR, NAMING_TEXT)
 }
 
 fn refused(
@@ -45,7 +56,7 @@ fn scoped(file: &'static str, name: &'static str) -> ArchitecturalException {
 
 #[test]
 fn a_record_with_every_field_well_formed_and_its_decision_record_present_is_admitted() {
-    assert_eq!(WELL_FORMED.admit(&present(&[APPROVING_ADR])), Ok(()));
+    assert_eq!(WELL_FORMED.admit(&approved()), Ok(()));
 }
 
 #[test]
@@ -55,7 +66,7 @@ fn a_record_with_an_empty_rationale_is_refused() {
         ..WELL_FORMED
     };
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::RationaleMissing)
     );
 }
@@ -67,7 +78,7 @@ fn a_record_whose_rationale_is_only_whitespace_is_refused() {
         ..WELL_FORMED
     };
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::RationaleMissing)
     );
 }
@@ -76,7 +87,7 @@ fn a_record_whose_rationale_is_only_whitespace_is_refused() {
 fn a_scope_that_names_a_directory_is_refused() {
     let exception = scoped("src/store", "RangeReadError");
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::ScopeNotOneFile)
     );
 }
@@ -85,7 +96,7 @@ fn a_scope_that_names_a_directory_is_refused() {
 fn a_scope_whose_file_is_a_pattern_is_refused() {
     let exception = scoped("src/store/*.rs", "RangeReadError");
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::ScopeNotOneFile)
     );
 }
@@ -94,7 +105,7 @@ fn a_scope_whose_file_is_a_pattern_is_refused() {
 fn a_scope_that_covers_every_name_in_its_file_is_refused() {
     let exception = scoped("src/store/port.rs", "*");
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::ScopeNotOneName)
     );
 }
@@ -103,7 +114,7 @@ fn a_scope_that_covers_every_name_in_its_file_is_refused() {
 fn a_scope_that_lists_two_names_is_refused() {
     let exception = scoped("src/store/port.rs", "RangeReadError, ReconstructionError");
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::ScopeNotOneName)
     );
 }
@@ -112,7 +123,7 @@ fn a_scope_that_lists_two_names_is_refused() {
 fn a_scope_whose_name_is_a_module_path_is_refused() {
     let exception = scoped("src/store/port.rs", "adapters::RangeReadError");
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::ScopeNotOneName)
     );
 }
@@ -124,7 +135,7 @@ fn a_record_with_no_owner_is_refused() {
         ..WELL_FORMED
     };
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::OwnerNotALogin)
     );
 }
@@ -136,7 +147,7 @@ fn a_retirement_issue_written_as_a_bare_number_is_refused() {
         ..WELL_FORMED
     };
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::RetirementIssueMalformed)
     );
 }
@@ -148,7 +159,7 @@ fn a_retirement_issue_that_names_a_repository_and_no_issue_is_refused() {
         ..WELL_FORMED
     };
     assert_eq!(
-        exception.admit(&present(&[APPROVING_ADR])),
+        exception.admit(&approved()),
         refused(exception, ExceptionRecordRefusal::RetirementIssueMalformed)
     );
 }
@@ -161,7 +172,7 @@ fn a_decision_record_that_exists_outside_the_decision_record_directory_is_refuse
         ..WELL_FORMED
     };
     assert_eq!(
-        exception.admit(&present(&[elsewhere])),
+        exception.admit(&record(elsewhere, NAMING_TEXT)),
         refused(exception, ExceptionRecordRefusal::DecisionRecordMisplaced)
     );
 }
@@ -174,7 +185,7 @@ fn a_file_in_the_decision_record_directory_that_is_not_a_numbered_record_is_refu
         ..WELL_FORMED
     };
     assert_eq!(
-        exception.admit(&present(&[index])),
+        exception.admit(&record(index, NAMING_TEXT)),
         refused(exception, ExceptionRecordRefusal::DecisionRecordMisplaced)
     );
 }
@@ -183,13 +194,45 @@ fn a_file_in_the_decision_record_directory_that_is_not_a_numbered_record_is_refu
 fn a_decision_record_the_repository_does_not_hold_is_refused() {
     let other = "docs/adr/0001-exact-logical-byte-identity.md";
     assert_eq!(
-        WELL_FORMED.admit(&present(&[other])),
+        WELL_FORMED.admit(&record(other, NAMING_TEXT)),
         refused(WELL_FORMED, ExceptionRecordRefusal::DecisionRecordMissing)
     );
 }
 
 #[test]
-fn the_missing_rationale_diagnostic_names_the_scope() {
+fn an_entry_whose_decision_record_names_neither_its_file_nor_its_name_is_refused() {
+    let unrelated = record(APPROVING_ADR, "Keep separates identity from storage.\n");
+    assert_eq!(
+        WELL_FORMED.admit(&unrelated),
+        refused(WELL_FORMED, ExceptionRecordRefusal::DecisionRecordOmitsFile)
+    );
+}
+
+#[test]
+fn an_entry_whose_decision_record_names_its_file_and_not_its_name_is_refused() {
+    let other_name = record(
+        APPROVING_ADR,
+        "`src/store/port.rs` may name `ReconstructionError`.\n",
+    );
+    assert_eq!(
+        WELL_FORMED.admit(&other_name),
+        refused(WELL_FORMED, ExceptionRecordRefusal::DecisionRecordOmitsName)
+    );
+}
+
+/// The swap: the record still names the scope it approved, and the entry
+/// now covers another name in the same file.
+#[test]
+fn an_entry_swapped_to_a_scope_its_decision_record_does_not_name_is_refused() {
+    let swapped = scoped("src/store/port.rs", "ReconstructionError");
+    assert_eq!(
+        swapped.admit(&approved()),
+        refused(swapped, ExceptionRecordRefusal::DecisionRecordOmitsName)
+    );
+}
+
+#[test]
+fn the_missing_rationale_diagnostic_names_the_scope_and_the_file_to_edit() {
     let error = ExceptionRecordError {
         exception: WELL_FORMED,
         refusal: ExceptionRecordRefusal::RationaleMissing,
@@ -197,7 +240,8 @@ fn the_missing_rationale_diagnostic_names_the_scope() {
     assert_eq!(
         error.to_string(),
         "architectural exception for `RangeReadError` in `src/store/port.rs` \
-         states no rationale"
+         states no rationale; edit the entry in \
+         `xtask/src/source_structure/exception_register.rs`"
     );
 }
 
@@ -210,7 +254,23 @@ fn the_missing_decision_record_diagnostic_names_the_path() {
     assert_eq!(
         error.to_string(),
         "architectural exception for `RangeReadError` in `src/store/port.rs` \
-         names the decision record `docs/adr/0004-hexagonal-boundary-architecture.md`, \
-         which the repository does not hold"
+         cites the decision record `docs/adr/0004-hexagonal-boundary-architecture.md`, \
+         which the repository does not hold; edit the entry in \
+         `xtask/src/source_structure/exception_register.rs`"
+    );
+}
+
+#[test]
+fn the_unnamed_scope_diagnostic_states_the_record_the_file_and_the_name() {
+    let error = ExceptionRecordError {
+        exception: WELL_FORMED,
+        refusal: ExceptionRecordRefusal::DecisionRecordOmitsName,
+    };
+    assert_eq!(
+        error.to_string(),
+        "architectural exception for `RangeReadError` in `src/store/port.rs` \
+         cites the decision record `docs/adr/0004-hexagonal-boundary-architecture.md`, \
+         which does not name that item in backticks; edit the entry in \
+         `xtask/src/source_structure/exception_register.rs`"
     );
 }

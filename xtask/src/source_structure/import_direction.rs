@@ -62,7 +62,7 @@ use std::io::Read;
 use crate::repository_file::RepositoryRoot;
 
 use super::architectural_exception::ArchitecturalException;
-use super::exception_register::ARCHITECTURAL_EXCEPTIONS;
+use super::exception_ratchet::AdmittedRegister;
 use super::repository_path::RepositoryPath;
 use super::source_error::SourceStructureError;
 use crate_modules::{CrateModules, Module};
@@ -100,10 +100,12 @@ pub(super) fn crate_sources(modules: &[RepositoryPath]) -> Vec<RepositoryPath> {
         .collect()
 }
 
-/// Reads the crate sources and holds them to the law and its exception list.
+/// Reads the crate sources and holds them to the law and the admitted
+/// exception register.
 pub(super) fn check(
     source_root: &RepositoryRoot,
     crate_sources: &[RepositoryPath],
+    register: AdmittedRegister<'_>,
 ) -> Result<(), SourceStructureError> {
     let mut sources = BTreeMap::new();
     for relative in crate_sources {
@@ -111,7 +113,7 @@ pub(super) fn check(
         sources.insert(relative.as_str().to_owned(), text);
     }
     let observed = observed_adapter_imports(&sources)?;
-    admit(&observed, ARCHITECTURAL_EXCEPTIONS)?;
+    admit(&observed, register)?;
     Ok(())
 }
 
@@ -247,11 +249,15 @@ fn adapter_names(
     Ok(names)
 }
 
-/// Holds the observed imports to the exception list, in both directions.
+/// Holds the observed imports to the admitted register, in both directions.
+///
+/// The register is an [`AdmittedRegister`], which only the exception ratchet
+/// builds, so this law cannot be handed an unchecked list.
 pub(super) fn admit(
     observed: &BTreeSet<AdapterImport>,
-    exceptions: &[ArchitecturalException],
+    register: AdmittedRegister<'_>,
 ) -> Result<(), ImportDirectionError> {
+    let exceptions = register.exceptions();
     let listed = |import: &AdapterImport| {
         exceptions.iter().any(|exception| {
             exception.scope.file == import.file && exception.scope.name == import.name
