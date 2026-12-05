@@ -1,0 +1,16 @@
+diff --git a/src/adapters/recovery/recovery_segment_classifier.rs b/src/adapters/recovery/recovery_segment_classifier.rs
+index 60e2e11a..468a52db 100644
+--- a/src/adapters/recovery/recovery_segment_classifier.rs
++++ b/src/adapters/recovery/recovery_segment_classifier.rs
+@@ -94,8 +94,10 @@ fn classify_tail(
+             })?;
+         }
+         if let Err(source) = cursor.advance(policy) {
++            let placeholder = RecoverySegmentTruncation::Seal { offset: 0, required: 0, observed: 0 };
++            let _checked = admit_truncated(records, &cursor, policy, placeholder)?;
+             let truncation = classify_cursor_error(source)?;
+-            return admit_truncated(records, &cursor, policy, truncation);
++            return Ok(RecoverySegmentStage::Truncated(truncation));
+         }
+     }
+ }

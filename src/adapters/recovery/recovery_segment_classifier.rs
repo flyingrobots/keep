@@ -10,9 +10,10 @@ use super::{
 /// Classifies one complete caller-supplied segment-stage byte sequence.
 ///
 /// The input must contain all currently observed `current.seg` bytes. The call
-/// performs no I/O and does not retain or copy content bytes. Reusable and
-/// complete states allocate a duplicate-identity index bounded by
-/// `policy.record_limit()`.
+/// performs no I/O and does not retain or copy content bytes. Reusable
+/// and complete states, and truncations after the segment header, allocate a
+/// duplicate-identity index bounded by `policy.record_limit()`. A truncated
+/// segment header allocates nothing.
 ///
 /// # Errors
 ///
@@ -20,7 +21,8 @@ use super::{
 /// corruption, duplicate identities, resource refusal, arithmetic failure, or
 /// an unsupported format coordinate. Known incomplete boundaries are returned
 /// as [`RecoverySegmentStage::Truncated`] only while every available
-/// fixed-framing byte remains canonical.
+/// fixed-framing byte remains canonical and the complete records before the
+/// boundary hold no duplicate identity.
 pub fn classify_recovery_segment_stage(
     encoded: &[u8],
     policy: SegmentReadPolicy,
@@ -70,13 +72,12 @@ fn classify_tail(
             if cursor.remaining.len() < SegmentSeal::ENCODED_LENGTH {
                 super::recovery_segment_seal_framing::validate(cursor.remaining)
                     .map_err(|source| RecoverySegmentStageError::Seal { source })?;
-                return Ok(RecoverySegmentStage::Truncated(
-                    RecoverySegmentTruncation::Seal {
-                        offset: cursor.offset,
-                        required: SegmentSeal::ENCODED_LENGTH,
-                        observed: cursor.remaining.len(),
-                    },
-                ));
+                let truncation = RecoverySegmentTruncation::Seal {
+                    offset: cursor.offset,
+                    required: SegmentSeal::ENCODED_LENGTH,
+                    observed: cursor.remaining.len(),
+                };
+                return admit_truncated(records, &cursor, policy, truncation);
             }
             return AdmittedSegment::decode(encoded, policy)
                 .map(RecoverySegmentStage::Complete)
@@ -93,9 +94,9 @@ fn classify_tail(
                 }
             })?;
         }
-        match cursor.advance(policy) {
-            Ok(()) => {}
-            Err(source) => return classify_cursor_error(source),
+        if let Err(source) = cursor.advance(policy) {
+            let truncation = classify_cursor_error(source)?;
+            return admit_truncated(records, &cursor, policy, truncation);
         }
     }
 }
@@ -113,36 +114,55 @@ fn admit_reusable<'a>(
     ))
 }
 
+/// Admits a truncation only after the complete records before it pass the
+/// same duplicate-identity check as a reusable prefix.
+///
+/// An incomplete tail proves nothing about the records that precede it, so it
+/// must not turn their demonstrated corruption into a discardable state.
+fn admit_truncated<'a>(
+    records: &[u8],
+    cursor: &ReusableCursor<'_>,
+    policy: SegmentReadPolicy,
+    truncation: RecoverySegmentTruncation,
+) -> Result<RecoverySegmentStage<'a>, RecoverySegmentStageError> {
+    let complete = records
+        .len()
+        .checked_sub(cursor.remaining.len())
+        .and_then(|length| records.get(..length))
+        .ok_or(RecoverySegmentStageError::AddressSpace {
+            observed: records.len(),
+        })?;
+    segment_identity_index::validate(complete, cursor.record_index, policy)
+        .map_err(|source| RecoverySegmentStageError::Record { source })?;
+    Ok(RecoverySegmentStage::Truncated(truncation))
+}
+
 const fn classify_cursor_error(
     source: SegmentReadError,
-) -> Result<RecoverySegmentStage<'static>, RecoverySegmentStageError> {
+) -> Result<RecoverySegmentTruncation, RecoverySegmentStageError> {
     match source {
         SegmentReadError::RecordHeaderTruncated {
             record_index,
             offset,
             required,
             observed,
-        } => Ok(RecoverySegmentStage::Truncated(
-            RecoverySegmentTruncation::TailHeader {
-                record_index,
-                offset,
-                required,
-                observed,
-            },
-        )),
+        } => Ok(RecoverySegmentTruncation::TailHeader {
+            record_index,
+            offset,
+            required,
+            observed,
+        }),
         SegmentReadError::RecordTruncated {
             record_index,
             offset,
             expected,
             observed,
-        } => Ok(RecoverySegmentStage::Truncated(
-            RecoverySegmentTruncation::Record {
-                record_index,
-                offset,
-                expected,
-                observed,
-            },
-        )),
+        } => Ok(RecoverySegmentTruncation::Record {
+            record_index,
+            offset,
+            expected,
+            observed,
+        }),
         source => Err(RecoverySegmentStageError::Record { source }),
     }
 }

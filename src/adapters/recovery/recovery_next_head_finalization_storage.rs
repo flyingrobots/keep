@@ -15,7 +15,10 @@ use super::{
 /// already-finalized candidate. Replacement must be atomic. The orchestration
 /// layer owns operation order and receipt timing.
 pub trait RecoveryNextHeadFinalizationStorage {
-    /// Revalidates durable current state and the complete candidate view.
+    /// Revalidates observed current state and the complete candidate view.
+    ///
+    /// The result is a name observation; it does not prove that the root
+    /// directory entry naming `HEAD` has been synchronized.
     ///
     /// # Errors
     ///
@@ -40,7 +43,7 @@ pub trait RecoveryNextHeadFinalizationStorage {
         request: RecoveryNextHeadFinalizationRequest,
     ) -> Result<(), RecoveryNextHeadFinalizationStorageError>;
 
-    /// Atomically replaces durable `HEAD` with the exact candidate.
+    /// Atomically replaces `HEAD` with the exact candidate.
     ///
     /// # Errors
     ///

@@ -12,23 +12,24 @@ use super::{
 /// Exact failed phase of recovery next-head finalization.
 #[derive(Debug)]
 pub enum RecoveryNextHeadFinalizationError {
-    /// Durable current state or the candidate view did not verify.
+    /// Observed current state or the candidate view did not verify.
     Verify {
         /// Exact candidate target that was refused.
         target: RecoveryNextHeadFinalizationTarget,
         /// Exact underlying verification failure.
         source: Box<RecoveryNextHeadFinalizationStorageError>,
     },
-    /// The exact candidate could not be made durable before replacement.
+    /// Synchronizing or reverifying the exact candidate returned an error before replacement.
     SynchronizeCandidate {
-        /// Exact `head.next` evidence that was not made durable.
+        /// Exact `head.next` evidence bound into the request.
         evidence: RecoveryStageEvidence,
         /// Exact underlying synchronization or verification failure.
         source: Box<RecoveryNextHeadFinalizationStorageError>,
     },
-    /// The exact candidate could not atomically replace durable `HEAD`.
+    /// Atomic replacement of `HEAD` by the exact candidate returned an error.
+    /// This makes no claim that the capability had, or did not have, effects.
     Replace {
-        /// Exact `head.next` evidence that could not be finalized.
+        /// Exact `head.next` evidence bound into the request.
         evidence: RecoveryStageEvidence,
         /// Exact underlying replacement failure.
         source: Box<RecoveryNextHeadFinalizationStorageError>,
@@ -60,7 +61,7 @@ impl fmt::Display for RecoveryNextHeadFinalizationError {
             ),
             Self::Replace { evidence, source } => write!(
                 formatter,
-                "failed to finalize {} evidence: {source}",
+                "replacement of HEAD by {} stopped (effects unconfirmed): {source}",
                 evidence.stage()
             ),
             Self::SynchronizeRoot {

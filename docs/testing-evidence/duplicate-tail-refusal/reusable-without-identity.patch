@@ -1,0 +1,13 @@
+diff --git a/src/adapters/recovery/recovery_segment_classifier.rs b/src/adapters/recovery/recovery_segment_classifier.rs
+index 60e2e11a..a1d74eee 100644
+--- a/src/adapters/recovery/recovery_segment_classifier.rs
++++ b/src/adapters/recovery/recovery_segment_classifier.rs
+@@ -106,7 +106,7 @@ fn admit_reusable<'a>(
+     length: super::RecoveryStageLength,
+     policy: SegmentReadPolicy,
+ ) -> Result<RecoverySegmentStage<'a>, RecoverySegmentStageError> {
+-    segment_identity_index::validate(records, record_count, policy)
++    segment_identity_index::validate(records.get(..0).unwrap_or(records), record_count.saturating_sub(record_count), policy)
+         .map_err(|source| RecoverySegmentStageError::Record { source })?;
+     Ok(RecoverySegmentStage::Reusable(
+         ReusableRecoverySegment::new(record_count, length),
