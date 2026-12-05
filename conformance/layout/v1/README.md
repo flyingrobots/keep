@@ -52,9 +52,12 @@ The chunk digests are existing independent witnesses from
 the accepted ADR-0003 witness.
 
 The adapter laws in `tests/adapter_layout_identity.rs` hold each store adapter
-to these identities through its public API: the reference store stages and
-commits every case under its frozen `LayoutId`, and a durable snapshot serves
-every frozen `LayoutId` with the exact source bytes.
+to these identities through its public API. The reference store stages and
+commits every case under its frozen `LayoutId`. The durable half is a read
+law: a durable snapshot serves every frozen `LayoutId` with the exact source
+bytes and refuses that identity with one digit changed, over a store whose
+layout record the shared codec encoded. Durable staging belongs to issue
+[#82](https://github.com/flyingrobots/keep/issues/82).
 
 ## Mutation protocol
 

@@ -2,6 +2,8 @@
 //! the port-level staging laws on every platform, and the durable read laws
 //! on the admitted filesystem platforms.
 
+#[path = "case_coverage_law.rs"]
+mod case_coverage_law;
 #[path = "frozen_layout_case.rs"]
 mod frozen_layout_case;
 #[path = "staging_laws.rs"]
