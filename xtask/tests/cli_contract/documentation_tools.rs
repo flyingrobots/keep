@@ -36,7 +36,7 @@ impl DocumentationTools {
         tools.install(
             "markdownlint-cli2",
             "--version",
-            "markdownlint-cli2 v0.24.0 (markdownlint v0.42.0)",
+            "markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)",
         )?;
         tools.install("lychee", "--version", "lychee 0.21.0")?;
         tools.install("actionlint", "-version", "1.7.12")?;
