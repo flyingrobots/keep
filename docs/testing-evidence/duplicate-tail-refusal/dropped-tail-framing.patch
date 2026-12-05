@@ -1,0 +1,13 @@
+diff --git a/src/adapters/recovery/recovery_segment_classifier.rs b/src/adapters/recovery/recovery_segment_classifier.rs
+index 60e2e11a..1026d930 100644
+--- a/src/adapters/recovery/recovery_segment_classifier.rs
++++ b/src/adapters/recovery/recovery_segment_classifier.rs
+@@ -82,7 +82,7 @@ fn classify_tail(
+                 .map(RecoverySegmentStage::Complete)
+                 .map_err(|source| RecoverySegmentStageError::Complete { source });
+         }
+-        if cursor.remaining.len() < segment_record_header::ENCODED_LENGTH {
++        if false && cursor.remaining.len() < segment_record_header::ENCODED_LENGTH {
+             recovery_segment_fixed_framing::segment_tail(cursor.remaining).map_err(|source| {
+                 RecoverySegmentStageError::Record {
+                     source: SegmentReadError::RecordHeader {
