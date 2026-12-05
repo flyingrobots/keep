@@ -31,7 +31,7 @@ existing version-1 record would be refused, not only re-identified.
 **Governing constraint.** The specification says migration "writes and
 verifies a new layout with a new `LayoutId`; it never rewrites or reinterprets
 an existing codec-1 identity"
-(`docs/formats/flat-chunk-layout-v1/README.md:386-388`). No option below may
+(`docs/formats/flat-chunk-layout-v1/README.md:390-392`). No option below may
 change an existing `LayoutId` without a migration.
 
 The specification does not say which constant the envelope integer is. It
@@ -206,7 +206,7 @@ root-anchor check and the text `"v1"`:
 - Option 1 leaves both as they are: three independent copies of one fact.
 - Option 2 changes neither; the sentence should name all of them.
 - Option 3 leaves the root-anchor check on `IDENTITY_VERSION`, which is
-  correct for a coordinate version, and leaves the text literal separate
+  consistent with its being a coordinate version, and leaves the text literal separate
   unless it is derived from the coordinate version.
 - Option 4 misses both unless the shared constant also feeds
   `root_anchor_prefix.rs:14` and the text literal. A shared constant that
