@@ -2,10 +2,7 @@
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "../golden_file_worldline/durable_fixture.rs"]
-#[allow(
-    dead_code,
-    reason = "these laws use retained stores; golden laws cover partial-record construction"
-)]
+#[allow(dead_code, reason = "these laws use a subset of the durable fixture")]
 mod durable_fixture;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "../segment_filesystem_stage/sandbox.rs"]
@@ -19,6 +16,9 @@ mod durable_sandbox;
 )]
 mod populated_store;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "chunk_verification_laws.rs"]
+mod chunk_verification_laws;
 #[cfg(target_os = "macos")]
 #[path = "entry_spelling_laws.rs"]
 mod entry_spelling_laws;

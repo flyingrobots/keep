@@ -251,7 +251,7 @@ pub use verification::{
 };
 
 pub use adapters::{RangeReadError, ReconstructionError};
-pub use authenticated_read::{RangeReadReceipt, ReconstructionReceipt};
+pub use authenticated_read::{ChunkVerificationError, RangeReadReceipt, ReconstructionReceipt};
 
 pub use adapters::{
     EntrySpellingMismatch, ExactRecordRefusal, FilesystemEntryIdentity, FilesystemEntryKind,
