@@ -51,6 +51,11 @@ The chunk digests are existing independent witnesses from
 `conformance/chunk-id/v1/identities.tsv`. The registered profile identity is
 the accepted ADR-0003 witness.
 
+The adapter laws in `tests/adapter_layout_identity.rs` hold each store adapter
+to these identities through its public API: the reference store stages and
+commits every case under its frozen `LayoutId`, and a durable snapshot serves
+every frozen `LayoutId` with the exact source bytes.
+
 ## Mutation protocol
 
 `mutations.tsv` uses these operations:
