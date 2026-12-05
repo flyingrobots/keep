@@ -78,6 +78,74 @@ unchanged. No record names that number, since
 `tests/darwin_volume_reattach.rs` still forces the renumbering on a real volume and
 requires the store to reopen. Reboot itself has not been exercised.
 
+### A busy detach (#250)
+
+Hosted run 47506801565 failed this law once with
+`hdiutil: couldn't eject "disk5" - Resource busy`. The change under test touched
+only `xtask`. Other runs that day passed.
+
+`hdiutil detach` unmounts the volume and then ejects the image's device. Each step
+reports busy in its own words, observed on Darwin 27.0.1 with a holder this
+process created:
+
+| Holder | `hdiutil` reports | State afterwards |
+| --- | --- | --- |
+| A file or working directory open on the volume | `couldn't unmount "diskN" - Resource busy` | Still mounted |
+| The image's device node open, nothing open on the volume | `couldn't eject "diskN" - Resource busy` | Unmounted, image still attached |
+
+The hosted message is the second. So the volume had unmounted, which a descriptor
+held by the law would have prevented: the law's own handles were released. The
+writer and the snapshot have no close method, and dropping them closes their
+descriptors before the detach. A handle deliberately leaked in the law fails it
+with the first message and `lsof` naming the test process.
+
+**Not determined:** which process held the device node on the hosted runner. The
+law opens no device node, so the holder was outside it. Spotlight, `fseventsd`
+and APFS teardown after the preceding suite's writes are untested guesses. The
+refusal did not occur in 70 local runs of the unchanged law from a fresh attach,
+30 of them straight after 20 MiB of writes, nor in 25 direct detaches after
+40 MiB of writes. The two-message distinction was observed on Darwin 27 and is
+assumed, not shown, for the hosted macOS 15.
+
+The harness therefore **mitigates** the refusal and does not remove its cause.
+`tests/darwin_volume_reattach/volume_detach.rs` owns the protocol:
+
+- Unmount refused: fail at once, with the arguments, `hdiutil`'s standard error
+  and what `lsof` lists on the mount point. No retry, so a leaked handle cannot
+  be waited out.
+- Eject refused: ask again by device node until the image is no longer attached,
+  at most 20 refusals, with no sleep. A refused eject took about 0.3 seconds
+  locally, so the bound is a few seconds; it is not calibrated against a hosted
+  runner. Each refusal is written to standard error with `lsof`'s view of the
+  device nodes, so a passing hosted run still shows it. `lsof` lists only the
+  runner user's processes; an empty list does not show the device was free.
+
+Four laws in `volume_detach_laws.rs` hold a device node or a file open and require
+this behaviour; they are inert without the occupier image. With the harness's
+unfixed behaviour behind the same interface, all four fail, and the held-device
+law prints the hosted message. After the change, all six laws of the test binary
+passed 40 consecutive debug runs and 30 consecutive release runs locally, each
+from a freshly attached volume. No eject was refused in those runs, so they show
+no regression and do not show the mitigation working against the hosted holder.
+The hosted job has not yet shown 20 consecutive passes.
+
+One run in about 80 of the held-file law reported the refusal as unclassified:
+the `hdiutil info` report read after the refusal did not yield the image's
+devices. It did not recur in 95 later runs. The error now carries that report.
+
+### The renumbering oracle's precondition
+
+`st_dev` is the device node's number: 16777243 is major 1, minor 27, the node of
+the mounted volume. An attach was observed to take the lowest free numbers, and
+numbers were observed to become free some time after `hdiutil detach` returns.
+The law therefore renumbers the volume only if the volume holds the lowest free
+numbers when it starts. A second run in place failed 39 times in 40 with "the
+volume kept its device number", because the first run leaves lower numbers free.
+The hosted job runs the law once per attach. The failed assertion now reports the
+occupier's number: lower than the volume's means this precondition was unmet;
+higher means the occupier attached before the freed number was reusable, which
+has not been observed and is not excluded.
+
 ## Laws that remain Linux-only, and why
 
 - tmpfs refusal (`reader_platform_law_tests`,
