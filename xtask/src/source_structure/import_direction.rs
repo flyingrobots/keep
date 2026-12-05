@@ -24,8 +24,10 @@
 //! unbalanced braces, a module without exactly one file, a module whose
 //! file is already being loaded above it, `#[path]` on an inline module, a
 //! source that is not bounded UTF-8, resolution nested past 16 lookups or
-//! 16 chained globs, and `include!` or an import of it in a governed
-//! module. Every recursion is bounded by one of those refusals. It does not refuse everything it
+//! 16 chained globs, a walk that reads more than 2,000 module files, a
+//! resolution that spends more than 1,000 lookups, and `include!` or an
+//! import of it in a governed module. Depth is bounded by the nesting
+//! limits and work by the two budgets; nothing is memoised. It does not refuse everything it
 //! cannot resolve. A raw identifier denotes its plain name and is never a
 //! keyword.
 //!
@@ -65,7 +67,9 @@ use import_direction_error::AdapterImport;
 pub(crate) use import_direction_error::ImportDirectionError;
 use import_exception::{IMPORT_EXCEPTIONS, ImportException};
 use module_path::ModulePath;
-use name_resolution::{GlobNames, RESOLUTION_DEPTH_LIMIT};
+use name_resolution::{
+    GlobNames, RESOLUTION_DEPTH_LIMIT, RESOLUTION_LOOKUP_BUDGET, ResolutionRefusal,
+};
 use use_tree::ImportBinding;
 use written_path::WrittenPath;
 
@@ -193,10 +197,21 @@ fn adapter_names(
     path: &ModulePath,
     module: &Module,
 ) -> Result<BTreeSet<String>, ImportDirectionError> {
-    let too_deep = |written: &WrittenPath| ImportDirectionError::ResolutionTooDeep {
-        file: module.file.clone(),
-        path: written.segments.join("::"),
-        maximum: RESOLUTION_DEPTH_LIMIT,
+    let refused = |written: &WrittenPath, refusal: ResolutionRefusal| {
+        let file = module.file.clone();
+        let path = written.segments.join("::");
+        match refusal {
+            ResolutionRefusal::TooDeep => ImportDirectionError::ResolutionTooDeep {
+                file,
+                path,
+                maximum: RESOLUTION_DEPTH_LIMIT,
+            },
+            ResolutionRefusal::OverBudget => ImportDirectionError::ResolutionBudgetExceeded {
+                file,
+                path,
+                limit: RESOLUTION_LOOKUP_BUDGET,
+            },
+        }
     };
     let mut names = BTreeSet::new();
     let written = module
@@ -207,7 +222,7 @@ fn adapter_names(
     for written in written {
         let name = modules
             .adapter_owned_name(path, written)
-            .map_err(|_| too_deep(written))?;
+            .map_err(|refusal| refused(written, refusal))?;
         names.extend(name);
     }
     let globs = module
@@ -217,7 +232,7 @@ fn adapter_names(
     for glob in globs {
         let bound = modules
             .glob_adapter_names(path, &glob.path)
-            .map_err(|_| too_deep(&glob.path))?;
+            .map_err(|refusal| refused(&glob.path, refusal))?;
         match bound {
             GlobNames::Known(bound) => {
                 names.extend(bound.intersection(&module.identifiers).cloned());

@@ -58,6 +58,17 @@ pub(crate) enum ImportDirectionError {
         module: ModulePath,
         file: String,
     },
+    /// The module walk read more module files than its budget admits.
+    WalkBudgetExceeded {
+        limit: usize,
+    },
+    /// Resolving a path spent more lookups than its budget admits.
+    ResolutionBudgetExceeded {
+        file: String,
+        /// The path as the file writes it.
+        path: String,
+        limit: usize,
+    },
     /// Resolving a path nests more lookups than the law admits.
     ResolutionTooDeep {
         file: String,
@@ -132,6 +143,17 @@ impl fmt::Display for ImportDirectionError {
                 quoted(formatter, "resolving ", path)?;
                 quoted(formatter, " in ", file)?;
                 write!(formatter, " nests past {maximum} lookups")
+            }
+            Self::WalkBudgetExceeded { limit } => {
+                write!(
+                    formatter,
+                    "module tree loads more than {limit} module files"
+                )
+            }
+            Self::ResolutionBudgetExceeded { file, path, limit } => {
+                quoted(formatter, "resolving ", path)?;
+                quoted(formatter, " in ", file)?;
+                write!(formatter, " takes more than {limit} lookups")
             }
             Self::ModuleDeclaredTwice { module } => {
                 write!(formatter, "module `{module}` is declared more than once")

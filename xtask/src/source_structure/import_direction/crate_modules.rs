@@ -36,6 +36,12 @@ pub(super) struct CrateModules {
     pub(super) adapter_module: ModulePath,
 }
 
+/// The module files one walk may read. A file shared by `#[path]` is read
+/// once for every module path that reaches it, so sharing can multiply the
+/// reads without any cycle; past this count the walk is refused. The
+/// committed tree reads 132.
+pub(super) const MODULE_LOAD_BUDGET: usize = 2_000;
+
 /// How a file decides the directory of its file children.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum DirectoryOwnership {
@@ -102,7 +108,14 @@ impl CrateModules {
             ownership: DirectoryOwnership::Owner,
             ancestry: Vec::new(),
         }];
+        let mut loads = 0_usize;
         while let Some(next) = pending.pop() {
+            loads = loads.saturating_add(1);
+            if loads > MODULE_LOAD_BUDGET {
+                return Err(ImportDirectionError::WalkBudgetExceeded {
+                    limit: MODULE_LOAD_BUDGET,
+                });
+            }
             let text =
                 sources
                     .get(&next.file)

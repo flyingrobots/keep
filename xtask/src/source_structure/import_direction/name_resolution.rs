@@ -26,19 +26,32 @@ enum GlobReach {
 
 /// The lookups that may nest while one path resolves, and the glob imports
 /// that may chain while a glob's names are collected. A re-export chain
-/// longer than this is refused, so resolution is bounded on any input.
+/// longer than this is refused. This bounds how deep resolution nests, not
+/// how much it explores; [`RESOLUTION_LOOKUP_BUDGET`] bounds that.
 pub(super) const RESOLUTION_DEPTH_LIMIT: usize = 16;
 
-/// Resolution nested past [`RESOLUTION_DEPTH_LIMIT`].
+/// The lookups one written path or one glob may spend. Nothing is memoised,
+/// so mutual re-exports multiply the orderings explored; past this count the
+/// path is refused. The committed tree's costliest resolution spends 14.
+pub(super) const RESOLUTION_LOOKUP_BUDGET: usize = 1_000;
+
+/// Why one resolution was cut off before it could settle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ResolutionTooDeep;
+pub(super) enum ResolutionRefusal {
+    /// It nested past [`RESOLUTION_DEPTH_LIMIT`].
+    TooDeep,
+    /// It spent more than [`RESOLUTION_LOOKUP_BUDGET`] lookups.
+    OverBudget,
+}
 
 /// The state of one resolution: the lookups in progress, where a name met
-/// again is a cycle, and whether any lookup was cut off by the depth limit.
+/// again is a cycle; the lookups spent; and why it was cut off, if it was.
+/// Once cut off, every further lookup answers nothing, so exploring stops.
 #[derive(Default)]
 struct InProgress {
     names: BTreeSet<(ModulePath, String)>,
-    too_deep: bool,
+    lookups: usize,
+    cut_off: Option<ResolutionRefusal>,
 }
 
 impl InProgress {
@@ -47,12 +60,19 @@ impl InProgress {
     }
 
     /// The answer, unless a lookup that could have changed it was cut off.
-    fn settled<T>(&self, answer: T) -> Result<T, ResolutionTooDeep> {
-        if self.too_deep {
-            Err(ResolutionTooDeep)
-        } else {
-            Ok(answer)
+    fn settled<T>(&self, answer: T) -> Result<T, ResolutionRefusal> {
+        self.cut_off.map_or(Ok(answer), Err)
+    }
+
+    /// Charges one lookup and says whether it may proceed.
+    fn admits_lookup(&mut self) -> bool {
+        self.lookups = self.lookups.saturating_add(1);
+        if self.lookups > RESOLUTION_LOOKUP_BUDGET {
+            self.cut_off.get_or_insert(ResolutionRefusal::OverBudget);
+        } else if self.names.len() >= RESOLUTION_DEPTH_LIMIT {
+            self.cut_off.get_or_insert(ResolutionRefusal::TooDeep);
         }
+        self.cut_off.is_none()
     }
 }
 
@@ -79,7 +99,7 @@ impl CrateModules {
         &self,
         from: &ModulePath,
         written: &WrittenPath,
-    ) -> Result<Option<String>, ResolutionTooDeep> {
+    ) -> Result<Option<String>, ResolutionRefusal> {
         let mut in_progress = InProgress::new();
         let name = (1..=written.segments.len()).find_map(|length| {
             let prefix = written.prefix(length);
@@ -102,7 +122,7 @@ impl CrateModules {
         &self,
         from: &ModulePath,
         glob: &WrittenPath,
-    ) -> Result<GlobNames, ResolutionTooDeep> {
+    ) -> Result<GlobNames, ResolutionRefusal> {
         let mut in_progress = InProgress::new();
         let mut chain = GlobChain {
             visited: BTreeSet::new(),
@@ -134,7 +154,9 @@ impl CrateModules {
             return GlobNames::Known(names);
         }
         let Some(remaining) = chain.remaining.checked_sub(1) else {
-            in_progress.too_deep = true;
+            in_progress
+                .cut_off
+                .get_or_insert(ResolutionRefusal::TooDeep);
             return GlobNames::Known(names);
         };
         chain.remaining = remaining;
@@ -252,8 +274,7 @@ impl CrateModules {
         if entry.children.contains(name) {
             return Some(module.child(name).segments().to_vec());
         }
-        if in_progress.names.len() >= RESOLUTION_DEPTH_LIMIT {
-            in_progress.too_deep = true;
+        if !in_progress.admits_lookup() {
             return None;
         }
         let key = (module.clone(), name.to_owned());

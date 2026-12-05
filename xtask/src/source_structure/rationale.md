@@ -79,6 +79,8 @@ these constructs with a typed `ImportDirectionError` instead of guessing:
   read without end. The same file on two separate branches is admitted;
 - a path whose resolution nests past 16 lookups, or a glob whose names are
   collected through more than 16 chained globs;
+- a module walk that reads more than 2,000 module files, or the resolution
+  of one written path or one glob that spends more than 1,000 lookups;
 - `#[path]` on an inline module;
 - `include!` in a governed module, under any qualification or raw
   spelling, and any `use` leaf there whose final segment is `include`, so
@@ -145,9 +147,10 @@ that the `use` or `mod` is not inside the macro body, or extend the scanner
 with a law for the new form in its own change. Refusals carry the file but
 no line number, because tokens carry no position.
 
+`import_direction/name_resolution.rs` (349 lines),
 `import_direction/module_source.rs` (329 lines) and
-`import_direction/name_resolution.rs` (328 lines) are past the 300-line
-review threshold, and `import_direction/crate_modules.rs` is at it. The
+`import_direction/crate_modules.rs` (313 lines) are past the 300-line
+review threshold. The
 natural splits are to move `type_alias` and `crate_alias` into a module that
 owns alias bindings, and the glob-name collection out of name resolution;
 the next change that touches either file should make its split.
@@ -157,11 +160,23 @@ deviation from the repository rule that every parser and decoder is fuzzed;
 the decision is recorded on PR #239. The reasons:
 the lexer reads only this repository's own tracked source through the
 structure check, each file is capped at 1 MiB, and every recursion is
-bounded with a typed refusal. `use` groups and inline modules nest at most
-16 levels. Name resolution nests at most 16 lookups, and a glob's names are
-collected through at most 16 chained globs. The module walk cannot load a
-file below itself, so it is bounded by the number of source files. It is
-not a precedent for any parser of stored or external bytes.
+bounded in depth and in work by typed refusals the code enforces. `use`
+groups and inline modules nest at most 16 levels. Name resolution nests at
+most 16 lookups, and a glob's names are collected through at most 16
+chained globs. One walk reads at most 2,000 module files, and resolving one
+written path or one glob spends at most 1,000 lookups. It is not a
+precedent for any parser of stored or external bytes.
+
+The two work budgets exist because nothing is memoised. A file shared by
+`#[path]` is read once for every module path that reaches it, and a missing
+name is sought along every ordering of modules that re-export from each
+other, so valid Rust can multiply the work without any cycle and without
+nesting deeply. The budgets are counters, chosen from a measurement of the
+committed tree when they landed: the walk read 132 module files, against a
+budget of 2,000, and the costliest single resolution spent 14 lookups,
+against a budget of 1,000. A tree that legitimately outgrows a budget
+should raise it in a change that records the new measurement, or give the
+resolver a memo table in a change of its own.
 
 Existing violations are listed in `import_direction/import_exception.rs`,
 each with its file, the adapter-owned name and the owning issue. An unlisted
