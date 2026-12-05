@@ -1685,7 +1685,7 @@ error precision.
   (window and cancellation), `WriteSink` as the exactly-once sink,
   `copy_layout` from a `TransferSource` (`ReferenceStore`,
   `DurableSnapshot`) into any `ContentStaging` destination through a
-  verifying pull reader. Laws in `src/reference/pipeline_law_tests.rs`,
+  verifying pull reader. Laws in `src/adapters/reference/pipeline_law_tests.rs`,
   `src/pipeline/sink/order_tests.rs`, `src/pipeline/transfer/stop_tests.rs`,
   `src/adapters/retention/durable_transfer_law_tests.rs`,
   `tests/transfer_pipeline_memory.rs` (no allocation beyond the sink;
