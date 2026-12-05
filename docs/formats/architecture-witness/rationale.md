@@ -144,16 +144,17 @@ that the standard `b3sum` tool reproduces the digest from the fixture bytes.
 Every field of the preimage is either fixed-width or length-prefixed, and the
 two lists carry counts, so no two policies share a preimage.
 
-### Little-endian, unlike Keep's other preimages
+### Big-endian, as Keep's other preimages are
 
-Keep's identity preimages and store formats write integers big-endian. This
-preimage writes them little-endian. That was not a considered choice: the
-first draft used the platform-common order, the golden digests were computed
-over it, and the review that noticed it asked for the difference to be
-stated. Nothing depends on the order. It is recorded here and on the format
-page so that an independent implementation does not assume Keep's usual
-order. Changing it is cheap until a witness is emitted, and after that it is
-a new domain string.
+Keep's identity preimages and store formats write integers big-endian, and
+this preimage does too. A draft of this record wrote them little-endian.
+That was not a considered choice: nothing depended on the order, and the
+golden digests had been computed over it. A format that differs from its
+neighbours for no reason is a trap for the next implementer, who would
+assume Keep's usual order and get a digest that matches nothing. The order
+was changed to big-endian, and every fixture rebuilt, before any witness was
+emitted. After the first emission the same change would need a new domain
+string.
 
 ### What the policy contains
 
@@ -398,5 +399,3 @@ and the bound makes its stack use constant.
   the zoo's expected observations, so that it cannot be left stale.
 - Whether `checker_version` should name the commit of the checker and not
   only its package version, which is `0.0.0` today and distinguishes nothing.
-- Whether the preimage should be made big-endian, like Keep's others, before
-  the first witness is emitted.

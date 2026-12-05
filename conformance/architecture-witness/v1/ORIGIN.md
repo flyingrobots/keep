@@ -18,7 +18,8 @@
 
 ## Revisions
 
-The corpus was built twice on 2026-12-05, before any witness was emitted.
+The corpus was built three times on 2026-12-05, before any witness was
+emitted.
 
 1. The first build had a policy preimage without the crate root file and
    register entries of three fields (file, name and an issue number as
@@ -27,9 +28,14 @@ The corpus was built twice on 2026-12-05, before any witness was emitted.
 2. Review asked for the crate root file in the preimage, for register
    entries to carry the register's five fields, and for a witness that pins
    escaping and array order. Every file was rebuilt by the procedure below;
-   `escaped.witness.json` is new. The digests are those in the README.
+   `escaped.witness.json` is new. Its digests were `0fb27342…` and
+   `5fadecd8…`.
+3. The preimage's integers were little-endian in the first two builds. They
+   were made big-endian, as Keep's other identity preimages are. Both
+   preimages and digests and the four witnesses, which carry a digest, were
+   rebuilt by the procedure below. The digests are those in the README.
 
-Both times the fixtures were committed before the code that must reproduce
+Each time the fixtures were committed before the code that must reproduce
 them, and the laws that compare the two failed first.
 
 ## Construction
@@ -43,10 +49,10 @@ Each preimage was assembled as hexadecimal text, field by field, in the order
 of the specification's preimage table:
 
 1. the 27 bytes of `keep.architecture.policy/v1` through `xxd -p`, then `00`;
-2. each `text` field as its byte length, printed with `printf '%08x'` and
-   reordered to little-endian by `sed`, then its bytes through `xxd -p`;
-3. each `u32` and `u64` field printed as fixed-width hexadecimal and
-   reordered to little-endian the same way;
+2. each `text` field as its byte length, printed with `printf '%08x'`, which
+   is the big-endian `u32`, then its bytes through `xxd -p`;
+3. each `u32` field printed with `printf '%08x'` and each `u64` field with
+   `printf '%016x'`, most-significant byte first;
 4. the mechanism identifier, rule version `1`, source prefix `src/`, crate
    root file `src/lib.rs` and adapter module `adapters`;
 5. the governed modules in the order `authenticated_read`, `pipeline`,

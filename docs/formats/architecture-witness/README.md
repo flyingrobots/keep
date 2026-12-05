@@ -277,8 +277,10 @@ JSON is never hashed.
 
 ### Preimage
 
-Integers are **little-endian**. `text` is a `u32` byte length followed by
-that many UTF-8 bytes. A list is a `u32` count followed by its items in
+Integers are **big-endian**, as Keep's other identity preimages are: the
+`text` length prefixes, the list counts, the rule version, the ceiling and
+the five bounds. `text` is a `u32` byte length followed by that many UTF-8
+bytes. A list is a `u32` count followed by its items in
 strictly ascending order.
 
 | Order | Field | Encoding | Value on `main` |
@@ -299,21 +301,18 @@ strictly ascending order.
 | 14 | Expanded segment bound | `u64` | `4096` |
 
 The preimage for `main` is 195 bytes and its digest is
-`0fb27342c66f87d1d67424c608ed57b8aad3b276e30b1bd239374f79c266a28a`.
+`8d3346da7302e2bd936e4107727b9605a1b1f860bc85adae813ec5a6ab35267f`.
 
 The golden policy with one register entry (file
 `src/store/reference_port_tests.rs`, name `ReferenceStore`, owner
 `flyingrobots`, retirement issue `flyingrobots/keep#255`, decision record
 `docs/adr/0004-hexagonal-boundary-architecture.md`) and a ceiling of `1` has
 a preimage of 343 bytes and the digest
-`5fadecd8e6f37f0b0dc06e803d7da88a01fbb166480b3fd1bfae25d495b7e6a5`.
+`40751a50143d65bd7c29a85d10f1307e4bc1eb055412f9b7bf165030fbb56c58`.
 
-**Byte order differs from Keep's other preimages.** The identity preimages
-of `BlobId`, `ChunkId` and `LayoutId` and the store formats use big-endian
-integers. This preimage uses little-endian. There is no technical reason for
-the difference: it was written that way first and the golden digests were
-computed over it. It is stated here so that nobody assumes Keep's usual
-order. The preimage is not a store format and shares no code with those.
+The first bytes of the `main` preimage show the layout: the domain and its
+zero byte, then `00 00 00 1e`, the 30-byte length of the mechanism
+identifier, then the identifier.
 
 ### What is in the policy and what is not
 
@@ -445,7 +444,7 @@ cargo test -p xtask --locked --bin xtask witness_policy
 | The control set is U+0000 to U+001F and U+007F to U+009F | the eight laws in `tests/text_alphabet.rs` |
 | The policy preimage is the committed bytes | `the_main_policy_preimage_is_the_committed_bytes` |
 | The policy digest is the committed golden value | `the_main_policy_digest_is_the_committed_golden_value` |
-| The digest is the digest of the constants the resolver runs with | `the_policy_the_resolver_runs_with_has_the_committed_digest` |
+| The digest is the digest of the constants the resolver runs with and of the register the exception ratchet admits from the checkout's decision records | `the_policy_the_resolver_runs_with_has_the_committed_digest` |
 | Changing any one policy input changes the digest | `changing_any_one_policy_input_changes_the_digest` |
 | A witness uses only entries of its policy's register | the laws in `tests/register_agreement.rs` |
 | Each noncanonical spelling is refused by name | the laws in `tests/canonical_json_refusals.rs` |
@@ -466,9 +465,6 @@ seeded with the four golden witnesses.
 - `WitnessDecodeError::NotCanonical` has no law that reaches it.
 - No law checks that the violations and the exceptions used are disjoint.
   The emitter (#283) owes that.
-- The live-policy law reads the register and its ceiling as committed. It
-  does not run the register's own admission (`exception_ratchet::hold`), so
-  with a non-empty register it would not prove the entries were admitted.
 - The generated law uses four fixed seeds and 256 cases. It does not run with
   a random seed.
 - No fuzz campaign has run against the target outside hosted CI.
