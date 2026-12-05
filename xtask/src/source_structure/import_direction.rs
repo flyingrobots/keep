@@ -24,7 +24,8 @@
 //! unbalanced braces, a module without exactly one file, a module whose
 //! file is already being loaded above it, `#[path]` on an inline module, a
 //! source that is not bounded UTF-8, resolution nested past 16 lookups or
-//! 16 chained globs, a walk that reads more than 2,000 module files, a
+//! 16 chained globs, a `use` item that expands past 4,096 path segments, an
+//! absolute `#[path]`, a walk that reads more than 2,000 module files, a
 //! resolution that spends more than 1,000 lookups, and `include!` or an
 //! import of it in a governed module. Depth is bounded by the nesting
 //! limits and work by the two budgets; nothing is memoised. It does not refuse everything it

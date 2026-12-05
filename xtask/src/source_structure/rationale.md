@@ -60,7 +60,10 @@ A `#[path]` value is read after its string escapes are decoded, and inside
 an inline module it starts at that module's directory, as the compiler
 reads it. In `use {::a, b};` each leaf keeps its own anchor. When a glob's
 names are collected from a module, a named binding there shadows a glob
-that supplies the same name.
+that supplies the same name. When two globs in one module supply the same
+name, as under opposite `cfg`s, the adapter-owned one wins. An inline
+`mod adapters { .. }` is the same boundary as a file-backed one: recorded,
+never opened.
 A raw identifier denotes the same name as its plain spelling
 (`crate::r#Name` is `crate::Name`) and is never a keyword, so `r#use`
 introduces no item.
@@ -70,7 +73,8 @@ out, so the law uses its own lexer and `use`-tree expansion. It refuses
 these constructs with a typed `ImportDirectionError` instead of guessing:
 
 - an unterminated comment, string or character literal;
-- a `use` item that is not a use tree, or one nested past 16 groups;
+- a `use` item that is not a use tree, one nested past 16 groups, or one
+  whose leaves together spell more than 4,096 path segments;
 - unbalanced braces, and inline modules nested past 16 levels;
 - a `mod name;` with no file or with two candidate files;
 - one module placed in two different files;
@@ -81,7 +85,8 @@ these constructs with a typed `ImportDirectionError` instead of guessing:
   collected through more than 16 chained globs;
 - a module walk that reads more than 2,000 module files, or the resolution
   of one written path or one glob that spends more than 1,000 lookups;
-- `#[path]` on an inline module;
+- `#[path]` on an inline module, and an absolute `#[path]` value, which
+  names a file outside the repository;
 - `include!` in a governed module, under any qualification or raw
   spelling, and any `use` leaf there whose final segment is `include`, so
   a rename cannot splice source in under another name;
@@ -147,13 +152,28 @@ that the `use` or `mod` is not inside the macro body, or extend the scanner
 with a law for the new form in its own change. Refusals carry the file but
 no line number, because tokens carry no position.
 
-`import_direction/name_resolution.rs` (349 lines),
-`import_direction/module_source.rs` (329 lines) and
-`import_direction/crate_modules.rs` (313 lines) are past the 300-line
+`import_direction/name_resolution.rs` (361 lines),
+`import_direction/module_source.rs` (333 lines) and
+`import_direction/crate_modules.rs` (322 lines) are past the 300-line
 review threshold. The
 natural splits are to move `type_alias` and `crate_alias` into a module that
 owns alias bindings, and the glob-name collection out of name resolution;
 the next change that touches either file should make its split.
+
+Two lexical limits are accepted and not fixed here. Whether to keep this
+resolver, replace it with a simpler name-set law, or use a crate boundary
+is the decision tracked in #251, and further resolver findings go there.
+
+- Line endings are not normalised. The repository's tracked sources use
+  LF; in a CRLF checkout, a `#[path]` value split across a backslash
+  continuation keeps its carriage return and the module is refused as
+  missing its file.
+- Identifiers are recognised with `char::is_alphabetic` and
+  `char::is_alphanumeric`, not Unicode `XID_Start` and `XID_Continue`, and
+  are not NFC-normalised, because `xtask` has no dependency that carries
+  those tables. The repository's identifiers are ASCII. A non-ASCII
+  identifier may be split differently from the compiler and refused as a
+  malformed import, or two spellings of one name may not match.
 
 The law has no fuzz target and no property test. I accepted this as a
 deviation from the repository rule that every parser and decoder is fuzzed;
@@ -161,7 +181,8 @@ the decision is recorded on PR #239. The reasons:
 the lexer reads only this repository's own tracked source through the
 structure check, each file is capped at 1 MiB, and every recursion is
 bounded in depth and in work by typed refusals the code enforces. `use`
-groups and inline modules nest at most 16 levels. Name resolution nests at
+groups and inline modules nest at most 16 levels, and one `use` item
+expands to at most 4,096 path segments. Name resolution nests at
 most 16 lookups, and a glob's names are collected through at most 16
 chained globs. One walk reads at most 2,000 module files, and resolving one
 written path or one glob spends at most 1,000 lookups. It is not a

@@ -54,6 +54,8 @@ pub(crate) enum ModuleSourceError {
     MalformedUse,
     /// A `use` item nests groups past the admitted depth.
     UseTooDeep,
+    /// A `use` item expands to more path segments than the law admits.
+    UseTooLarge,
     /// Inline modules nest past the admitted depth.
     InlineModulesTooDeep,
     /// `#[path]` on an inline module changes where its children live.
@@ -66,6 +68,7 @@ impl ModuleSourceError {
             Self::UnbalancedBraces => "unbalanced braces",
             Self::MalformedUse => "a malformed `use` item",
             Self::UseTooDeep => "a `use` item nested past 16 groups",
+            Self::UseTooLarge => "a `use` item that expands past 4096 path segments",
             Self::InlineModulesTooDeep => "inline modules nested past 16 levels",
             Self::PathAttributeOnInlineModule => "a `#[path]` attribute on an inline module",
         }
@@ -232,6 +235,7 @@ impl Scanner<'_> {
         let leaves = imports(tree).map_err(|error| match error {
             UseTreeError::Malformed => ModuleSourceError::MalformedUse,
             UseTreeError::TooDeep => ModuleSourceError::UseTooDeep,
+            UseTreeError::TooLarge => ModuleSourceError::UseTooLarge,
         })?;
         // A renamed `include` import would splice source in under another name.
         let imports_include = leaves.iter().any(|leaf| {

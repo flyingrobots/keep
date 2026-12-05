@@ -58,6 +58,12 @@ pub(crate) enum ImportDirectionError {
         module: ModulePath,
         file: String,
     },
+    /// `#[path]` names an absolute path, which lies outside the repository.
+    AbsoluteModulePath {
+        declared_in: String,
+        module: ModulePath,
+        path: String,
+    },
     /// The module walk read more module files than its budget admits.
     WalkBudgetExceeded {
         limit: usize,
@@ -143,6 +149,16 @@ impl fmt::Display for ImportDirectionError {
                 quoted(formatter, "resolving ", path)?;
                 quoted(formatter, " in ", file)?;
                 write!(formatter, " nests past {maximum} lookups")
+            }
+            Self::AbsoluteModulePath {
+                declared_in,
+                module,
+                path,
+            } => {
+                write!(formatter, "module `{module}` declared in ")?;
+                quoted(formatter, "", declared_in)?;
+                quoted(formatter, " has the absolute path ", path)?;
+                formatter.write_str(", which the law does not follow")
             }
             Self::WalkBudgetExceeded { limit } => {
                 write!(

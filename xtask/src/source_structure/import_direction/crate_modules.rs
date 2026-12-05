@@ -147,6 +147,9 @@ impl CrateModules {
             let children_directory = join(&placement.children_directory, &name);
             children.insert(name.clone());
             match body {
+                // The adapter module is one ownership boundary whether its
+                // body is a file or inline: recorded, never admitted.
+                ChildBody::Inline(_) | ChildBody::File { .. } if module == self.adapter_module => {}
                 ChildBody::Inline(inline) => {
                     let inner = Placement {
                         module,
@@ -157,7 +160,6 @@ impl CrateModules {
                     };
                     self.admit(inline, &inner, sources, pending)?;
                 }
-                ChildBody::File { .. } if module == self.adapter_module => {}
                 ChildBody::File { path_attribute } => {
                     pending.push(child_file(placement, &name, path_attribute, sources)?);
                 }
@@ -220,6 +222,13 @@ fn child_file(
     sources: &BTreeMap<String, String>,
 ) -> Result<PendingFile, ImportDirectionError> {
     let module = placement.module.child(name);
+    if let Some(path) = path_attribute.as_ref().filter(|path| path.starts_with('/')) {
+        return Err(ImportDirectionError::AbsoluteModulePath {
+            declared_in: placement.file.to_owned(),
+            module,
+            path: path.clone(),
+        });
+    }
     let (file, ownership) =
         located(placement, name, path_attribute, sources).map_err(|candidates| {
             ImportDirectionError::ModuleFile {

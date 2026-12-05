@@ -102,6 +102,11 @@ impl CrateModules {
     ) -> Result<Option<String>, ResolutionRefusal> {
         let mut in_progress = InProgress::new();
         let name = (1..=written.segments.len()).find_map(|length| {
+            // A cut-off resolution answers nothing more, so later prefixes
+            // are not copied or walked once a refusal is recorded.
+            if in_progress.cut_off.is_some() {
+                return None;
+            }
             let prefix = written.prefix(length);
             let canonical = self.canonical_written(from, &prefix, &mut in_progress)?;
             if !self.is_adapter_owned(&canonical) {
@@ -329,6 +334,7 @@ impl CrateModules {
             .imports
             .iter()
             .filter(|import| import.binding == ImportBinding::Glob);
+        let mut first = None;
         for import in globs {
             let Some(target) = self.canonical_written(module, &import.path, in_progress) else {
                 continue;
@@ -340,10 +346,16 @@ impl CrateModules {
                 let source = ModulePath::from_segments(target);
                 self.lookup(&source, name, reach, in_progress)
             };
-            if found.is_some() {
-                return found;
+            // Globs gated by different `cfg`s may supply one name twice; the
+            // adapter-owned target wins, because `cfg` is never evaluated.
+            match found {
+                Some(target) if self.is_adapter_owned(&target) => return Some(target),
+                Some(target) => {
+                    first.get_or_insert(target);
+                }
+                None => {}
             }
         }
-        None
+        first
     }
 }

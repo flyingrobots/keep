@@ -63,3 +63,20 @@ fn a_glob_supplied_adapter_name_with_no_named_shadow_is_still_named() {
         names(&[("src/reference.rs", "Policy")])
     );
 }
+
+/// `cfg` is never evaluated, so both globs count. The first supplies a
+/// clean `Policy`, the second the adapter-owned one.
+#[test]
+fn an_adapter_name_from_a_later_glob_is_not_hidden_by_an_earlier_clean_one() {
+    let layout = "pub struct LayoutId;\npub struct Clean;\n\
+        mod plain { pub use crate::layout::Clean as Policy; }\n\
+        mod gated { pub use crate::adapters::Policy; }\n\
+        #[cfg(not(test))]\npub use plain::*;\n#[cfg(test)]\npub use gated::*;\n";
+    assert_eq!(
+        observed(&[
+            ("src/layout.rs", layout),
+            ("src/reference.rs", "use crate::layout::Policy;\n")
+        ]),
+        names(&[("src/reference.rs", "Policy")])
+    );
+}
