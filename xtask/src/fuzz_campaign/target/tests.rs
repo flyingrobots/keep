@@ -30,6 +30,7 @@ fn checked_in_harness_set_is_exact_and_sorted() -> Result<(), Box<dyn Error>> {
             "catalog_format",
             "fast_cdc",
             "format_marker",
+            "gc_format",
             "golden_protocol",
             "layout_record",
             "repository_json",

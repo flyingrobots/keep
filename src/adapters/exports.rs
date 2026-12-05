@@ -63,6 +63,7 @@ pub use super::filesystem_store_admission::FilesystemStoreAdmission;
 pub use super::filesystem_store_admission_error::FilesystemStoreAdmissionError;
 pub use super::filesystem_store_record_refusal::StoreRecordRefusal;
 pub use super::filesystem_writer_lock::FilesystemWriterLock;
+pub use super::gc::*;
 pub use super::layout_decode_error::LayoutDecodeError;
 pub use super::layout_decode_policy::LayoutDecodePolicy;
 pub use super::layout_encode_error::LayoutEncodeError;

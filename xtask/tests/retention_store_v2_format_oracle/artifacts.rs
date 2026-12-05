@@ -10,6 +10,8 @@ fn build_corpus() -> Result<Corpus, String> {
     let root = build_retention_root(profile_digest)?;
     let manifest = build_retention_manifest(&root)?;
     let head = build_retention_head(&manifest)?;
+    let gc_intent = build_gc_intent(profile_digest, &manifest)?;
+    let gc_receipt = build_gc_receipt(&gc_intent)?;
     let artifacts = vec![
         format,
         Artifact {
@@ -33,6 +35,8 @@ fn build_corpus() -> Result<Corpus, String> {
             bytes: manifest.bytes,
         },
         head,
+        gc_intent,
+        gc_receipt,
     ];
     Ok(Corpus {
         profile_digest,
@@ -42,4 +46,5 @@ fn build_corpus() -> Result<Corpus, String> {
 }
 
 include!("artifacts/format_marker.rs");
+include!("artifacts/gc.rs");
 include!("artifacts/retention.rs");
