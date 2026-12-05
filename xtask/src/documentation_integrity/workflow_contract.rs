@@ -1,6 +1,7 @@
 //! This module owns the CI documentation-job execution contract.
 
 mod reviewed_step;
+mod tool_install;
 
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -26,6 +27,7 @@ pub(super) fn check(
 ) -> Result<RepositoryText, DocumentationError> {
     let workflow = repository_text::read(repository_root, CI_PATH)?;
     admit(workflow.as_str())?;
+    tool_install::admit(workflow.as_str())?;
     workflow.verify(repository_root)?;
     Ok(workflow)
 }
