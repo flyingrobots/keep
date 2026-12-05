@@ -22,6 +22,7 @@ mod sink;
 #[cfg(test)]
 mod tests;
 mod transfer;
+mod transfer_stop;
 mod window;
 
 pub use crate::store::{StreamConsumer, TransferSource, TransferSourceError};
@@ -33,4 +34,5 @@ pub use sink::{TransferSegment, TransferSink, WriteSink, WriteSinkError};
 pub use transfer::{
     TransferBounds, transfer_blob, transfer_layout, transfer_layout_range, transfer_range,
 };
+pub use transfer_stop::TransferStop;
 pub use window::TransferWindow;

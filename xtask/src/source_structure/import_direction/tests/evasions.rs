@@ -27,22 +27,22 @@ fn a_crate_self_alias_declared_in_a_governed_module_is_followed() {
 
 #[test]
 fn a_core_qualified_include_in_a_governed_module_is_refused() {
-    let reference = "core::include!(\"generated.rs\");\n";
+    let pipeline = "core::include!(\"generated.rs\");\n";
     assert_eq!(
-        observed_adapter_imports(&crate_with(&[("src/reference.rs", reference)])),
+        observed_adapter_imports(&crate_with(&[("src/pipeline.rs", pipeline)])),
         Err(ImportDirectionError::IncludedSource {
-            file: "src/reference.rs".to_owned()
+            file: "src/pipeline.rs".to_owned()
         })
     );
 }
 
 #[test]
 fn a_std_qualified_include_in_a_governed_module_is_refused() {
-    let reference = "::std::include!(\"generated.rs\");\n";
+    let pipeline = "::std::include!(\"generated.rs\");\n";
     assert_eq!(
-        observed_adapter_imports(&crate_with(&[("src/reference.rs", reference)])),
+        observed_adapter_imports(&crate_with(&[("src/pipeline.rs", pipeline)])),
         Err(ImportDirectionError::IncludedSource {
-            file: "src/reference.rs".to_owned()
+            file: "src/pipeline.rs".to_owned()
         })
     );
 }
@@ -51,20 +51,20 @@ fn a_std_qualified_include_in_a_governed_module_is_refused() {
 fn a_type_alias_in_an_ungoverned_module_does_not_launder_an_adapter_item() {
     let layout = "pub struct LayoutId;\n\
         pub(crate) type Launder = crate::adapters::policy::Policy;\n";
-    let reference = "use crate::layout::Launder;\n";
+    let pipeline = "use crate::layout::Launder;\n";
     assert_eq!(
-        observed(&[("src/layout.rs", layout), ("src/reference.rs", reference)]),
-        names(&[("src/reference.rs", "Launder")])
+        observed(&[("src/layout.rs", layout), ("src/pipeline.rs", pipeline)]),
+        names(&[("src/pipeline.rs", "Launder")])
     );
 }
 
 #[test]
 fn a_type_alias_at_the_crate_root_does_not_launder_an_adapter_item() {
     let root = format!("{ROOT}type Rooted = adapters::Policy;\n");
-    let reference = "fn f(_: crate::Rooted) {}\n";
+    let pipeline = "fn f(_: crate::Rooted) {}\n";
     assert_eq!(
-        observed(&[("src/lib.rs", &root), ("src/reference.rs", reference)]),
-        names(&[("src/reference.rs", "Rooted")])
+        observed(&[("src/lib.rs", &root), ("src/pipeline.rs", pipeline)]),
+        names(&[("src/pipeline.rs", "Rooted")])
     );
 }
 
@@ -72,9 +72,9 @@ fn a_type_alias_at_the_crate_root_does_not_launder_an_adapter_item() {
 fn an_associated_type_is_not_a_name_of_its_module() {
     let layout = "pub struct LayoutId;\n\
         impl Port for LayoutId { type Out = crate::adapters::policy::Policy; }\n";
-    let reference = "use crate::layout::Out;\n";
+    let pipeline = "use crate::layout::Out;\n";
     assert_eq!(
-        observed(&[("src/layout.rs", layout), ("src/reference.rs", reference)]),
+        observed(&[("src/layout.rs", layout), ("src/pipeline.rs", pipeline)]),
         names(&[])
     );
 }
@@ -124,22 +124,22 @@ fn a_raw_spelled_name_in_type_position_is_the_name_it_denotes() {
 
 #[test]
 fn a_raw_spelled_include_in_a_governed_module_is_refused() {
-    let reference = "r#include!(\"generated.rs\");\n";
+    let pipeline = "r#include!(\"generated.rs\");\n";
     assert_eq!(
-        observed_adapter_imports(&crate_with(&[("src/reference.rs", reference)])),
+        observed_adapter_imports(&crate_with(&[("src/pipeline.rs", pipeline)])),
         Err(ImportDirectionError::IncludedSource {
-            file: "src/reference.rs".to_owned()
+            file: "src/pipeline.rs".to_owned()
         })
     );
 }
 
 #[test]
 fn a_renamed_include_import_in_a_governed_module_is_refused() {
-    let reference = "use core::include as splice;\nsplice!(\"generated.rs\");\n";
+    let pipeline = "use core::include as splice;\nsplice!(\"generated.rs\");\n";
     assert_eq!(
-        observed_adapter_imports(&crate_with(&[("src/reference.rs", reference)])),
+        observed_adapter_imports(&crate_with(&[("src/pipeline.rs", pipeline)])),
         Err(ImportDirectionError::IncludedSource {
-            file: "src/reference.rs".to_owned()
+            file: "src/pipeline.rs".to_owned()
         })
     );
 }

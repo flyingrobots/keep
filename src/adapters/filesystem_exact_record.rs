@@ -5,8 +5,9 @@
 //! FIFO or device planted at a protocol name refuses by kind instead of
 //! hanging under the writer lock. Every read is bounded by the caller's exact
 //! expected length and refuses trailing bytes. Callers map each
-//! [`ExactRecordRefusal`] to their own typed refusal or message, so the
-//! primitives carry no protocol vocabulary of their own.
+//! [`ExactRecordRefusal`] to their own typed refusal, or carry it unchanged as
+//! the payload of an `InvalidData` `io::Error`, so the primitives carry no
+//! protocol vocabulary of their own.
 
 use std::error::Error;
 use std::fmt;
@@ -57,8 +58,20 @@ impl From<&Metadata> for EntryIdentity {
 }
 
 /// Why an exact record refused, independent of which protocol named it.
+///
+/// Store initialization and the retention snapshot's selected-root read carry
+/// this refusal as the payload of an `InvalidData` `io::Error`, so callers
+/// recover it with `io::Error::get_ref` and `downcast_ref`. The enclosing
+/// error names the boundary: the initialization phase, or the snapshot's
+/// root read. The variants carry no fields: the primitives serve several
+/// protocols and report only which exact-record requirement failed. Other
+/// adapters map each variant to their own refusal with its evidence.
+///
+/// This is evidence, not a capability: Keep never accepts one from a caller
+/// as proof of anything, and a value's existence proves nothing about a store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ExactRecordRefusal {
+#[non_exhaustive]
+pub enum ExactRecordRefusal {
     /// The expected length does not fit the filesystem's `u64` length.
     LengthOverflow,
     /// The entry is not a regular file of the expected length.
@@ -83,11 +96,12 @@ pub(super) enum ExactRecordError {
 }
 
 impl ExactRecordError {
-    /// Preserves the original operational source or typed semantic refusal.
+    /// Preserves the original operational source, or carries the refusal
+    /// itself as an `InvalidData` payload a caller can name.
     pub(super) fn into_io(self) -> io::Error {
         match self {
             Self::Io(source) => source,
-            refused @ Self::Refused(_) => io::Error::new(io::ErrorKind::InvalidData, refused),
+            Self::Refused(refusal) => io::Error::new(io::ErrorKind::InvalidData, refusal),
         }
     }
 }
@@ -104,6 +118,8 @@ impl fmt::Display for ExactRecordRefusal {
         })
     }
 }
+
+impl Error for ExactRecordRefusal {}
 
 impl fmt::Display for ExactRecordError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
