@@ -1,7 +1,17 @@
 //! Public canonical segment-header codec laws.
 
+#[path = "segment/format_oracle.rs"]
+pub mod format_oracle;
 #[path = "segment_header/mutation_laws.rs"]
 mod mutation_laws;
+#[path = "segment_store_mutations/mutation_ledger.rs"]
+pub mod mutation_ledger;
+#[path = "segment_store_mutations/mutation_ledger_row.rs"]
+pub mod mutation_ledger_row;
+#[path = "segment_store_mutations/mutation_recipe.rs"]
+pub mod mutation_recipe;
+#[path = "segment_store_mutations/segment_header_outcome.rs"]
+pub mod segment_header_outcome;
 mod support;
 
 use std::error::Error;
