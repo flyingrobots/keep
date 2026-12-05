@@ -36,7 +36,8 @@ pub(super) fn decoded(contents: &str) -> String {
 
 enum Escape {
     Character(char),
-    /// A backslash before a newline joins lines and skips leading whitespace.
+    /// A backslash before a newline joins lines and skips the space, tab,
+    /// LF and CR that follow; any other whitespace is content.
     Continuation,
     /// Not an escape the compiler accepts; the text consumed after `\`.
     Unknown(String),
@@ -50,7 +51,10 @@ fn escaped(escape: char, rest: &mut Peekable<Chars<'_>>) -> Escape {
         '0' => Escape::Character('\0'),
         '\\' | '\'' | '"' => Escape::Character(escape),
         '\n' => {
-            while rest.next_if(|next| next.is_whitespace()).is_some() {}
+            while rest
+                .next_if(|next| matches!(next, ' ' | '\t' | '\n' | '\r'))
+                .is_some()
+            {}
             Escape::Continuation
         }
         'x' => {
@@ -91,6 +95,13 @@ mod tests {
     #[test]
     fn a_line_continuation_joins_lines_and_drops_leading_whitespace() {
         assert_eq!(decoded("a\\\n    b"), "ab");
+    }
+
+    /// Oracle: the Rust reference skips only space, tab, LF and CR after a
+    /// string continuation; U+00A0 is content.
+    #[test]
+    fn a_line_continuation_keeps_whitespace_the_compiler_keeps() {
+        assert_eq!(decoded("a\\\n \t\r\n\u{a0}b"), "a\u{a0}b");
     }
 
     #[test]

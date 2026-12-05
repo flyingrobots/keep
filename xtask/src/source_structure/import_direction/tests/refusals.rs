@@ -220,3 +220,28 @@ fn the_include_refusal_message_is_true_of_the_macro_and_of_an_import() {
          tell such an item from the macro"
     );
 }
+
+/// A group of `leaves` names under a 63-segment prefix. Expanding it costs
+/// 63 segments for the prefix and 64 for each leaf.
+fn wide_use(leaves: usize) -> String {
+    let prefix = vec!["p"; 63].join("::");
+    let group = vec!["x"; leaves].join(", ");
+    format!("use {prefix}::{{{group}}};\n")
+}
+
+#[test]
+fn a_use_item_that_expands_to_the_segment_bound_is_admitted() {
+    assert_eq!(refusal(&[("src/store.rs", &wide_use(63))]), None);
+}
+
+#[test]
+fn a_use_item_that_expands_past_the_segment_bound_is_refused() {
+    let refused = refusal(&[("src/store.rs", &wide_use(64))]);
+    assert_eq!(
+        refused.map(|error| error.to_string()),
+        Some(
+            "crate source `src/store.rs` has a `use` item that expands past 4096 path segments"
+                .to_owned()
+        )
+    );
+}
