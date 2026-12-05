@@ -55,6 +55,16 @@ graph. Its facade refuses inputs over one mebibyte before parsing; integration
 laws cover valid nested JSON, malformed bytes, excessive nesting, and duplicate
 members below an enclosing object and array.
 
+The `architecture_witness` seeds are the three golden witnesses under
+`conformance/architecture-witness/v1`. The target feeds arbitrary bytes through
+the strict decoder of the
+[Keep Architecture Witness](../docs/formats/architecture-witness/README.md)
+and, for every admitted record, requires the re-encoded bytes to equal the
+input and to decode to the same value. The decoder refuses input over 61,440
+bytes before parsing and nesting deeper than three; integration laws in
+`xtask/tests/architecture_witness_fuzz.rs` cover a golden record, a duplicate
+member, and both bounds.
+
 The `layout_record` seeds are the four exact canonical binary records derived
 from the reviewed hexadecimal fixtures. The target feeds arbitrary bytes
 through the bounded decoder and, for every admitted record, requires exact

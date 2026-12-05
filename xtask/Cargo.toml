@@ -9,9 +9,11 @@ publish = false
 [features]
 default = ["repository-tasks"]
 golden-protocol-fuzz = []
+architecture-witness-fuzz = []
 benchmark-report-fuzz = []
 repository-json-fuzz = ["dep:serde", "dep:serde_json"]
 repository-tasks = [
+    "architecture-witness-fuzz",
     "dep:blake3",
     "dep:cap-fs-ext",
     "dep:cap-std",
