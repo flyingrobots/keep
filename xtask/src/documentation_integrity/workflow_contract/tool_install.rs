@@ -31,7 +31,9 @@ struct ToolInstallJob {
     subject: &'static str,
     /// Diagnostic location of the job's runner selection.
     runs_on_field: &'static str,
-    /// Job keys that must be absent, each with its diagnostic location.
+    /// Job keys that must be absent, each with its diagnostic location. A
+    /// job-level `if` is among them: a false condition skips the reviewed
+    /// installs and every check in the job, so the jobs run unconditionally.
     absent_fields: &'static [(&'static str, &'static str)],
     /// Diagnostic location of an action reference in the job.
     action_field: &'static str,
@@ -49,6 +51,7 @@ const REVIEWED_JOBS: &[ToolInstallJob] = &[
         subject: "jobs.quality",
         runs_on_field: "jobs.quality.runs-on",
         absent_fields: &[
+            ("if", "jobs.quality.if"),
             ("permissions", "jobs.quality.permissions"),
             ("continue-on-error", "jobs.quality.continue-on-error"),
         ],
@@ -62,6 +65,7 @@ const REVIEWED_JOBS: &[ToolInstallJob] = &[
         subject: "jobs.dependency-policy",
         runs_on_field: "jobs.dependency-policy.runs-on",
         absent_fields: &[
+            ("if", "jobs.dependency-policy.if"),
             ("permissions", "jobs.dependency-policy.permissions"),
             (
                 "continue-on-error",
