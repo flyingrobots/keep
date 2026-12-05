@@ -36,7 +36,8 @@ pub(super) fn decoded(contents: &str) -> String {
 
 enum Escape {
     Character(char),
-    /// A backslash before a newline joins lines and skips leading whitespace.
+    /// A backslash before a newline joins lines and skips the space, tab,
+    /// LF and CR that follow; any other whitespace is content.
     Continuation,
     /// Not an escape the compiler accepts; the text consumed after `\`.
     Unknown(String),
@@ -50,7 +51,10 @@ fn escaped(escape: char, rest: &mut Peekable<Chars<'_>>) -> Escape {
         '0' => Escape::Character('\0'),
         '\\' | '\'' | '"' => Escape::Character(escape),
         '\n' => {
-            while rest.next_if(|next| next.is_whitespace()).is_some() {}
+            while rest
+                .next_if(|next| matches!(next, ' ' | '\t' | '\n' | '\r'))
+                .is_some()
+            {}
             Escape::Continuation
         }
         'x' => {
