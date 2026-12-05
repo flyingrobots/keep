@@ -10,11 +10,6 @@
 //! record in the repository was written, or edited, to mention this file
 //! and this name. It does not show that a person accepted the record.
 
-#![allow(
-    dead_code,
-    reason = "the laws land red; the next commit implements them"
-)]
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Read;
@@ -121,12 +116,17 @@ impl DecisionRecords {
         };
         let file = format!("`{}`", scope.file);
         let name = format!("`{}`", scope.name);
-        if !text.contains(&file) {
+        if text
+            .lines()
+            .any(|line| line.contains(&file) && line.contains(&name))
+        {
+            ScopeMention::Named
+        } else if !text.contains(&file) {
             ScopeMention::FileOmitted
         } else if !text.contains(&name) {
             ScopeMention::NameOmitted
         } else {
-            ScopeMention::Named
+            ScopeMention::Split
         }
     }
 }
@@ -144,8 +144,14 @@ pub(super) fn numbered_records(
 /// Names a non-regular object at `path` as the decision record it is; any
 /// other failure to open it is passed through.
 pub(super) fn as_record_refusal(path: &str, error: SourceStructureError) -> SourceStructureError {
-    let _ = path;
-    error
+    match error {
+        SourceStructureError::NonRegular(_) => {
+            SourceStructureError::DecisionRecord(DecisionRecordError::NonRegular {
+                path: path.to_owned(),
+            })
+        }
+        other => other,
+    }
 }
 
 /// Admits the bytes read for the record at `path` as bounded UTF-8 text.

@@ -90,7 +90,9 @@ impl ExceptionRecordRefusal {
             Self::DecisionRecordMissing => ", which the repository does not hold",
             Self::DecisionRecordOmitsFile => ", which does not name that file in backticks",
             Self::DecisionRecordOmitsName => ", which does not name that item in backticks",
-            Self::DecisionRecordSplitsScope => "",
+            Self::DecisionRecordSplitsScope => {
+                ", which must name that file and that item in backticks on one line"
+            }
             Self::ScopeNotOneFile
             | Self::ScopeNotOneName
             | Self::OwnerNotALogin
