@@ -68,9 +68,10 @@ Option A. A refusal carries a typed stage.
    a wildcard arm, cannot have that guarantee. Today these include
    `store_admission_class`, the `NotFound` paths in
    `src/adapters/verification_ingress.rs`, `admission_is_corrupt` and
-   `root_error` in `src/adapters/filesystem_retention_verification.rs`,
+   `root_error` in `src/adapters/retention/filesystem_retention_verification.rs`,
    `src/adapters/retention/verification_observation_error.rs`, and the
-   wildcard arm in `src/adapters/verification_view_collector.rs`. Such a
+   wildcard arm in `src/adapters/retention/verification_view_collector.rs`, and the partial `matches!` in `From<RetentionRootDecodeError>` in
+   `src/adapters/verification_decode_error.rs`. Such a
    site states its stage literally at construction, and issue #360 adds a
    test that observes the stage for each one.
 
