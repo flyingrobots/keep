@@ -21,9 +21,9 @@ fn a_reexport_chain_of_sixteen_lookups_is_followed_to_the_adapter() {
     assert_eq!(
         observed(&[
             ("src/layout.rs", &alias_chain(15)),
-            ("src/reference.rs", "use crate::layout::A15;\n")
+            ("src/pipeline.rs", "use crate::layout::A15;\n")
         ]),
-        names(&[("src/reference.rs", "A15")])
+        names(&[("src/pipeline.rs", "A15")])
     );
 }
 
@@ -32,11 +32,11 @@ fn a_reexport_chain_of_seventeen_lookups_is_refused() {
     assert_eq!(
         observed(&[
             ("src/layout.rs", &alias_chain(16)),
-            ("src/reference.rs", "use crate::layout::A16;\n")
+            ("src/pipeline.rs", "use crate::layout::A16;\n")
         ]),
         names(&[(
             "refused",
-            "resolving `crate::layout::A16` in `src/reference.rs` nests past 16 lookups"
+            "resolving `crate::layout::A16` in `src/pipeline.rs` nests past 16 lookups"
         )])
     );
 }
@@ -47,9 +47,9 @@ fn a_reexport_chain_of_seventeen_lookups_is_refused() {
 fn a_named_binding_shadows_a_glob_in_the_module_a_glob_reads() {
     let layout = "pub struct LayoutId;\npub struct Clean;\n\
         pub use crate::*;\npub use self::Clean as Policy;\n";
-    let reference = "use crate::layout::*;\nfn f(_: Policy) {}\n";
+    let pipeline = "use crate::layout::*;\nfn f(_: Policy) {}\n";
     assert_eq!(
-        observed(&[("src/layout.rs", layout), ("src/reference.rs", reference)]),
+        observed(&[("src/layout.rs", layout), ("src/pipeline.rs", pipeline)]),
         names(&[])
     );
 }
@@ -57,10 +57,10 @@ fn a_named_binding_shadows_a_glob_in_the_module_a_glob_reads() {
 #[test]
 fn a_glob_supplied_adapter_name_with_no_named_shadow_is_still_named() {
     let layout = "pub struct LayoutId;\npub use crate::*;\n";
-    let reference = "use crate::layout::*;\nfn f(_: Policy) {}\n";
+    let pipeline = "use crate::layout::*;\nfn f(_: Policy) {}\n";
     assert_eq!(
-        observed(&[("src/layout.rs", layout), ("src/reference.rs", reference)]),
-        names(&[("src/reference.rs", "Policy")])
+        observed(&[("src/layout.rs", layout), ("src/pipeline.rs", pipeline)]),
+        names(&[("src/pipeline.rs", "Policy")])
     );
 }
 
@@ -75,8 +75,8 @@ fn an_adapter_name_from_a_later_glob_is_not_hidden_by_an_earlier_clean_one() {
     assert_eq!(
         observed(&[
             ("src/layout.rs", layout),
-            ("src/reference.rs", "use crate::layout::Policy;\n")
+            ("src/pipeline.rs", "use crate::layout::Policy;\n")
         ]),
-        names(&[("src/reference.rs", "Policy")])
+        names(&[("src/pipeline.rs", "Policy")])
     );
 }

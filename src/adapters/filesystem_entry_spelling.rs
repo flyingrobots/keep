@@ -1,6 +1,11 @@
 //! This module owns exact protocol-entry spelling at the native lookup boundary.
+//!
+//! A refused lookup carries [`EntrySpellingMismatch`] as the payload of its
+//! `InvalidData` `io::Error`, so callers recover it with `io::Error::get_ref`
+//! and `downcast_ref` instead of parsing a message.
 
-use std::{ffi::OsStr, io};
+use std::ffi::{OsStr, OsString};
+use std::{error::Error, fmt, io};
 
 use cap_std::fs::Dir;
 
@@ -46,16 +51,32 @@ pub(super) fn require_exact(_directory: &Dir, _name: &OsStr) -> io::Result<()> {
     Ok(())
 }
 
-/// The lookup resolved `expected`, but no directory entry has that spelling.
-#[cfg(target_os = "macos")]
-#[derive(Debug, Eq, PartialEq)]
-pub(super) struct EntrySpellingMismatch {
-    pub(super) expected: std::ffi::OsString,
+/// A lookup resolved a name that no directory entry spells exactly.
+///
+/// A case-folding directory answers for `HEAD` when it holds `head`. Keep
+/// never reads, reuses, or mutates such an entry: the lookup refuses with
+/// this payload instead. Only the macOS adapter produces it, because the
+/// Linux profile admits no case-folding directory; the type exists on every
+/// platform so portable callers can name it.
+///
+/// The evidence is the one entry name the lookup asked for, exactly one path
+/// component. It is a protocol name within its directory, never a path, and
+/// never the differently spelled name the directory holds.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EntrySpellingMismatch {
+    pub(super) expected: OsString,
 }
 
-#[cfg(target_os = "macos")]
-impl std::fmt::Display for EntrySpellingMismatch {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl EntrySpellingMismatch {
+    /// The exact entry name the lookup asked for and no entry spells.
+    #[must_use]
+    pub fn expected(&self) -> &OsStr {
+        &self.expected
+    }
+}
+
+impl fmt::Display for EntrySpellingMismatch {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
             "lookup resolved {} but no entry has that exact spelling",
@@ -64,5 +85,4 @@ impl std::fmt::Display for EntrySpellingMismatch {
     }
 }
 
-#[cfg(target_os = "macos")]
-impl std::error::Error for EntrySpellingMismatch {}
+impl Error for EntrySpellingMismatch {}

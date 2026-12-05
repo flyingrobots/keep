@@ -3,6 +3,12 @@
 #![deny(warnings)]
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the corpus reader is shared by the tests of each mechanism"
+)]
+mod architecture_zoo;
 #[allow(
     clippy::redundant_pub_crate,
     reason = "the command dispatcher owns this private repository task"

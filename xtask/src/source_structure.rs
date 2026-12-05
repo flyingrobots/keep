@@ -224,6 +224,9 @@ impl LineCounter {
 }
 
 #[cfg(test)]
+#[path = "source_structure/architecture_zoo_resolver_tests.rs"]
+mod architecture_zoo_resolver_tests;
+#[cfg(test)]
 #[path = "source_structure/executable_candidate_tests.rs"]
 mod executable_candidate_tests;
 #[cfg(test)]
