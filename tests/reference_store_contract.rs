@@ -13,11 +13,11 @@ const RECONSTRUCTION_ERROR_DISPLAY: &str =
     include_str!("../src/adapters/authenticated_read/reconstruction_error_display.rs");
 const RECONSTRUCTION_ERROR: &str =
     include_str!("../src/adapters/authenticated_read/reconstruction_error.rs");
-const REFERENCE_INGESTION: &str = include_str!("../src/reference/ingestion.rs");
-const PUBLISHED_BLOB: &str = include_str!("../src/reference/published_blob.rs");
+const REFERENCE_INGESTION: &str = include_str!("../src/adapters/reference/ingestion.rs");
+const PUBLISHED_BLOB: &str = include_str!("../src/adapters/reference/published_blob.rs");
 const RECONSTRUCTION_RECEIPT: &str =
     include_str!("../src/authenticated_read/reconstruction_receipt.rs");
-const STAGED_BLOB_TESTS: &str = include_str!("../src/reference/staged_blob_tests.rs");
+const STAGED_BLOB_TESTS: &str = include_str!("../src/adapters/reference/staged_blob_tests.rs");
 const GOLDEN_TEST_ENTRYPOINT: &str = include_str!("golden_file_worldline.rs");
 const STREAMING_TEST_ENTRYPOINT: &str = include_str!("streaming_cas.rs");
 const TEST_SUPPORT: &str = include_str!("support/mod.rs");
