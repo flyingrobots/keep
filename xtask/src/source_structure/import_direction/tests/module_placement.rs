@@ -9,41 +9,41 @@ use super::{names, observed};
 /// load the same file under an ever-longer module path.
 #[test]
 fn a_module_that_loads_its_own_declaring_file_is_refused_and_terminates() {
-    let reference = "#[cfg(any())]\n#[path = \"reference.rs\"]\nmod dormant;\n";
+    let pipeline = "#[cfg(any())]\n#[path = \"pipeline.rs\"]\nmod dormant;\n";
     assert_eq!(
-        observed(&[("src/reference.rs", reference)]),
+        observed(&[("src/pipeline.rs", pipeline)]),
         names(&[(
             "refused",
-            "module `crate::reference::dormant` declared in `src/reference.rs` loads \
-             `src/reference.rs`, which is already being loaded above it"
+            "module `crate::pipeline::dormant` declared in `src/pipeline.rs` loads \
+             `src/pipeline.rs`, which is already being loaded above it"
         )])
     );
 }
 
 #[test]
 fn a_module_that_loads_an_ancestor_file_through_a_child_is_refused() {
-    let reference = "mod child;\n";
-    let child = "#[cfg(any())]\n#[path = \"../reference.rs\"]\nmod back;\n";
+    let pipeline = "mod child;\n";
+    let child = "#[cfg(any())]\n#[path = \"../pipeline.rs\"]\nmod back;\n";
     assert_eq!(
         observed(&[
-            ("src/reference.rs", reference),
-            ("src/reference/child.rs", child)
+            ("src/pipeline.rs", pipeline),
+            ("src/pipeline/child.rs", child)
         ]),
         names(&[(
             "refused",
-            "module `crate::reference::child::back` declared in `src/reference/child.rs` \
-             loads `src/reference.rs`, which is already being loaded above it"
+            "module `crate::pipeline::child::back` declared in `src/pipeline/child.rs` \
+             loads `src/pipeline.rs`, which is already being loaded above it"
         )])
     );
 }
 
 #[test]
 fn one_file_may_be_loaded_by_two_separate_branches() {
-    let reference = "#[path = \"shared.rs\"]\nmod first;\n";
+    let pipeline = "#[path = \"shared.rs\"]\nmod first;\n";
     let store = "#[path = \"shared.rs\"]\nmod second;\n";
     assert_eq!(
         observed(&[
-            ("src/reference.rs", reference),
+            ("src/pipeline.rs", pipeline),
             ("src/store.rs", store),
             ("src/shared.rs", "use crate::Policy;\n")
         ]),
@@ -53,10 +53,10 @@ fn one_file_may_be_loaded_by_two_separate_branches() {
 
 #[test]
 fn an_escape_in_a_path_attribute_is_decoded_before_the_file_is_sought() {
-    let reference = "#[path = \"\\x66oo\\u{2e}rs\"]\nmod escaped;\n";
+    let pipeline = "#[path = \"\\x66oo\\u{2e}rs\"]\nmod escaped;\n";
     assert_eq!(
         observed(&[
-            ("src/reference.rs", reference),
+            ("src/pipeline.rs", pipeline),
             ("src/foo.rs", "use crate::Policy;\n")
         ]),
         names(&[("src/foo.rs", "Policy")])
@@ -65,10 +65,10 @@ fn an_escape_in_a_path_attribute_is_decoded_before_the_file_is_sought() {
 
 #[test]
 fn a_raw_string_path_attribute_is_taken_verbatim() {
-    let reference = "#[path = r\"x66oo.rs\"]\nmod verbatim;\n";
+    let pipeline = "#[path = r\"x66oo.rs\"]\nmod verbatim;\n";
     assert_eq!(
         observed(&[
-            ("src/reference.rs", reference),
+            ("src/pipeline.rs", pipeline),
             ("src/x66oo.rs", "use crate::ReadError;\n")
         ]),
         names(&[("src/x66oo.rs", "ReadError")])
@@ -77,27 +77,27 @@ fn a_raw_string_path_attribute_is_taken_verbatim() {
 
 #[test]
 fn a_path_attribute_inside_an_inline_module_starts_at_that_modules_directory() {
-    let reference = "mod suite {\n    #[path = \"cases.rs\"]\n    mod cases;\n}\n";
+    let pipeline = "mod suite {\n    #[path = \"cases.rs\"]\n    mod cases;\n}\n";
     assert_eq!(
         observed(&[
-            ("src/reference.rs", reference),
-            ("src/reference/suite/cases.rs", "use crate::Policy;\n")
+            ("src/pipeline.rs", pipeline),
+            ("src/pipeline/suite/cases.rs", "use crate::Policy;\n")
         ]),
-        names(&[("src/reference/suite/cases.rs", "Policy")])
+        names(&[("src/pipeline/suite/cases.rs", "Policy")])
     );
 }
 
 #[test]
 fn a_path_attribute_inside_an_inline_module_of_a_directory_owner_omits_the_file_stem() {
-    let reference = "mod inner;\n";
+    let pipeline = "mod inner;\n";
     let inner = "mod suite {\n    #[path = \"cases.rs\"]\n    mod cases;\n}\n";
     assert_eq!(
         observed(&[
-            ("src/reference.rs", reference),
-            ("src/reference/inner/mod.rs", inner),
-            ("src/reference/inner/suite/cases.rs", "use crate::Policy;\n")
+            ("src/pipeline.rs", pipeline),
+            ("src/pipeline/inner/mod.rs", inner),
+            ("src/pipeline/inner/suite/cases.rs", "use crate::Policy;\n")
         ]),
-        names(&[("src/reference/inner/suite/cases.rs", "Policy")])
+        names(&[("src/pipeline/inner/suite/cases.rs", "Policy")])
     );
 }
 
@@ -105,15 +105,15 @@ fn a_path_attribute_inside_an_inline_module_of_a_directory_owner_omits_the_file_
 /// under the declaring directory would read a different, tracked file.
 #[test]
 fn an_absolute_path_attribute_is_refused_and_not_rebased() {
-    let reference = "#[path = \"/custom.rs\"]\nmod rooted;\n";
+    let pipeline = "#[path = \"/custom.rs\"]\nmod rooted;\n";
     assert_eq!(
         observed(&[
-            ("src/reference.rs", reference),
+            ("src/pipeline.rs", pipeline),
             ("src/custom.rs", "use crate::Policy;\n")
         ]),
         names(&[(
             "refused",
-            "module `crate::reference::rooted` declared in `src/reference.rs` has the \
+            "module `crate::pipeline::rooted` declared in `src/pipeline.rs` has the \
              absolute path `/custom.rs`, which the law does not follow"
         )])
     );
@@ -125,9 +125,9 @@ fn an_absolute_path_attribute_is_refused_and_not_rebased() {
 fn an_inline_adapter_module_is_not_descended_into() {
     let root = "mod adapters {\n    #[cfg(any())]\n    mod dormant;\n    pub struct Policy;\n}\n\
         mod authenticated_read;\nmod layout;\nmod pipeline;\nmod reference;\nmod store;\n";
-    let reference = "use crate::adapters::Policy;\n";
+    let pipeline = "use crate::adapters::Policy;\n";
     assert_eq!(
-        observed(&[("src/lib.rs", root), ("src/reference.rs", reference)]),
-        names(&[("src/reference.rs", "Policy")])
+        observed(&[("src/lib.rs", root), ("src/pipeline.rs", pipeline)]),
+        names(&[("src/pipeline.rs", "Policy")])
     );
 }

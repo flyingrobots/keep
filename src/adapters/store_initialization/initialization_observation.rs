@@ -13,9 +13,10 @@ use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 use super::{
     StoreInitializationDirectory as Directory, StoreInitializationError as Error,
     StoreInitializationPhase as Phase, StoreInitializationPrefix as Prefix,
-    StoreInitializationRefusal as Refusal, initialization_namespace as names,
+    StoreInitializationRefusal as Refusal, initialization_marker_link,
+    initialization_namespace as names,
 };
-use crate::adapters::filesystem_exact_record::{self as exact_record, EntryIdentity};
+use crate::adapters::filesystem_exact_record as exact_record;
 use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 use crate::adapters::{CanonicalStoreFormatMarker, FORMAT_MARKER_LENGTH};
 
@@ -31,7 +32,7 @@ pub(super) fn observe(root: &Dir) -> Result<Prefix, Error> {
     let has = |name: &str| present.iter().any(|entry| entry == name);
     if has(names::MARKER) {
         return if has(names::MARKER_STAGE) {
-            observe_linked(root)
+            initialization_marker_link::observe_linked(root)
         } else {
             Err(Error::refused(Refusal::AlreadyInitialized))
         };
@@ -193,19 +194,6 @@ fn observe_marker_stage(root: &Dir) -> Result<usize, Error> {
     } else {
         Err(mismatch())
     }
-}
-
-/// Classifies `FORMAT` beside `FORMAT.next`: one canonical inode, committed namespace.
-fn observe_linked(root: &Dir) -> Result<Prefix, Error> {
-    let canonical = CanonicalStoreFormatMarker::version_two();
-    let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
-    let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
-    for name in [names::MARKER_STAGE, names::MARKER] {
-        exact_record::verify_named(root, name, canonical.encoded(), identity)
-            .map_err(|_| Error::refused(Refusal::MarkerLinkMismatch))?;
-    }
-    names::admit_linked_namespace(root).map_err(observation)?;
-    Ok(Prefix::MarkerLinked)
 }
 
 fn require_empty_lock(root: &Dir, name: &'static str) -> Result<(), Error> {

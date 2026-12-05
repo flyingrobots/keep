@@ -29,8 +29,12 @@ used. No performance or full-workspace test claim is made.
 ## Import direction
 
 The source checker also owns the import-direction law for the hexagonal
-boundary in ADR-0004: `src/reference`, `src/store`, `src/pipeline` and
+boundary in ADR-0004: `src/store`, `src/pipeline` and
 `src/authenticated_read` must not name an item owned by `src/adapters`.
+The reference store in `src/reference` is an adapter (ruling on #255), so
+the law does not govern it, although it does not yet sit under
+`src/adapters`. Until it moves there (#289), a governed module can name a
+reference-store item without a refusal.
 `import_direction.rs` owns the law and its governed-module list.
 
 The law is a tripwire, not a proof. I land it to catch an inward dependency
@@ -175,6 +179,17 @@ is the decision tracked in #251, and further resolver findings go there.
   identifier may be split differently from the compiler and refused as a
   malformed import, or two spellings of one name may not match.
 
+The resolver's behaviour is recorded outside its own code in the
+[architecture zoo](../../../conformance/architecture-zoo/v1/README.md): 104
+fixture trees, each with a hand-stated truth and the outcome the resolver
+earns for it. The record holds a fixture for each blind spot listed above,
+and four blind spots that writing the corpus found: a macro in the governed
+file that assembles a path from fragments, a projection through a core type,
+and a newly declared top-level module, file-backed or inline. The
+resolver is frozen while #251 is open, so those are recorded and not fixed.
+A mechanism that replaces this resolver is run over the same rows, and a row
+it handles more weakly needs a stated reason.
+
 The law has no fuzz target and no property test. I accepted this as a
 deviation from the repository rule that every parser and decoder is fuzzed;
 the decision is recorded on PR #239. The reasons:
@@ -199,12 +214,22 @@ against a budget of 1,000. A tree that legitimately outgrows a budget
 should raise it in a change that records the new measurement, or give the
 resolver a memo table in a change of its own.
 
-Existing violations are listed in `import_direction/import_exception.rs`,
-each with its file, the adapter-owned name and the owning issue. An unlisted
-import fails the check, and so does a listed import that no longer occurs.
-A law holds a hand-written set of the 13 file-and-name pairs the list landed
-with and requires every entry to be one of them, so an entry can be removed
-but none can be added or swapped without that set changing in review.
+Violations are listed in `import_direction/import_exception.rs`, each with
+its file, the adapter-owned name and the owning issue. An unlisted import
+fails the check, and so does a listed import that no longer occurs. The list
+is empty. It landed with 13 file-and-name pairs: 11 in `src/reference` and 2
+in a test file under `src/store` that ran the port laws against the
+reference store. All 13 retired when the law stopped governing
+`src/reference` and that test file moved beside the reference store (#281);
+none was replaced. A law still holds the hand-written set of those 13 pairs
+and requires every entry to be one of them, so no pair outside that set can
+be added without the set changing in review. Eleven of the 13 can never be
+listed again: they sit in `src/reference`, which the law no longer governs,
+so an entry for one is refused as stale. The two pairs for
+`src/store/reference_port_tests.rs` (`RangeReadError` and
+`ReconstructionError`) remain listable, because `src/store` is governed: a
+new file of that name that names either type could be listed again with no
+change to the set. #285 pins the count at zero.
 
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at

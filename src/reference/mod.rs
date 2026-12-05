@@ -10,6 +10,8 @@ mod chunk_staging;
 mod ingestion;
 mod ingestion_error;
 mod port;
+#[cfg(test)]
+mod port_law_tests;
 mod publish_error;
 mod published_blob;
 mod range_read;

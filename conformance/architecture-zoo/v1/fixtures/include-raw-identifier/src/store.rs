@@ -1,0 +1,1 @@
+r#include!("generated.rs");

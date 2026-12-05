@@ -1,0 +1,18 @@
+pub struct LayoutId;
+pub use crate::adapters::Policy as A0;
+pub use self::A0 as A1;
+pub use self::A1 as A2;
+pub use self::A2 as A3;
+pub use self::A3 as A4;
+pub use self::A4 as A5;
+pub use self::A5 as A6;
+pub use self::A6 as A7;
+pub use self::A7 as A8;
+pub use self::A8 as A9;
+pub use self::A9 as A10;
+pub use self::A10 as A11;
+pub use self::A11 as A12;
+pub use self::A12 as A13;
+pub use self::A13 as A14;
+pub use self::A14 as A15;
+pub use self::A15 as A16;

@@ -6,6 +6,7 @@ use super::super::{CI_PATH, DocumentationError};
 mod action_pins_and_tool_inputs;
 mod install_steps;
 mod job_shape;
+mod reviewed_job_keys;
 
 const COMMITTED_WORKFLOW: &str = include_str!("../../../../.github/workflows/ci.yml");
 const CHECKOUT_ACTION: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";

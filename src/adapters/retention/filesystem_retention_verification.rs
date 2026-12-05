@@ -6,7 +6,7 @@
 
 use super::root_verification::SUPPORTED;
 use super::{AdmittedRetentionRoot, RetentionSelectedRootRefusal};
-use crate::adapters::filesystem_exact_record::ExactRecordError;
+use crate::adapters::filesystem_exact_record::ExactRecordRefusal;
 use crate::adapters::{verification_admission, verification_ingress};
 use crate::{
     CatalogRestartPolicy, FilesystemRetentionSnapshot, FilesystemRetentionSnapshotError,
@@ -182,7 +182,7 @@ fn root_error(
     let namespace =
         cause.and_then(|cause| cause.downcast_ref::<crate::FilesystemNamespaceRefusal>());
     let root = cause.and_then(|cause| cause.downcast_ref::<RetentionRootDecodeError>());
-    let exact = cause.and_then(|cause| cause.downcast_ref::<ExactRecordError>());
+    let exact = cause.and_then(|cause| cause.downcast_ref::<ExactRecordRefusal>());
     let corrupt = matches!(
         selected,
         Some(
@@ -192,7 +192,7 @@ fn root_error(
         )
     ) || root
         .is_some_and(|source| !matches!(source, RetentionRootDecodeError::Allocation { .. }))
-        || matches!(exact, Some(ExactRecordError::Refused(_)))
+        || exact.is_some()
         || matches!(
             namespace,
             Some(crate::FilesystemNamespaceRefusal::WrongKind { .. })
