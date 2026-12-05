@@ -152,7 +152,8 @@ Refusals carry their evidence as `StoreInitializationRefusal`:
   observed lengths;
 - a `FORMAT` beside `FORMAT.next` that is not the same inode with the same
   canonical bytes is `MarkerLinkMismatch`, reported only when a name was
-  opened and observed to disagree;
+  observed to disagree: it is not a regular file, or it was opened and its
+  inode, length, or bytes differ;
 - a `writer.lock` or `reader.lock` that is not zero-length is
   `NonEmptyLockFile`, with its observed length; and
 - `FORMAT` without `FORMAT.next` is `AlreadyInitialized`.
@@ -160,13 +161,16 @@ Refusals carry their evidence as `StoreInitializationRefusal`:
 A classification that the filesystem failed is not a refusal. It proves
 neither that the root is a prefix nor that it is not, so it returns
 `StoreInitializationError::Io` at `ObservePrefix` with the filesystem's error
-as its source. This includes a failed open, metadata read, or read of `FORMAT`
-or `FORMAT.next` while the marker link is verified: only a completed
-observation that disagrees is `MarkerLinkMismatch`. A `FORMAT` that is a
-symbolic link fails this way, with the kernel's `ELOOP`, because every marker
-open follows no links. The failure is returned before any later phase runs. At
-the first classification the root is untouched. At the second, nothing
-follows the lock phase. A retry classifies the root again.
+as its source. Marker-link verification applies the rule to each name in two
+observations. It first reads the entry's kind without following it. An entry
+that is not a regular file, such as a symbolic link or a directory named
+`FORMAT`, is a demonstrated fact about the namespace and is
+`MarkerLinkMismatch`. It then opens and reads the entry. A failed kind
+observation, open, metadata read, or read is indeterminate and is the I/O
+failure, as is an open that fails because the entry changed after its kind was
+observed. Nothing is retried. The failure is returned before any later phase
+runs. At the first classification the root is untouched. At the second,
+nothing follows the lock phase. A retry classifies the root again.
 `initialization_marker_link_tests` holds the laws for both outcomes.
 
 The marker-linked state admits a populated committed namespace, not only an

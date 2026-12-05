@@ -199,20 +199,36 @@ fn observe_marker_stage(root: &Dir) -> Result<usize, Error> {
 
 /// Classifies `FORMAT` beside `FORMAT.next`: one canonical inode, committed namespace.
 ///
-/// A name that was opened and read and is not that inode with those bytes is
-/// [`Refusal::MarkerLinkMismatch`]. A verification the filesystem failed proves
-/// neither agreement nor disagreement, so it is [`Error::Io`] at
-/// `ObservePrefix` with the filesystem's error as its source.
+/// A name observed not to be a regular file, or opened and read and found not
+/// to be that inode with those bytes, is [`Refusal::MarkerLinkMismatch`]. An
+/// observation the filesystem failed proves neither agreement nor
+/// disagreement, so it is [`Error::Io`] at `ObservePrefix` with the
+/// filesystem's error as its source.
 fn observe_linked(root: &Dir) -> Result<Prefix, Error> {
     let canonical = CanonicalStoreFormatMarker::version_two();
     let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
     let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
     for name in [names::MARKER_STAGE, names::MARKER] {
+        require_regular_marker(root, name)?;
         exact_record::verify_named(root, name, canonical.encoded(), identity)
             .map_err(link_verification)?;
     }
     names::admit_linked_namespace(root).map_err(observation)?;
     Ok(Prefix::MarkerLinked)
+}
+
+/// Refuses a marker name observed, without following it, not to be a regular file.
+///
+/// The open that follows is a second observation. If the entry changed in
+/// between, that open fails with the filesystem's own error, which stays an
+/// I/O failure: nothing is retried.
+fn require_regular_marker(root: &Dir, name: &str) -> Result<(), Error> {
+    let entry = root.symlink_metadata(name).map_err(observation)?;
+    if FilesystemEntryKind::observed(entry.file_type()) == FilesystemEntryKind::File {
+        Ok(())
+    } else {
+        Err(Error::refused(Refusal::MarkerLinkMismatch))
+    }
 }
 
 /// Separates a demonstrated link mismatch from a verification that did not complete.
