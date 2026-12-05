@@ -121,7 +121,7 @@ pub use super::store_initialization::{
 };
 pub use super::writer_lock_acquire_error::WriterLockAcquireError;
 pub use super::writer_lock_acquire_phase::WriterLockAcquirePhase;
-pub use crate::segment_digest::SegmentDigest;
+pub(super) use crate::segment_digest::SegmentDigest;
 
 pub use super::filesystem_entry_identity::FilesystemEntryIdentity;
 pub use super::filesystem_entry_spelling::EntrySpellingMismatch;
