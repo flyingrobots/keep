@@ -57,9 +57,14 @@ impl MarkerStage {
         Ok(stage)
     }
 
-    /// The inode the stage was created or admitted as.
-    pub(super) const fn identity(&self) -> EntryIdentity {
-        self.identity
+    /// Binds an open `FORMAT.next` that the caller verified as the canonical
+    /// marker of inode `identity`.
+    pub(super) fn admitted(file: File, identity: EntryIdentity) -> Self {
+        Self {
+            marker: CanonicalStoreFormatMarker::version_two(),
+            identity,
+            file,
+        }
     }
 
     /// Synchronizes the stage's bytes and reverifies its name, bytes, and inode.
@@ -79,7 +84,7 @@ impl MarkerStage {
     }
 
     /// Requires `FORMAT` and `FORMAT.next` to both name this stage's inode.
-    pub(super) fn verify_linked(&self, root: &Dir) -> io::Result<()> {
+    fn verify_linked(&self, root: &Dir) -> io::Result<()> {
         self.verify(root, MARKER_STAGE)?;
         self.verify(root, MARKER)
     }

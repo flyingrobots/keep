@@ -134,11 +134,10 @@ impl Execution<'_, '_, '_> {
                 reopen(self.root)?
             }
             Prefix::MarkerLinked => {
-                let stage = reopen(self.root)?;
                 // The rule of the locked classification, applied again to the
-                // stage just reopened: a mismatch is a refusal, a failed check
-                // an I/O failure.
-                initialization_marker_link::verify_link(self.root, stage.identity())?;
+                // stage it reopens: a mismatch at either name is a refusal, a
+                // failed check an I/O failure.
+                let stage = initialization_marker_link::open_linked_stage(self.root)?;
                 return self.commit(stage);
             }
         };

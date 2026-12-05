@@ -9,6 +9,7 @@ use std::io;
 
 use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 
+use super::initialization_entries::MarkerStage;
 use super::{
     StoreInitializationError as Error, StoreInitializationPhase as Phase,
     StoreInitializationPrefix as Prefix, StoreInitializationRefusal as Refusal,
@@ -28,23 +29,32 @@ use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 /// disagreement, so it is [`Error::Io`] at `ObservePrefix` with the
 /// filesystem's error as its source.
 pub(super) fn observe_linked(root: &Dir) -> Result<Prefix, Error> {
+    drop(open_linked_stage(root)?);
+    names::admit_linked_namespace(root).map_err(observation)?;
+    Ok(Prefix::MarkerLinked)
+}
+
+/// Opens `FORMAT.next` and requires it and `FORMAT` to be one canonical marker inode.
+///
+/// The rule of [`observe_linked`], which resume applies again to the stage it
+/// reopens because the root can change after the locked classification. The
+/// returned stage is bound to the inode this call opened.
+pub(super) fn open_linked_stage(root: &Dir) -> Result<MarkerStage, Error> {
     // Every open of either name is preceded by its own kind observation,
     // this first open of the stage included.
     require_regular_marker(root, names::MARKER_STAGE)?;
     let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
     let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
     verify_link(root, identity)?;
-    names::admit_linked_namespace(root).map_err(observation)?;
-    Ok(Prefix::MarkerLinked)
+    Ok(MarkerStage::admitted(stage, identity))
 }
 
 /// Requires `FORMAT.next` and `FORMAT` to name the canonical marker inode `identity`.
 ///
 /// The rule of [`observe_linked`]: a demonstrated disagreement is
 /// [`Refusal::MarkerLinkMismatch`]; a check the filesystem failed is
-/// [`Error::Io`] at `ObservePrefix` with its source. Resume applies it again
-/// to the stage it reopened.
-pub(super) fn verify_link(root: &Dir, identity: EntryIdentity) -> Result<(), Error> {
+/// [`Error::Io`] at `ObservePrefix` with its source.
+fn verify_link(root: &Dir, identity: EntryIdentity) -> Result<(), Error> {
     let canonical = CanonicalStoreFormatMarker::version_two();
     for name in [names::MARKER_STAGE, names::MARKER] {
         require_regular_marker(root, name)?;
