@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use super::exception_entry::ExceptionEntry;
+use super::exception_entry::{self, ExceptionEntry};
 use super::policy_claim::{self, PolicyClaim};
 use super::policy_digest::PolicyDigest;
 use super::policy_error::PolicyError;
@@ -81,9 +81,10 @@ impl ArchitecturePolicy {
                 observed: parts.exceptions.len(),
             });
         }
+        exception_entry::distinct_scopes(&parts.exceptions)?;
         let source_prefix =
             witness_text::name(WitnessField::PolicySourcePrefix, parts.source_prefix)?;
-        let _crate_root_file =
+        let crate_root_file =
             witness_text::source_path(WitnessField::PolicyCrateRootFile, parts.crate_root_file)?;
         let adapter_module =
             witness_text::identifier(WitnessField::PolicyAdapterModule, parts.adapter_module)?;
@@ -92,6 +93,7 @@ impl ArchitecturePolicy {
         preimage.text(&mechanism)?;
         preimage.unsigned_32(parts.rule_version);
         preimage.text(&source_prefix)?;
+        preimage.text(&crate_root_file)?;
         preimage.text(&adapter_module)?;
         preimage.count(governed.len())?;
         for module in &governed {
@@ -177,6 +179,8 @@ impl Preimage {
             self.text(entry.file())?;
             self.text(entry.name())?;
             self.text(entry.owner())?;
+            self.text(entry.retirement_issue())?;
+            self.text(entry.approving_adr())?;
         }
         Ok(())
     }

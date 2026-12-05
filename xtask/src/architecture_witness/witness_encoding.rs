@@ -24,7 +24,8 @@ pub(super) const WITNESS_MEMBERS: [&str; 11] = [
 /// The members of the `checked_commit` object.
 pub(super) const COMMIT_MEMBERS: [&str; 2] = ["commit", "tree"];
 /// The members of one `exceptions_used` item.
-pub(super) const EXCEPTION_MEMBERS: [&str; 3] = ["file", "name", "owner"];
+pub(super) const EXCEPTION_MEMBERS: [&str; 5] =
+    ["approving_adr", "file", "name", "owner", "retirement_issue"];
 /// The members of one `known_limitations` item.
 pub(super) const LIMITATION_MEMBERS: [&str; 3] = ["corpus", "fixture", "kind"];
 /// The members of one `violations` item.
@@ -83,9 +84,14 @@ fn array<'items, Item: 'items>(
 
 fn exception(entry: &ExceptionEntry) -> JsonValue {
     JsonValue::object([
+        ("approving_adr", JsonValue::string(entry.approving_adr())),
         ("file", JsonValue::string(entry.file())),
         ("name", JsonValue::string(entry.name())),
         ("owner", JsonValue::string(entry.owner())),
+        (
+            "retirement_issue",
+            JsonValue::string(entry.retirement_issue()),
+        ),
     ])
 }
 

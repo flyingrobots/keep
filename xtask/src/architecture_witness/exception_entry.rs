@@ -1,6 +1,8 @@
 //! This module owns one entry of the architectural exception register as a
 //! witness and a policy carry it.
 
+use std::collections::BTreeSet;
+
 use super::witness_error::{WitnessError, WitnessField};
 use super::witness_text;
 
@@ -85,4 +87,25 @@ impl ExceptionEntry {
     pub fn approving_adr(&self) -> &str {
         &self.approving_adr
     }
+
+    fn shares_scope_with(&self, other: &Self) -> bool {
+        self.file == other.file && self.name == other.name
+    }
+}
+
+/// Requires at most one entry for one file and name.
+///
+/// The set orders by file and name first, so two entries with one scope are
+/// neighbours.
+pub(super) fn distinct_scopes(entries: &BTreeSet<ExceptionEntry>) -> Result<(), WitnessError> {
+    let repeated = entries
+        .iter()
+        .zip(entries.iter().skip(1))
+        .find(|(earlier, later)| earlier.shares_scope_with(later));
+    repeated.map_or(Ok(()), |(entry, _)| {
+        Err(WitnessError::ExceptionScopeRepeated {
+            file: entry.file.clone(),
+            name: entry.name.clone(),
+        })
+    })
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::WITNESS_MAXIMUM_BYTES;
 use super::checked_commit::CheckedCommit;
-use super::exception_entry::ExceptionEntry;
+use super::exception_entry::{self, ExceptionEntry};
 use super::known_limitation::KnownLimitation;
 #[cfg(feature = "repository-tasks")]
 use super::policy::ArchitecturePolicy;
@@ -67,6 +67,16 @@ impl ArchitectureWitness {
         policy: &ArchitecturePolicy,
         findings: WitnessFindings,
     ) -> Result<Self, WitnessError> {
+        let unregistered = findings
+            .exceptions_used
+            .iter()
+            .find(|entry| !policy.exceptions().contains(*entry));
+        if let Some(entry) = unregistered {
+            return Err(WitnessError::ExceptionNotInRegister {
+                file: entry.file().to_owned(),
+                name: entry.name().to_owned(),
+            });
+        }
         Self::admit(
             checked_commit,
             checker_version,
@@ -82,6 +92,7 @@ impl ArchitectureWitness {
         policy: PolicyClaim,
         findings: WitnessFindings,
     ) -> Result<Self, WitnessError> {
+        exception_entry::distinct_scopes(&findings.exceptions_used)?;
         let witness = Self {
             checked_commit,
             checker_version: witness_text::name(WitnessField::CheckerVersion, checker_version)?,
