@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 use std::io;
 
+use super::FilesystemOperationRefusal;
 use super::filesystem_namespace_refusal::{
     self as namespace, FilesystemEntryKind, FilesystemNamespaceRefusal,
 };
@@ -153,9 +154,9 @@ fn admit_membership(directory: &Dir, canonical_names: &[&str]) -> io::Result<()>
     let mut observed = 0_usize;
     for entry in directory.entries()? {
         let entry = entry?;
-        observed = observed
-            .checked_add(1)
-            .ok_or_else(|| io::Error::other("namespace entry count overflow"))?;
+        observed = observed.checked_add(1).ok_or_else(|| {
+            io::Error::other(FilesystemOperationRefusal::NamespaceEntryCountOverflow { observed })
+        })?;
         if observed > canonical_names.len() {
             return Err(ambiguous_namespace());
         }

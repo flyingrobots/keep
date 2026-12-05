@@ -72,16 +72,43 @@ Test modules are governed too.
 
 The law landed with a named exception list
 (`xtask/src/source_structure/import_direction/import_exception.rs`): 13
-file-and-name pairs in which the reference core and two test modules still
-name `LayoutDecodePolicy`, `LayoutEncodeError`, `RangeReadError`, or
-`ReconstructionError`. Moving those four types inward is #236, which owns
-every entry. The list can only shrink: an import that is not listed fails
-the check, a listed import that no longer occurs fails it as stale, and a
-law requires every entry to be one of the 13 landing pairs it holds by
-hand. The law reads source text without expanding macros, so it has blind
-spots; the known ones are recorded in
+file-and-name pairs in which the reference core and two test modules named
+`LayoutDecodePolicy`, `LayoutEncodeError`, `RangeReadError`, or
+`ReconstructionError`, all owned by #236. The list can only shrink: an
+import that is not listed fails the check, a listed import that no longer
+occurs fails it as stale, and a law requires the list to equal a set of
+permitted pairs it holds by hand. That set is a ratchet: retiring an
+exception removes its pair from the list and from the permitted set in the
+same change, so restoring a retired import together with its exception fails
+the law by name. Only a change that also grows the hand-written set can bring
+one back, and that edit is what review sees. The law reads source text
+without expanding macros, so it has blind spots; the known ones are recorded in
 `xtask/src/source_structure/rationale.md`, and for those inward dependency
 remains a review obligation.
+
+Issue #236 moved `LayoutDecodePolicy` and `LayoutEncodeError` into
+`src/layout`, which removed three entries from the list and from the
+permitted set. Both are built from layout-owned values or from `std` alone,
+and the crate root re-exports them from their new home, so no public path
+changed.
+
+Ten entries remain, all for `RangeReadError` and `ReconstructionError`,
+which were not moved. Each carries a `LayoutDecode(LayoutDecodeError)`
+variant, and `LayoutDecodeError` is the record decoder's own vocabulary:
+magic, header and entry lengths, reserved bytes, checksum, and a nested
+`BlobIdBinaryParseError`. Moving the read errors inward would take that
+wire-level vocabulary into the core with them.
+`src/authenticated_read/rationale.md` keeps codec and lookup refusals at the
+outward read-error boundary for that reason. The variant exists because
+`ReferenceStore::reconstruct_record` and `ReferenceStore::read_record_range`
+accept encoded records. Until it is decided where those two entry points
+belong, the ten entries stand.
+
+That decision also covers a dependency the law cannot see. The record
+entry points call `AdmittedLayout::decode_record`, and the reference core
+calls `AdmittedLayout::encode_record` to calculate a `LayoutId`. Both are
+inherent methods implemented under `src/adapters`, and a method call names
+no adapter item, so they pass the law and remain a review obligation.
 
 ## Evidence and compatibility
 

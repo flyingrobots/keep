@@ -8,6 +8,7 @@ use cap_std::{ambient_authority, fs::OpenOptions};
 use super::DarwinFilesystem;
 use crate::adapters::filesystem_directory::FilesystemDirectory;
 use crate::adapters::filesystem_entry_spelling::EntrySpellingMismatch;
+use crate::adapters::filesystem_profile_refusal::FilesystemProfileRefusal;
 use crate::adapters::filesystem_test_sandbox::TestDirectory;
 use crate::adapters::platform_filesystem::PlatformFilesystem;
 use crate::adapters::{catalog_restart_loader, filesystem_format_marker, sync_capable_directory};
@@ -34,6 +35,16 @@ fn folds_case(root: &Path) -> io::Result<bool> {
         _ => {}
     }
     Ok(folds)
+}
+
+/// Recovers the typed profile refusal a caller would downcast from admission.
+fn profile_refusal<T>(result: io::Result<T>) -> Option<(io::ErrorKind, FilesystemProfileRefusal)> {
+    let error = result.err()?;
+    let refusal = error
+        .get_ref()
+        .and_then(|payload| payload.downcast_ref::<FilesystemProfileRefusal>())
+        .copied()?;
+    Some((error.kind(), refusal))
 }
 
 fn assert_alias_refused(result: io::Result<cap_std::fs::File>, expected: &str) {
@@ -179,8 +190,15 @@ fn replacing_an_entry_does_not_refuse_a_concurrent_exact_lookup() -> Result<(), 
 fn filesystems_other_than_apfs_are_refused() -> Result<(), Box<dyn Error>> {
     // devfs is always mounted and never writable through this adapter.
     let directory = DarwinFilesystem.open_root(Path::new("/dev"))?;
-    let refusal = DarwinFilesystem.admit_directory(&directory);
-    assert!(matches!(refusal, Err(source) if source.kind() == io::ErrorKind::Unsupported));
+    let refusal = profile_refusal(DarwinFilesystem.admit_directory(&directory));
+    assert!(
+        matches!(
+            refusal,
+            Some((io::ErrorKind::Unsupported, FilesystemProfileRefusal::ApfsRequired { observed }))
+                if observed.starts_with(b"devfs\0")
+        ),
+        "expected an APFS requirement naming devfs, observed {refusal:?}"
+    );
     Ok(())
 }
 
@@ -188,8 +206,13 @@ fn filesystems_other_than_apfs_are_refused() -> Result<(), Box<dyn Error>> {
 fn read_only_apfs_volumes_are_refused() -> Result<(), Box<dyn Error>> {
     // The sealed system volume is APFS and mounted read-only.
     let directory = DarwinFilesystem.open_root(Path::new("/System"))?;
-    let refusal = DarwinFilesystem.admit_directory(&directory);
-    assert!(matches!(refusal, Err(source) if source.kind() == io::ErrorKind::Unsupported));
+    assert_eq!(
+        profile_refusal(DarwinFilesystem.admit_directory(&directory)),
+        Some((
+            io::ErrorKind::Unsupported,
+            FilesystemProfileRefusal::ReadOnlyMount
+        ))
+    );
     Ok(())
 }
 
