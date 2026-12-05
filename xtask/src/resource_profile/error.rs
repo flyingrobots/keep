@@ -12,6 +12,13 @@ use super::address_space_ceiling::AddressSpaceCeiling;
 
 /// A typed refusal from declaring, staging or launching a profiled test.
 pub(crate) enum ResourceProfileError {
+    /// The platform cannot lower the address-space limit to the declared ceiling.
+    CeilingNotEnforceable { ceiling: AddressSpaceCeiling },
+    /// The operating system refused the declared ceiling in the stage process.
+    CeilingRefused {
+        ceiling: AddressSpaceCeiling,
+        source: io::Error,
+    },
     /// The profiled child outlived its declared deadline and was terminated.
     DeadlineExceeded { test: String, deadline: Duration },
     /// The declared set and the tests the executable lists disagree.
@@ -67,9 +74,10 @@ impl fmt::Debug for ResourceProfileError {
 impl fmt::Display for ResourceProfileError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DeadlineExceeded { .. } | Self::MemoryCeilingExceeded { .. } => {
-                limit(formatter, self)
-            }
+            Self::CeilingNotEnforceable { .. }
+            | Self::CeilingRefused { .. }
+            | Self::DeadlineExceeded { .. }
+            | Self::MemoryCeilingExceeded { .. } => limit(formatter, self),
             Self::DeclaredSetDrift {
                 missing,
                 undeclared,
@@ -110,6 +118,14 @@ impl fmt::Display for ResourceProfileError {
 
 fn limit(formatter: &mut fmt::Formatter<'_>, error: &ResourceProfileError) -> fmt::Result {
     match error {
+        ResourceProfileError::CeilingNotEnforceable { ceiling } => write!(
+            formatter,
+            "a {ceiling} address-space ceiling is not enforceable on this platform"
+        ),
+        ResourceProfileError::CeilingRefused { ceiling, source } => write!(
+            formatter,
+            "the operating system refused a {ceiling} address-space ceiling: {source}"
+        ),
         ResourceProfileError::DeadlineExceeded { test, deadline } => {
             named(formatter, test)?;
             write!(formatter, " exceeded its {deadline:?} deadline")
@@ -186,9 +202,10 @@ fn failed(
 impl Error for ResourceProfileError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Runner { source, .. } => Some(source),
+            Self::CeilingRefused { source, .. } | Self::Runner { source, .. } => Some(source),
             Self::Process { source, .. } => Some(source),
-            Self::DeadlineExceeded { .. }
+            Self::CeilingNotEnforceable { .. }
+            | Self::DeadlineExceeded { .. }
             | Self::DeclaredSetDrift { .. }
             | Self::DuplicateDeclaration { .. }
             | Self::EmptyDeclaredSet

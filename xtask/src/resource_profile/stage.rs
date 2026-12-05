@@ -22,13 +22,14 @@ pub(super) const COMMAND: &str = "__resource-profile-stage";
 pub(super) fn run(
     mut arguments: impl Iterator<Item = OsString>,
 ) -> Result<Infallible, ResourceProfileError> {
-    let _unenforced = MemoryCeiling::parse(&unicode("ceiling", arguments.next())?)?;
+    let ceiling = MemoryCeiling::parse(&unicode("ceiling", arguments.next())?)?;
     let program = arguments
         .next()
         .ok_or(ResourceProfileError::InvalidArgument {
             argument: "program",
             observed: None,
         })?;
+    ceiling.apply_to_current_process()?;
     let source = Command::new(program).args(arguments).exec();
     Err(ResourceProfileError::Runner {
         action: "replace the stage with the test executable",

@@ -44,6 +44,9 @@ pub(crate) fn run_documentation_policy(
     report: &mut impl Write,
 ) -> Result<(), ResourceProfileError> {
     let declared = declared_documentation_tests::declared()?;
+    for test in declared.tests() {
+        test.class().limits().ceiling().admit_platform()?;
+    }
     let executable =
         test_executable::build(repository_root, &declared_documentation_tests::TARGET)?;
     let listed = test_executable::list(&executable)?;

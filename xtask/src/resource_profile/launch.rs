@@ -44,6 +44,7 @@ pub(crate) fn launch(
     test: &ProfiledTest<'_>,
     limits: ProfileLimits,
 ) -> Result<(), ResourceProfileError> {
+    limits.ceiling().admit_platform()?;
     let scratch = TestDirectory::create("resource-profile").map_err(|source| {
         ResourceProfileError::Runner {
             action: "create the profiled scratch directory",

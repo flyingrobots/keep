@@ -3,6 +3,8 @@
 use std::fmt;
 use std::num::NonZeroU64;
 
+use rustix::process::{Resource, Rlimit, setrlimit};
+
 use super::error::ResourceProfileError;
 
 /// A positive byte count bounding one process's total virtual address space.
@@ -54,6 +56,39 @@ impl MemoryCeiling {
                 argument: "ceiling",
                 observed: Some(raw.to_owned()),
             })
+    }
+
+    /// Refuses a declared ceiling this platform cannot enforce.
+    ///
+    /// Only Linux is admitted. macOS accepts the `setrlimit` call shape but
+    /// answers `EINVAL` when the address-space, data or resident-set limit is
+    /// lowered, so a ceiling declared there would be a claim nothing enforces.
+    pub(crate) const fn admit_platform(self) -> Result<(), ResourceProfileError> {
+        match self {
+            Self::AddressSpace(ceiling) if !cfg!(target_os = "linux") => {
+                Err(ResourceProfileError::CeilingNotEnforceable { ceiling })
+            }
+            Self::AddressSpace(_) | Self::Undeclared => Ok(()),
+        }
+    }
+
+    /// Lowers this process's soft and hard address-space limits to the ceiling.
+    ///
+    /// The hard limit cannot be raised again without privilege, so the test
+    /// executable this process becomes, and every descendant, inherit it.
+    pub(super) fn apply_to_current_process(self) -> Result<(), ResourceProfileError> {
+        self.admit_platform()?;
+        let Self::AddressSpace(ceiling) = self else {
+            return Ok(());
+        };
+        let limit = Rlimit {
+            current: Some(ceiling.bytes()),
+            maximum: Some(ceiling.bytes()),
+        };
+        setrlimit(Resource::As, limit).map_err(|source| ResourceProfileError::CeilingRefused {
+            ceiling,
+            source: source.into(),
+        })
     }
 
     /// Renders the exact form [`Self::parse`] admits.
