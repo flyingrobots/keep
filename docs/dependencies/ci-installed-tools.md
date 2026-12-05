@@ -61,7 +61,7 @@ A changed pin, tool input or runner, and a refused job key, report the field wit
 - Only a step that the `install` rule matches has its fields restricted. An unreviewed `run` step may set `shell`, `env`, `if` or `continue-on-error`.
 - The checkout step's inputs in these jobs are not checked, only its pin.
 - `strace` has no version pin. The observed run found 6.19 already present in the runner image.
-- The `macos` job installs no tool. The `fuzz-smoke` job is excluded: its `cargo-fuzz` and nightly toolchain versions come from `fuzz/campaign.env`, and this contract does not read that job.
+- The `macos` job installs no tool. The `fuzz-smoke` job is excluded: its `cargo-fuzz` and nightly toolchain versions come from `fuzz/campaign.env`, and this contract does not read that job. That job builds `cargo-fuzz` from source with its published lockfile; [the `cargo-fuzz` Rustix advisory finding](cargo-fuzz-rustix-xattr-advisory.md) records what that lockfile resolves.
 
 ## Alternatives considered
 
