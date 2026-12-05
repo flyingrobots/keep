@@ -1,0 +1,2 @@
+#[path = "elsewhere"]
+mod inline {}
