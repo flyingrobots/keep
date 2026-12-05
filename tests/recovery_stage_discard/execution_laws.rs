@@ -104,6 +104,7 @@ fn retry_after_remove_before_parent_sync_is_idempotent() -> Result<(), Box<dyn E
         error,
         RecoveryStageDiscardError::Synchronize {
             stage: RecoveryStage::NextHead,
+            outcome: RecoveryStageDiscardOutcome::Removed,
             source,
             ..
         } if source.kind() == io::ErrorKind::Other
@@ -133,4 +134,58 @@ const fn expected_parent(stage: RecoveryStage) -> RecoveryStageParent {
         RecoveryStage::Segment | RecoveryStage::Catalog => RecoveryStageParent::Staging,
         RecoveryStage::NextHead => RecoveryStageParent::Root,
     }
+}
+
+#[test]
+fn removal_error_claims_neither_a_removal_nor_a_refusal() -> Result<(), Box<dyn Error>> {
+    let bytes = truncated_fixture(RecoveryStage::Segment)?;
+    let request = discard_request(RecoveryStage::Segment, &bytes)?;
+    let mut storage = StageDiscardDouble::new(Some(request.evidence())).fail_next_removal();
+
+    let error = execute_recovery_stage_discard(&mut storage, request)
+        .err()
+        .ok_or("injected removal failure was ignored")?;
+
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageDiscardError::Remove {
+                source: RecoveryStageDiscardStorageError::Storage { .. },
+            }
+        ),
+        "the removal-capability failure must stay typed, got {error:?}"
+    );
+    // Oracle: specified. A removal-capability error proves neither that the
+    // stage was kept nor that it was removed; the text is written out here.
+    assert_eq!(
+        error.to_string(),
+        "stage discard stopped at removal (effects unconfirmed): \
+         recovery stage removal failed: injected removal failure",
+        "a removal-capability error does not prove the stage was kept"
+    );
+    Ok(())
+}
+
+#[test]
+fn parent_sync_failure_on_an_absent_retry_claims_no_removal() -> Result<(), Box<dyn Error>> {
+    let bytes = truncated_fixture(RecoveryStage::NextHead)?;
+    let request = discard_request(RecoveryStage::NextHead, &bytes)?;
+    let mut storage = StageDiscardDouble::new(None).fail_next_synchronization();
+
+    let error = execute_recovery_stage_discard(&mut storage, request)
+        .err()
+        .ok_or("injected parent synchronization failure was ignored")?;
+
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageDiscardError::Synchronize {
+                stage: RecoveryStage::NextHead,
+                outcome: RecoveryStageDiscardOutcome::AlreadyAbsent,
+                ..
+            }
+        ),
+        "a retry that found the stage absent must not claim a removal, got {error:?}"
+    );
+    Ok(())
 }

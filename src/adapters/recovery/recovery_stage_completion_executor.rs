@@ -17,6 +17,11 @@ use super::{
 ///
 /// Returns [`RecoveryStageCompletionError`] without a receipt at the exact
 /// failed link, verification, pool-sync, removal, or staging-sync phase.
+/// Pool-sync errors retain whether this call linked the stage or admitted an
+/// existing pool entry; staging-sync errors retain whether this call removed
+/// the stage or found it already absent. A failed sync leaves directory
+/// durability unconfirmed; it does not roll back the link or the removal. A
+/// link or removal error makes no claim that the capability had no effects.
 pub fn execute_recovery_stage_completion(
     storage: &mut impl RecoveryStageCompletionStorage,
     request: RecoveryStageCompletionRequest,
@@ -43,15 +48,23 @@ pub fn execute_recovery_stage_completion(
             target,
             source: Box::new(source),
         })?;
-    storage
-        .synchronize_pool(pool)
-        .map_err(|source| RecoveryStageCompletionError::SynchronizePool { pool, source })?;
+    storage.synchronize_pool(pool).map_err(|source| {
+        RecoveryStageCompletionError::SynchronizePool {
+            pool,
+            outcome: pool_outcome,
+            source,
+        }
+    })?;
     let stage_outcome = storage
         .remove_stage_if_matching(request.evidence())
         .map_err(|source| RecoveryStageCompletionError::RemoveStage { source })?;
-    storage
-        .synchronize_staging()
-        .map_err(|source| RecoveryStageCompletionError::SynchronizeStaging { stage, source })?;
+    storage.synchronize_staging().map_err(|source| {
+        RecoveryStageCompletionError::SynchronizeStaging {
+            stage,
+            outcome: stage_outcome,
+            source,
+        }
+    })?;
     Ok(RecoveryStageCompletionReceipt::new(
         request,
         synchronization_outcome,

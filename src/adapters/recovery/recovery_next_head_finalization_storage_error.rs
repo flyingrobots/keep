@@ -25,11 +25,11 @@ pub enum RecoveryNextHeadFinalizationStorageError {
         /// Evidence observed immediately before the refused transition.
         observed: RecoveryStageEvidence,
     },
-    /// Durable `HEAD` is neither the expected current head nor the candidate.
+    /// Observed `HEAD` is neither the expected current head nor the candidate.
     CurrentMismatch {
         /// Current-state coordinate bound into the request.
         expected: CatalogPublicationExpectation,
-        /// Different valid durable head, or absence.
+        /// Different valid observed head, or absence.
         observed: Option<RecoveryNextHeadFinalizationTarget>,
     },
     /// The complete candidate view resolves to different coordinates.
@@ -39,12 +39,12 @@ pub enum RecoveryNextHeadFinalizationStorageError {
         /// Different complete candidate coordinate.
         observed: RecoveryNextHeadFinalizationTarget,
     },
-    /// The candidate is absent while durable `HEAD` still matches the expectation.
+    /// The candidate is absent while observed `HEAD` still matches the expectation.
     MissingCandidate {
         /// Exact missing `head.next` evidence bound into the request.
         expected: RecoveryStageEvidence,
     },
-    /// Durable `HEAD` is final but the fixed candidate name reappeared.
+    /// Observed `HEAD` is final but the fixed candidate name reappeared.
     UnexpectedCandidate {
         /// Evidence from the request whose completed retry requires absence.
         expected: RecoveryStageEvidence,
@@ -54,7 +54,7 @@ pub enum RecoveryNextHeadFinalizationStorageError {
         /// Exact bounded restart-loading failure.
         source: Box<CatalogRestartError>,
     },
-    /// Durable current `HEAD` could not be reconstructed.
+    /// Observed current `HEAD` could not be reconstructed.
     CurrentView {
         /// Exact bounded restart-loading failure.
         source: Box<CatalogRestartError>,
@@ -90,7 +90,7 @@ impl fmt::Display for RecoveryNextHeadFinalizationStorageError {
             ),
             Self::CurrentMismatch { expected, observed } => write!(
                 formatter,
-                "durable head does not match expected generation {:?} digest {:?}; observed {observed:?}",
+                "observed head does not match expected generation {:?} digest {:?}; observed {observed:?}",
                 expected.current_generation(),
                 expected.current_catalog_digest()
             ),
@@ -120,7 +120,7 @@ impl fmt::Display for RecoveryNextHeadFinalizationStorageError {
                 write!(formatter, "recovery candidate view is invalid: {source}")
             }
             Self::CurrentView { source } => {
-                write!(formatter, "durable current view is invalid: {source}")
+                write!(formatter, "observed current view is invalid: {source}")
             }
             Self::RetainedClosure { source } => write!(
                 formatter,

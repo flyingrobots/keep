@@ -1,0 +1,13 @@
+diff --git a/src/adapters/recovery/recovery_segment_classifier.rs b/src/adapters/recovery/recovery_segment_classifier.rs
+index 60e2e11a..b39a62e6 100644
+--- a/src/adapters/recovery/recovery_segment_classifier.rs
++++ b/src/adapters/recovery/recovery_segment_classifier.rs
+@@ -74,7 +74,7 @@ fn classify_tail(
+                 let truncation = RecoverySegmentTruncation::Seal {
+                     offset: cursor.offset,
+                     required: SegmentSeal::ENCODED_LENGTH,
+-                    observed: cursor.remaining.len(),
++                    observed: cursor.remaining.len().saturating_sub(1),
+                 };
+                 return admit_truncated(records, &cursor, policy, truncation);
+             }
