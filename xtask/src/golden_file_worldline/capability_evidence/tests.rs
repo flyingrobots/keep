@@ -198,3 +198,68 @@ fn a_required_capability_without_evidence_rows_is_refused() -> Result<(), Golden
     );
     Ok(())
 }
+
+const NESTED_ROW: &str =
+    "keep.example.required/v1\ttests/example/nested_laws.rs\tan_existing_law\n";
+
+#[test]
+fn a_law_in_a_module_its_test_crate_registers_by_path_is_admitted() -> Result<(), GoldenError> {
+    let tree = Tree::new("evidence-registered-path", NESTED_ROW)?;
+    tree.write("tests/example/nested_laws.rs", LAWS)?;
+    tree.write(
+        "tests/example.rs",
+        "#[path = \"example/suite.rs\"]\nmod suite;\n",
+    )?;
+    tree.write(
+        "tests/example/suite.rs",
+        "#[cfg(any(target_os = \"linux\", target_os = \"macos\"))]\n#[path = \"nested_laws.rs\"]\nmod nested_laws;\n",
+    )?;
+    assert!(tree.check().is_ok(), "a registered law module must admit");
+    Ok(())
+}
+
+#[test]
+fn a_law_in_a_module_its_test_crate_registers_by_name_is_admitted() -> Result<(), GoldenError> {
+    let tree = Tree::new("evidence-registered-name", NESTED_ROW)?;
+    tree.write("tests/example/nested_laws.rs", LAWS)?;
+    tree.write("tests/example.rs", "mod nested_laws;\n")?;
+    assert!(
+        tree.check().is_ok(),
+        "a plainly declared law module must admit"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_law_whose_module_line_was_removed_is_refused() -> Result<(), GoldenError> {
+    let tree = Tree::new("evidence-unregistered", NESTED_ROW)?;
+    tree.write("tests/example/nested_laws.rs", LAWS)?;
+    tree.write(
+        "tests/example.rs",
+        "#[path = \"example/suite.rs\"]\nmod suite;\n",
+    )?;
+    tree.write(
+        "tests/example/suite.rs",
+        "// mod nested_laws;\nmod other;\n",
+    )?;
+    assert_eq!(
+        violation(tree.check()),
+        Some(String::from(
+            "keep.example.required/v1: tests/example/nested_laws.rs is not a module of test crate tests/example.rs, so an_existing_law is never compiled"
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_law_file_without_its_test_crate_root_is_refused() -> Result<(), GoldenError> {
+    let tree = Tree::new("evidence-no-root", NESTED_ROW)?;
+    tree.write("tests/example/nested_laws.rs", LAWS)?;
+    assert_eq!(
+        violation(tree.check()),
+        Some(String::from(
+            "keep.example.required/v1: tests/example/nested_laws.rs is not a module of test crate tests/example.rs, so an_existing_law is never compiled"
+        ))
+    );
+    Ok(())
+}
