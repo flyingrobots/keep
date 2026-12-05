@@ -91,7 +91,10 @@ The domain bytes appear in two production files:
 `src/adapters/layout_id_binary.rs:6`, which is the magic of the binary
 coordinate and feeds no hasher (its uses are lines 21, 22 and 46, and
 `src/adapters/retention/root_anchor_prefix.rs:13`). `xtask/src`, `benchmark`,
-`benches` and `fuzz` contain no match.
+`benches` and `fuzz` contain no match. Two tests hold a literal copy of the
+bytes to build a wrong coordinate magic and hash nothing:
+`src/adapters/retention/filesystem_retention_body_prefix_tests.rs:136` and
+`tests/segment_record_header/identity_laws.rs:61`.
 
 ### Constructions that do not compute
 
@@ -123,11 +126,12 @@ git grep -n 'LayoutId::parse_binary\|parse::<LayoutId>' -- '*.rs'
 | `src/adapters/catalog_entry_decoder.rs:113` | Catalog entry |
 | `src/adapters/retention/root_anchor_decoder.rs:69` | Retention root anchor |
 
-No production code calls the text parser. Test callers are
+No production code calls the text parser. Its test callers are
 `tests/catalog_model/record_inputs.rs:39`, `tests/layout_decode.rs:17`,
-`tests/layout_id.rs:22`, `:23`, `:45`, `:59` and `:62`,
-`tests/layout_mutations.rs:71` and `:92`,
-`tests/layout_oracle/support.rs:143` and `tests/segment_record_header.rs:46`.
+`tests/layout_id.rs:22` and `:45`, and `tests/layout_mutations.rs:71`. Test
+callers of the binary parser are `tests/layout_id.rs:23`, `:59` and `:62`,
+`tests/layout_mutations.rs:92`, `tests/layout_oracle/support.rs:143` and
+`tests/segment_record_header.rs:46`.
 
 ### Where an identity is verified
 
@@ -141,7 +145,7 @@ git grep -n 'with_expected_id' -- '*.rs'
 | --- | --- |
 | `src/adapters/segment_record_admission.rs:18` | A layout record's payload against the identity in its segment record header |
 | `src/adapters/blob_verification.rs:76` | The same, while `CatalogSnapshot::verify_blob` searches for a layout |
-| `src/adapters/durable/snapshot.rs:240` | A catalogued record against the requested `LayoutId` on a durable read |
+| `src/adapters/durable/snapshot.rs:241` | A catalogued record against the requested `LayoutId` on a durable read |
 | `src/adapters/retention/closure_verifier.rs:74` | A catalogued record against a retention anchor's `LayoutId` |
 
 Test and fuzz callers: `fuzz/fuzz_targets/layout_record.rs:21`,
@@ -317,8 +321,8 @@ Each item below could not be assigned to exactly one row.
    module read canonical bytes back into an `AdmittedLayout`. They do no I/O,
    so "Reading bytes from disk" does not describe them, and they parse the
    identity-bearing bytes, not a storage-specific frame. They share every
-   constant in `layout_record_format.rs` except `RESERVED` with the encoder,
-   and they contain the only identity verification in production. Question:
+   constant in `layout_record_format.rs` with the encoder except two:
+   `RESERVED` is encoder-only and `ENTRY_WIDTH` is decoder-only. They contain the only identity verification in production. Question:
    is admitting canonical record bytes part of the domain format, or is it
    the "entire codec" the ruling says not to move inward?
 2. **`FORMAT_VERSION` as the envelope version.** The specification calls the
@@ -393,13 +397,17 @@ git grep -n 'LayoutDecodePolicy' -- src xtask/src benchmark benches fuzz
 | Fuzz target | `fuzz/fuzz_targets/layout_record.rs:9` |
 
 No module under `src/store`, `src/pipeline`, `src/authenticated_read`,
-`src/layout`, `src/retention` or `src/verification` names it. The only
+`src/layout`, `src/retention` or `src/verification` names it. Inside the crate, the only
 importers outside `src/adapters` are the two reference-store files, which the
 import-direction law lists as exceptions
 (`xtask/src/source_structure/import_direction/import_exception.rs:38`, `:41`).
+The type is also public API: `src/lib.rs:110` re-exports it at the crate
+root, and callers outside the crate pass it to the public `decode_record`
+and to the four record entry points above.
 
-What it is: a caller's bound and expectation for one decode operation. It has
-no meaning without the decoder, so its row follows unclear item 1.
+Interpretation: it is a caller's bound and expectation for one decode
+operation. No production code uses it except to reach the decoder, so this
+investigation reads its row as following unclear item 1.
 
 ### `LayoutEncodeError`
 
@@ -417,16 +425,35 @@ git grep -n 'LayoutEncodeError\|LayoutEncoding' -- '*.rs'
 | Wrapped | `IngestionError::LayoutEncoding` (`src/reference/ingestion_error.rs:113`), `RangeReadError::LayoutEncoding` (`src/adapters/authenticated_read/range_read_error.rs:27`), `ReconstructionError::LayoutEncoding` (`src/adapters/authenticated_read/reconstruction_error.rs:27`) |
 | Wrapping variant constructed | `src/reference/ingestion.rs:113`, `range_read.rs:126`, `reconstruction.rs:93`, `src/adapters/durable/layout_reads.rs:36`, `:96` |
 
-The five construction sites are exactly the five production identity-only
-calls. In production, every `LayoutEncodeError` a caller can observe comes
-from deriving an identity, not from writing a record. The only importer
-outside `src/adapters` is `src/reference/ingestion_error.rs`, an import
-exception at `import_exception.rs:33`.
+The five construction sites are exactly the five identity-only calls in
+`src`. Inside `src`, every wrapped `LayoutEncodeError` therefore comes from
+deriving an identity, not from writing a record.
 
-What it is: the failure type of the one path from an `AdmittedLayout` to a
-`LayoutId`. Its variants describe host conditions (integer width,
-allocation) and an internal emission invariant; none describes an invalid
-layout.
+That does not hold for the public API. `AdmittedLayout::encode_record` is
+`pub` (`src/adapters/layout_record.rs:66`) and `LayoutEncodeError` is
+re-exported at the crate root (`src/lib.rs:110`), so a library consumer who
+encodes a record to write it receives the error directly.
+`AdmittedSegmentRecord::for_layout`
+(`src/adapters/admitted_segment_record.rs:42`) is the `pub` path that takes
+such a record, and it has no caller in `src`;
+`xtask/src/durability_crash_matrix/production_protocol/crash_blob.rs:63`
+and `:93` use both.
+
+Inside the crate, the only importer outside `src/adapters` is
+`src/reference/ingestion_error.rs`, an import exception at
+`import_exception.rs:33`. The error also crosses the content-store port
+without being named there: `src/reference/port.rs:34` and `:35` bind the
+port's `ReconstructionError` and `RangeError` to `ReconstructionError` and
+`RangeReadError`, which carry it in their `LayoutEncoding` variants.
+
+Interpretation: it is the failure type of the canonical encoder, which is
+also the one path from an `AdmittedLayout` to a `LayoutId`. By their own
+documentation (`src/adapters/layout_encode_error.rs:11-43`) its variants
+fall into three classes, and none describes an invalid layout:
+
+- wire-format bound: `EntryCountOutOfRange` and `RecordLengthOutOfRange`;
+- host width and allocation: `HostLengthOutOfRange` and `Allocation`;
+- emission invariant: `InvariantLength`.
 
 Inference, not measured: for an admitted layout on a 32-bit or 64-bit host,
 only `Allocation` looks reachable. Both `AdmittedLayout` constructors check
@@ -439,10 +466,11 @@ the entry count against a `LayoutEntryLimit` of at most 1,048,576
 
 The proposed record for #251 counted "at least four inherent `impl` blocks
 (six methods) and six `Display` or `FromStr` impls" from text searches. A
-search over every `impl` in `src/adapters` confirms that count exactly:
+search over every `impl` in `src/adapters` confirms that count exactly, in
+10 lines:
 
 ```bash
-git grep -nE '^[[:space:]]*impl(<[^>]*>)?[[:space:]]+(.*[[:space:]]for[[:space:]]+)?(crate::)?(LayoutId|AdmittedLayout|BlobId|StorageProfileId)([[:space:]]|\{|$)' -- '*.rs'
+git grep -nE '^[[:space:]]*impl(<[^>]*>)?[[:space:]]+(.*[[:space:]]for[[:space:]]+)?(crate::)?(LayoutId|AdmittedLayout|BlobId|StorageProfileId)([[:space:]]|\{|$)' -- src/adapters
 ```
 
 | Site | Block | Public items |
@@ -461,15 +489,27 @@ The types are defined at `src/layout/id.rs:12`, `src/layout/admitted.rs:12`,
 `src/blob/id.rs:33` and `src/profile/id.rs:11`.
 
 A wider pass compared the self type of every non-test `impl` in
-`src/adapters` with the types declared there. It found no adapter-side
-`impl` on any other core type. The three other hits are a `From` impl between two
-adapter error types, a `From` impl of an adapter error for `std::io::Error`,
-and one macro body that defines an adapter type (`src/adapters/gc/evidence_digests.rs:16`).
+`src/adapters` with the types declared there:
+
+```bash
+git grep -hoE '^[[:space:]]*(pub(\([a-z:() ]+\))? )?(struct|enum|trait|type) [A-Za-z0-9_]+' -- src/adapters \
+  | awk '{print $NF}' | sort -u > adapter-types.txt
+git grep -nE '^[[:space:]]*impl(<[^>]*>)? ' -- src/adapters \
+  | grep -v '_tests\|/tests/' \
+  | sed -E 's/^([^:]+:[0-9]+):[[:space:]]*impl(<[^>]*>)? (.* for )?(crate::)?([A-Za-z0-9_]+).*/\1 \5/' \
+  | awk 'BEGIN { while ((getline line < "adapter-types.txt") > 0) own[line] = 1 } !($2 in own)'
+```
+
+The command writes `adapter-types.txt` in the current directory. It prints
+13 lines: the 10 above and three others. Those are a `From` impl between two
+adapter error types whose header spans lines, a `From` impl of an adapter
+error for `std::io::Error`, and one macro body that defines an adapter type
+(`src/adapters/gc/evidence_digests.rs:16`). It found no adapter-side `impl`
+on any other core type.
 
 ## Findings and their cards
 
-No card was filed by this investigation. Each finding names the existing
-card it informs; "none" means no open card covered it on 2026-12-05.
+Each finding names the card that owns it.
 
 | Finding | Card |
 | --- | --- |
@@ -478,13 +518,13 @@ card it informs; "none" means no open card covered it on 2026-12-05.
 | The four record entry points decode, re-encode and hash the caller's bytes | #287 |
 | The derivation needs the whole encoder and `BlobId::encode_binary` | #286 |
 | Unclear item 1: the decoder's row | #286 |
-| Unclear item 2: `FORMAT_VERSION` hashed as the envelope version | none |
+| Unclear item 2: `FORMAT_VERSION` hashed as the envelope version | #300 |
 | Unclear item 3: whether the implementation returns the record | #286 |
 | Unclear item 4: the coordinate codecs' row | #286 |
 | Unclear item 5: whole-record materialization and its failure type | #286, #290 |
-| Core restates three format widths with no link in code | none |
-| `LayoutDecodePolicy` holds only core values and is meaningless without the decoder | #290 |
-| Every observable `LayoutEncodeError` comes from identity derivation | #290 |
+| Core restates three format widths with no link in code | #301 |
+| `LayoutDecodePolicy` holds only core values, and production code uses it only to reach the decoder | #290 |
+| Inside `src`, every wrapped `LayoutEncodeError` comes from identity derivation; through the public API a consumer who writes a record receives it directly | #290 |
 | Four inherent blocks and six trait impls on core types live in `src/adapters` | #291, #280 |
 | One independent oracle and four frozen cases exist to hold adapters to | #276 |
 | The crash-matrix call is not identity-only | Correction to the first reading on #275 |
