@@ -1,13 +1,13 @@
 //! Canonical version-1 flat-layout record encoder.
 
+use super::CanonicalLayoutRecord;
 use super::layout_record_format::{
     CHECKSUM_ALGORITHM, CHECKSUM_LENGTH, CHUNK_HASH_ALGORITHM, CHUNK_IDENTITY_VERSION,
     ENTRY_LENGTH, FLAGS, FORMAT_VERSION, HEADER_LENGTH, LAYOUT_CODEC, MAGIC,
     PROFILE_HASH_ALGORITHM, PROFILE_IDENTITY_VERSION, RESERVED, calculate_layout_id,
     record_checksum, record_length,
 };
-use super::{CanonicalLayoutRecord, LayoutEncodeError};
-use crate::layout::{AdmittedLayout, LayoutRecordLength};
+use crate::layout::{AdmittedLayout, LayoutEncodeError, LayoutRecordLength};
 
 pub(super) fn encode_layout(
     layout: &AdmittedLayout,
