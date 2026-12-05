@@ -14,7 +14,7 @@ use std::{
 use super::hdiutil_invocation::{self, HdiutilFailure};
 
 /// One attached image: its device nodes in listing order, and where they are mounted.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Attachment {
     /// The image file, as `hdiutil` spells it.
     pub(super) image: PathBuf,

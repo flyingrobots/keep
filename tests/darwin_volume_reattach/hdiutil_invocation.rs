@@ -49,6 +49,19 @@ impl fmt::Display for HdiutilFailure {
     }
 }
 
+impl HdiutilFailure {
+    /// The exit status `hdiutil detach` reports for a busy volume or device: `EBUSY`.
+    pub(super) const BUSY_EXIT: i32 = 16;
+
+    /// Whether `hdiutil` ran and exited with the busy status.
+    pub(super) fn is_busy(&self) -> bool {
+        matches!(
+            &self.cause,
+            HdiutilFailureCause::Refused { status, .. } if status.code() == Some(Self::BUSY_EXIT)
+        )
+    }
+}
+
 impl std::error::Error for HdiutilFailure {}
 
 /// Runs `hdiutil` and returns what it wrote to standard output.

@@ -1,41 +1,36 @@
 //! Laws for what the harness does when `hdiutil` refuses to detach an image.
 //!
-//! Size: large. The image laws attach the runner's occupier image and are inert
-//! without it. Oracle: the holder is one this process creates, so the expected
-//! refusal, its classification and the process `lsof` names are known in advance.
+//! Size: large. Three laws attach the runner's occupier image and are inert without
+//! it. Oracle: the holder is one this process creates, so the expected refusal, its
+//! classification and the process `lsof` names are known in advance. Something else
+//! may hold the device as well, so a law requires what its own holder causes and
+//! tolerates refusals it did not cause.
 
 use std::{
     error::Error,
     fs::{self, File},
     num::NonZeroU32,
+    os::unix::process::ExitStatusExt,
     path::Path,
-    process,
+    process::{self, ExitStatus},
 };
 
 use super::{
     RunnerImage, attachment_listing,
     attachment_listing::Attachment,
+    detach_refusal::{self, DetachError, RefusalClass},
+    displayed_failure::LawResult,
     exclusive_attachments,
-    hdiutil_invocation::{self, HdiutilFailureCause},
-    volume_detach::{self, DetachError, EjectAttemptLimit},
+    hdiutil_invocation::{self, HdiutilFailure, HdiutilFailureCause},
+    image_session,
+    volume_detach::{self, EjectAttemptLimit},
 };
-
-type LawResult = Result<(), Box<dyn Error>>;
 
 /// Opens the whole-image device node of an attached occupier.
 fn hold_device(occupier: &RunnerImage) -> Result<File, Box<dyn Error>> {
     let attachment = attachment_listing::attached(Path::new(&occupier.image))?;
     let device = attachment.and_then(|attachment| attachment.devices.into_iter().next());
     Ok(File::open(device.ok_or("the occupier has no device")?)?)
-}
-
-/// Ejects whatever a law under test left attached, so one failure leaves no image.
-fn eject_leftover(occupier: &RunnerImage) -> LawResult {
-    let leftover = attachment_listing::attached(Path::new(&occupier.image))?;
-    if let Some(device) = leftover.and_then(|attachment| attachment.devices.into_iter().next()) {
-        hdiutil_invocation::run(&["detach".as_ref(), device.as_os_str()])?;
-    }
-    Ok(())
 }
 
 #[test]
@@ -65,24 +60,31 @@ fn a_held_image_device_delays_the_eject_until_it_is_released() -> LawResult {
         return Ok(());
     };
     let _attachments = exclusive_attachments();
-    occupier.attach()?;
-    let mut held = Some(hold_device(&occupier)?);
     let mut refusals = Vec::new();
 
-    let detached =
-        volume_detach::detach(occupier.mounted(), EjectAttemptLimit::LAW, &mut |refusal| {
+    let detached = image_session::with_attached(&occupier, || {
+        let mut held = Some(hold_device(&occupier)?);
+        let limit = EjectAttemptLimit::LAW;
+        let detached = volume_detach::detach(occupier.mounted(), limit, &mut |refusal| {
             refusals.push(refusal.to_string());
-            held = None;
+            drop(held.take());
         });
+        drop(held);
+        Ok(detached)
+    })?;
 
-    drop(held);
-    eject_leftover(&occupier)?;
     assert!(detached.is_ok(), "{detached:?}");
-    let [refusal] = refusals.as_slice() else {
-        return Err(format!("expected one refused eject, observed {refusals:?}").into());
+    let own = process::id().to_string();
+    let Some((first, later)) = refusals.split_first() else {
+        return Err("the held device did not refuse the eject".into());
     };
-    // Oracle: this process held the device, so lsof must name it.
-    assert!(refusal.contains(&process::id().to_string()), "{refusal}");
+    // Oracle: this process held the device, so lsof must name it in the first
+    // refusal and in none after the release; another holder may cause those.
+    assert!(first.contains(&own), "{first}");
+    assert!(
+        later.iter().all(|refusal| !refusal.contains(&own)),
+        "{later:?}"
+    );
     Ok(())
 }
 
@@ -92,18 +94,18 @@ fn a_device_held_past_the_limit_fails_the_detach_with_every_refusal() -> LawResu
         return Ok(());
     };
     let _attachments = exclusive_attachments();
-    occupier.attach()?;
-    let held = hold_device(&occupier)?;
     let mut observed = 0_u32;
 
-    let detached = volume_detach::detach(
-        occupier.mounted(),
-        EjectAttemptLimit::new(NonZeroU32::MIN.saturating_add(1)),
-        &mut |_| observed = observed.saturating_add(1),
-    );
+    let detached = image_session::with_attached(&occupier, || {
+        let held = hold_device(&occupier)?;
+        let limit = EjectAttemptLimit::new(NonZeroU32::MIN.saturating_add(1));
+        let detached = volume_detach::detach(occupier.mounted(), limit, &mut |_| {
+            observed = observed.saturating_add(1);
+        });
+        drop(held);
+        Ok(detached)
+    })?;
 
-    drop(held);
-    eject_leftover(&occupier)?;
     let Err(DetachError::DeviceHeld { refusals }) = detached else {
         return Err(format!("expected the device to stay held, observed {detached:?}").into());
     };
@@ -118,25 +120,74 @@ fn a_handle_still_open_on_the_volume_fails_the_detach_without_waiting() -> LawRe
         return Ok(());
     };
     let _attachments = exclusive_attachments();
-    occupier.attach()?;
-    let leaked = File::create(Path::new(&occupier.mount).join("keep-leaked-handle"))?;
     let mut observed = 0_u32;
 
-    let detached = volume_detach::detach(occupier.mounted(), EjectAttemptLimit::LAW, &mut |_| {
-        observed = observed.saturating_add(1);
-    });
+    let detached = image_session::with_attached(&occupier, || {
+        let name = Path::new(&occupier.mount).join("keep-leaked-handle");
+        let leaked = File::create(&name)?;
+        let detached =
+            volume_detach::detach(occupier.mounted(), EjectAttemptLimit::LAW, &mut |_| {
+                observed = observed.saturating_add(1);
+            });
+        drop(leaked);
+        // The file is removable only if the volume is still mounted.
+        fs::remove_file(&name)?;
+        Ok(detached)
+    })?;
 
-    drop(leaked);
-    let still_mounted = fs::remove_file(Path::new(&occupier.mount).join("keep-leaked-handle"));
-    hdiutil_invocation::run(&["detach".as_ref(), occupier.mount.as_os_str()])?;
     let Err(DetachError::VolumeHeld { holders, .. }) = detached else {
         return Err(format!("expected the volume to stay mounted, observed {detached:?}").into());
     };
     // Oracle: this process held the file, so lsof must name it.
     assert!(holders.contains(&process::id().to_string()), "{holders}");
     assert_eq!(observed, 0, "a held volume must not be waited on");
-    still_mounted?;
     Ok(())
+}
+
+/// An `hdiutil detach` failure with `exit`, as the classifier receives it.
+fn detach_failure(exit: i32) -> HdiutilFailure {
+    HdiutilFailure {
+        arguments: vec!["detach".into()],
+        // A wait status carries the exit code in its second byte.
+        cause: HdiutilFailureCause::Refused {
+            status: ExitStatus::from_raw(exit.saturating_mul(256)),
+            stderr: String::new(),
+        },
+    }
+}
+
+#[test]
+fn only_a_busy_exit_status_is_classified_as_a_refusal_to_wait_on() {
+    let unmounted = Attachment {
+        image: "/scratch/occupier.sparseimage".into(),
+        devices: vec!["/dev/disk6".into()],
+        mounts: Vec::new(),
+    };
+    let mounted = Attachment {
+        mounts: vec!["/scratch/occupier".into()],
+        ..unmounted.clone()
+    };
+    // Oracle: 16 is EBUSY, the status observed for both busy refusals; 1 is the
+    // status observed for "detach failed - No such file or directory".
+    let classes = [
+        (16, &unmounted),
+        (16, &mounted),
+        (1, &unmounted),
+        (1, &mounted),
+    ]
+    .map(|(exit, attachment)| detach_refusal::classify(&detach_failure(exit), Some(attachment)));
+
+    assert_eq!(
+        classes,
+        [
+            RefusalClass::EjectRefused,
+            RefusalClass::VolumeHeld,
+            RefusalClass::Unexplained,
+            RefusalClass::Unexplained,
+        ]
+    );
+    let absent = detach_refusal::classify(&detach_failure(16), None);
+    assert_eq!(absent, RefusalClass::Unexplained);
 }
 
 #[test]

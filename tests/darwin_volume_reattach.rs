@@ -23,11 +23,19 @@
 
 #[path = "darwin_volume_reattach/attachment_listing.rs"]
 pub mod attachment_listing;
+#[path = "darwin_volume_reattach/detach_refusal.rs"]
+pub mod detach_refusal;
+#[path = "darwin_volume_reattach/displayed_failure.rs"]
+pub mod displayed_failure;
 #[allow(dead_code, reason = "this law uses only the initialized-store fixture")]
 #[path = "reader_fence_process/fixture.rs"]
 pub mod fixture;
 #[path = "darwin_volume_reattach/hdiutil_invocation.rs"]
 pub mod hdiutil_invocation;
+#[path = "darwin_volume_reattach/image_session.rs"]
+pub mod image_session;
+#[path = "darwin_volume_reattach/image_session_laws.rs"]
+mod image_session_laws;
 #[allow(
     dead_code,
     reason = "this law uses only the fixture's subset of the builder"
@@ -53,14 +61,16 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
+use detach_refusal::EjectRefusal;
+use displayed_failure::LawResult;
 use keep::{
     CatalogRestartByteLimit, CatalogRestartPolicy, FilesystemRetentionSnapshot, ReaderAttemptLimit,
     SegmentReadPolicy,
 };
-use volume_detach::{EjectAttemptLimit, EjectRefusal, MountedImage};
+use volume_detach::{EjectAttemptLimit, MountedImage};
 
 /// Serializes every law that attaches or detaches an image. The renumbering oracle
-/// needs no other attachment in its gap, and two laws share the occupier image. It
+/// needs no other attachment in its gap, and five laws share the occupier image. It
 /// is held across `hdiutil` runs on purpose and is the only lock these laws take.
 static IMAGE_ATTACHMENTS: Mutex<()> = Mutex::new(());
 
@@ -131,7 +141,7 @@ fn load(root: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn a_reattached_volume_reopens_its_store() -> Result<(), Box<dyn Error>> {
+fn a_reattached_volume_reopens_its_store() -> LawResult {
     let (Some(volume), Some(occupier)) = (
         RunnerImage::named("KEEP_TEST_REATTACH_IMAGE", "KEEP_TEST_REATTACH_MOUNT"),
         RunnerImage::occupier(),
@@ -139,6 +149,7 @@ fn a_reattached_volume_reopens_its_store() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
     let _attachments = exclusive_attachments();
+    image_session::require_detached(&occupier)?;
     let (store, writer) = fixture::initialized("darwin-reattach")?;
     // The writer and the snapshot have no close; dropping them closes every
     // descriptor they hold on the volume before the detach asks for it.
@@ -151,22 +162,20 @@ fn a_reattached_volume_reopens_its_store() -> Result<(), Box<dyn Error>> {
         EjectAttemptLimit::LAW,
         &mut report_eject_refusal,
     )?;
-    occupier.attach()?;
-    volume.attach()?;
+    // The body returns what it observed; the assertions follow the release of the
+    // occupier, so a failed one leaves nothing attached for the next law.
+    let (after, gap_number, reopened) = image_session::with_attached(&occupier, || {
+        volume.attach()?;
+        let after = fs::metadata(store.path())?;
+        let gap_number = fs::metadata(&occupier.mount)?.dev();
+        Ok((after, gap_number, load(store.path())))
+    })?;
 
-    let after = fs::metadata(store.path())?;
-    let gap_number = fs::metadata(&occupier.mount)?.dev();
     assert_ne!(
         before.dev(),
         after.dev(),
         "the volume kept its device number; the occupier holds {gap_number}"
     );
     assert_eq!(before.ino(), after.ino());
-    let reopened = load(store.path());
-    volume_detach::detach(
-        occupier.mounted(),
-        EjectAttemptLimit::LAW,
-        &mut report_eject_refusal,
-    )?;
-    reopened
+    Ok(reopened?)
 }

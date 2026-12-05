@@ -16,14 +16,15 @@
 //! asking, and the limit bounds the count.
 
 use std::{
-    fmt,
+    ffi::OsStr,
     num::NonZeroU32,
     path::{Path, PathBuf},
     process::Command,
 };
 
 use super::{
-    attachment_listing::{self, ListingError},
+    attachment_listing::{self, Attachment},
+    detach_refusal::{DetachError, EjectRefusal, RefusalClass, classify},
     hdiutil_invocation::{self, HdiutilFailure},
 };
 
@@ -56,111 +57,79 @@ impl EjectAttemptLimit {
     }
 }
 
-/// One refused eject: the volume was unmounted and the image stayed attached.
-#[derive(Debug)]
-pub(super) struct EjectRefusal {
-    /// Which refusal this is, from one.
-    pub(super) attempt: u32,
-    /// What `hdiutil` reported.
-    pub(super) failure: HdiutilFailure,
-    /// What `lsof` reported about the image's device nodes.
-    pub(super) holders: String,
-}
-
-impl fmt::Display for EjectRefusal {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "eject refused (attempt {}): {}\ndevice holders: {}",
-            self.attempt, self.failure, self.holders
-        )
-    }
-}
-
-/// Why a mounted image was not detached.
-#[derive(Debug)]
-pub(super) enum DetachError {
-    /// The volume is still mounted: something holds a file or directory on it.
-    VolumeHeld {
-        /// What `hdiutil` reported.
-        failure: HdiutilFailure,
-        /// What `lsof` reported about the mount point.
-        holders: String,
-    },
-    /// The volume unmounted, and every eject up to the limit was refused.
-    DeviceHeld {
-        /// Each refusal, in order.
-        refusals: Vec<EjectRefusal>,
-    },
-    /// `hdiutil` refused and the image's state explains neither refusal above.
-    Unclassified {
-        /// What `hdiutil` reported.
-        failure: HdiutilFailure,
-        /// The `hdiutil info` report read after the refusal.
-        listing: String,
-    },
-    /// The image's state could not be read after a refusal.
-    Listing(ListingError),
-}
-
-impl fmt::Display for DetachError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::VolumeHeld { failure, holders } => write!(
-                formatter,
-                "the volume is still mounted: {failure}\nvolume holders: {holders}"
-            ),
-            Self::DeviceHeld { refusals } => {
-                write!(formatter, "the image device stayed held:")?;
-                refusals
-                    .iter()
-                    .try_for_each(|refusal| write!(formatter, "\n{refusal}"))
-            }
-            Self::Unclassified { failure, listing } => write!(
-                formatter,
-                "{failure}\nthe image is neither mounted nor attached in:\n{listing}"
-            ),
-            Self::Listing(source) => write!(formatter, "after a refused detach: {source}"),
-        }
-    }
-}
-
-impl std::error::Error for DetachError {}
-
 /// Detaches `volume`, calling `observer` with each refused eject before asking again.
 ///
 /// # Errors
 ///
 /// Returns [`DetachError::VolumeHeld`] without retrying when the volume stays
-/// mounted, and [`DetachError::DeviceHeld`] when `limit` ejects were refused.
+/// mounted, [`DetachError::DeviceHeld`] when `limit` ejects were refused, and
+/// [`DetachError::Unclassified`] for a failure that is not a busy refusal.
 pub(super) fn detach(
     volume: MountedImage<'_>,
     limit: EjectAttemptLimit,
     observer: &mut dyn FnMut(&EjectRefusal),
 ) -> Result<(), DetachError> {
-    let Err(failure) = hdiutil_invocation::run(&["detach".as_ref(), volume.mount.as_os_str()])
-    else {
+    detach_by(volume.mount.as_os_str(), volume, limit, observer)
+}
+
+/// Detaches the image of `volume` in whatever state it is: mounted, unmounted with
+/// its devices attached, or already gone. A law's cleanup uses this.
+///
+/// # Errors
+///
+/// As [`detach`].
+pub(super) fn release(
+    volume: MountedImage<'_>,
+    limit: EjectAttemptLimit,
+    observer: &mut dyn FnMut(&EjectRefusal),
+) -> Result<(), DetachError> {
+    let attachment = attachment_listing::attached(volume.image).map_err(DetachError::Listing)?;
+    let Some(attachment) = attachment else {
+        return Ok(());
+    };
+    // An attachment with neither a mount nor a device is asked for by mount point,
+    // which hdiutil refuses, so that state fails as unclassified with its listing.
+    let target = if attachment.mounts.is_empty() {
+        attachment
+            .devices
+            .first()
+            .map_or(volume.mount, PathBuf::as_path)
+    } else {
+        volume.mount
+    };
+    detach_by(target.as_os_str(), volume, limit, observer)
+}
+
+/// Asks `hdiutil` to detach `target`, a mount point or device of `volume`'s image.
+fn detach_by(
+    target: &OsStr,
+    volume: MountedImage<'_>,
+    limit: EjectAttemptLimit,
+    observer: &mut dyn FnMut(&EjectRefusal),
+) -> Result<(), DetachError> {
+    let Err(failure) = hdiutil_invocation::run(&["detach".as_ref(), target]) else {
         return Ok(());
     };
     let listing = attachment_listing::report().map_err(DetachError::Listing)?;
     let attachment =
         attachment_listing::find(&listing, volume.image).map_err(DetachError::Listing)?;
-    let Some(attachment) = attachment else {
-        return Err(DetachError::Unclassified { failure, listing });
-    };
-    if !attachment.mounts.is_empty() {
-        let holders = holders(&attachment.mounts);
-        return Err(DetachError::VolumeHeld { failure, holders });
+    let unmounted = attachment
+        .as_ref()
+        .and_then(|attachment| UnmountedImage::of(volume.image, attachment));
+    match (
+        classify(&failure, attachment.as_ref()),
+        &attachment,
+        unmounted,
+    ) {
+        (RefusalClass::VolumeHeld, Some(attachment), _) => {
+            let holders = holders(&attachment.mounts);
+            Err(DetachError::VolumeHeld { failure, holders })
+        }
+        (RefusalClass::EjectRefused, _, Some(unmounted)) => {
+            eject(unmounted, failure, limit, observer)
+        }
+        _ => Err(DetachError::Unclassified { failure, listing }),
     }
-    let Some(device) = attachment.devices.first() else {
-        return Err(DetachError::Unclassified { failure, listing });
-    };
-    let unmounted = UnmountedImage {
-        image: volume.image,
-        device,
-        devices: &attachment.devices,
-    };
-    eject(unmounted, failure, limit, observer)
 }
 
 /// An image whose volume is unmounted and whose devices are still attached.
@@ -170,6 +139,16 @@ struct UnmountedImage<'paths> {
     /// The whole-image device, which an eject names.
     device: &'paths Path,
     devices: &'paths [PathBuf],
+}
+
+impl<'paths> UnmountedImage<'paths> {
+    fn of(image: &'paths Path, attachment: &'paths Attachment) -> Option<Self> {
+        Some(Self {
+            image,
+            device: attachment.devices.first()?,
+            devices: &attachment.devices,
+        })
+    }
 }
 
 /// Asks again for the eject of an unmounted image until it is no longer attached.
@@ -192,17 +171,24 @@ fn eject(
         if attempt == limit.0.get() {
             break;
         }
-        match hdiutil_invocation::run(&["detach".as_ref(), unmounted.device.as_os_str()]) {
-            Ok(()) => return Ok(()),
-            Err(next) => failure = next,
-        }
+        let Err(next) = hdiutil_invocation::run(&["detach".as_ref(), unmounted.device.as_os_str()])
+        else {
+            return Ok(());
+        };
         // The eject may have completed between the refusal and this question.
-        if attachment_listing::attached(unmounted.image)
-            .map_err(DetachError::Listing)?
-            .is_none()
-        {
+        let listing = attachment_listing::report().map_err(DetachError::Listing)?;
+        let attachment =
+            attachment_listing::find(&listing, unmounted.image).map_err(DetachError::Listing)?;
+        if attachment.is_none() {
             return Ok(());
         }
+        if !next.is_busy() {
+            return Err(DetachError::Unclassified {
+                failure: next,
+                listing,
+            });
+        }
+        failure = next;
     }
     Err(DetachError::DeviceHeld { refusals })
 }
