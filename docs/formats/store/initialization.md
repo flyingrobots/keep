@@ -151,10 +151,23 @@ Refusals carry their evidence as `StoreInitializationRefusal`:
   that is longer than 96 bytes, is `MarkerStageMismatch`, with expected and
   observed lengths;
 - a `FORMAT` beside `FORMAT.next` that is not the same inode with the same
-  canonical bytes is `MarkerLinkMismatch`;
+  canonical bytes is `MarkerLinkMismatch`, reported only when a name was
+  opened and observed to disagree;
 - a `writer.lock` or `reader.lock` that is not zero-length is
   `NonEmptyLockFile`, with its observed length; and
 - `FORMAT` without `FORMAT.next` is `AlreadyInitialized`.
+
+A classification that the filesystem failed is not a refusal. It proves
+neither that the root is a prefix nor that it is not, so it returns
+`StoreInitializationError::Io` at `ObservePrefix` with the filesystem's error
+as its source. This includes a failed open, metadata read, or read of `FORMAT`
+or `FORMAT.next` while the marker link is verified: only a completed
+observation that disagrees is `MarkerLinkMismatch`. A `FORMAT` that is a
+symbolic link fails this way, with the kernel's `ELOOP`, because every marker
+open follows no links. The failure is returned before any later phase runs. At
+the first classification the root is untouched. At the second, nothing
+follows the lock phase. A retry classifies the root again.
+`initialization_marker_link_tests` holds the laws for both outcomes.
 
 The marker-linked state admits a populated committed namespace, not only an
 empty one. Process death cannot produce one, because admission refuses
