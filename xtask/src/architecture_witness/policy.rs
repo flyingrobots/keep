@@ -148,12 +148,12 @@ fn governed_modules(modules: &[&str]) -> Result<BTreeSet<String>, PolicyError> {
     Ok(governed)
 }
 
-/// The preimage under construction. Every integer is little-endian.
+/// The preimage under construction. Every integer is big-endian.
 struct Preimage(Vec<u8>);
 
 impl Preimage {
     fn unsigned_32(&mut self, value: u32) {
-        self.0.extend_from_slice(&value.to_le_bytes());
+        self.0.extend_from_slice(&value.to_be_bytes());
     }
 
     /// Writes a count or length as a 32-bit prefix.
@@ -200,7 +200,7 @@ impl Preimage {
             resolution_lookups,
             expanded_segments,
         ] {
-            self.0.extend_from_slice(&bound.to_le_bytes());
+            self.0.extend_from_slice(&bound.to_be_bytes());
         }
     }
 }
