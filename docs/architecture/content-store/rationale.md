@@ -75,9 +75,9 @@ The law landed with a named exception list
 file-and-name pairs in which the reference core and two test modules named
 `LayoutDecodePolicy`, `LayoutEncodeError`, `RangeReadError`, or
 `ReconstructionError`, all owned by #236. The list can only shrink: an
-import that is not listed fails the check, a listed import that no longer occurs fails it as stale, and a
-law requires every entry to be one of the 13 landing pairs it holds by
-hand. The law reads source text without expanding macros, so it has blind
+import that is not listed fails the check, a listed import that no longer
+occurs fails it as stale, and a law requires every entry to be one of the 13
+landing pairs it holds by hand. The law reads source text without expanding macros, so it has blind
 spots; the known ones are recorded in
 `xtask/src/source_structure/rationale.md`, and for those inward dependency
 remains a review obligation.
