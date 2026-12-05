@@ -241,8 +241,8 @@ application policy.
 (`KEEP:BLOB:DATA`, version, algorithm, the bytes, and a trailing `u64`
 length) with a strict 59-byte binary form and a strict text form
 `keep:blob:v1:blake3-256:<length>:<digest>`. It never moves under
-rechunking, repacking, compression, encryption, key rotation, migration,
-compaction, or catalog rebuild.
+rechunking, repacking, compression, encryption, key rotation, conversion
+to another format, compaction, or catalog rebuild.
 
 - [x] T-02.1 Decide the identity contract — ADR-0001.
 - [x] T-02.2 Implement `BlobId`, `BlobHasher`, `BlobLength`, and both codecs
@@ -736,7 +736,7 @@ requirement and crash identifier it owned is recorded in the
 [retirement ledger](docs/formats/store/retired-identifiers.md): the
 `KEEP-MIGRATION-001` to `-008` requirements and the `KEEP-CRASH-053` to
 `-073` rows. The current obligations are `KEEP-INITIALIZATION-001` to `-006`
-and the `KEEP-CRASH-081` to `-091` initialization matrix (F-13).
+and the `KEEP-CRASH-081` to `-091` initialization matrix (`docs/formats/store/initialization.md`).
 
 This section is history. It states nothing about `main` beyond the
 retirement: no migration code, `migration.intent`, `migration.receipt`,
@@ -1673,7 +1673,7 @@ malformed sub-manifest topology, conflicting digest and OID pairs; one-way
 only; provenance and weaker-evidence posture.
 
 - [ ] T-27.1 ADR: import now, import later, or never.
-  - **Requirements:** the decision names concrete migration evidence;
+  - **Requirements:** the decision names concrete import evidence;
     native formats stay independent of Git OIDs, trees, refs, and process
     execution; imported bytes verify against both source evidence and the
     Keep destination identity; weak legacy evidence is represented
@@ -1685,7 +1685,7 @@ only; provenance and weaker-evidence posture.
     chosen), bidirectional sync, treating git-cas handles as Keep identity.
   - **User stories:** Human — a git-cas user learns whether their store can
     move to Keep and what evidence they lose. API user — none until the
-    importer exists. MCP user — none. Agent — an agent migrating a
+    importer exists. MCP user — none. Agent — an agent moving a
     workspace knows whether to plan an import or a re-ingest.
   - **Interface:** none.
   - **Contract schema:** none.
@@ -2072,7 +2072,7 @@ scratch segment, runs its tests against the projected view, and either
 commits to a successor generation with one atomic head replacement or
 discards the stage without touching the published store.
 
-A write-capable projection for copy and migration workflows that preserves
+A write-capable projection for copy and conversion workflows that preserves
 authenticated source identity, records mutation intents as first-class
 causal events, and replays safely on reopen: writes are append-only at the
 projection boundary unless an explicit transaction boundary is proven; no
@@ -2134,7 +2134,8 @@ check; a coverage threshold; a forbidden-terms check.
 (#130); #108 and #109 were opened for the gaps the README rows needed and
 were delivered by #138 and #164 (#138's migration recovery was later retired
 by #198). T-38.3 is open for its retention half only: `migration-inventory.md`
-no longer exists, so its migration half is moot.
+no longer exists, so its migration half is moot. The quoted original
+fields of T-38.1 and T-38.2 below are historical: those tasks are done.
 
 Several living pages lag `main`. None changes behaviour; each misleads a
 reader about ownership.
@@ -2167,13 +2168,10 @@ reader about ownership.
   - **Scope, stories, interface, schema:** as T-38.1.
   - **Test plan:** `cargo test --doc`. **Definition of done:** merged.
   - **Complexity:** S. **Documentation:** rustdoc. **Dependencies:** none.
-- [ ] T-38.3 Reconcile v2 pages with each other (the `migration-inventory.md`
-  half is moot since #198). Open on `main`: see the
+- [ ] T-38.3 Reconcile v2 pages with each other. Open on `main`: see the
   F-38 status; the retained-closure paragraph of `retention-publication.md`
   is now named as a gap in #125. Original task fields:
-  - **Requirements:** `migration-inventory.md` says verification-first
-    storage "remains in progress" while `KEEP-MIGRATION-003` says
-    Implemented; `retention-publication.md` describes v2 catalog
+  - **Requirements:** `retention-publication.md` describes v2 catalog
     publication proving retained closures but the ledger has no
     requirement row or evidence for it. Add the row and its test, or mark
     the paragraph as a gap.
@@ -2757,7 +2755,7 @@ manifest entry, and the head.
     anchor each refuse with a typed value; the closure verifier still
     admits the new root bytes.
   - **Scope:** in — the successor specification, the new anchor-set digest,
-    proof record, verifier, migration from the flat digest. Out — proving
+    proof record, verifier, conversion from the flat digest. Out — proving
     anything about application meaning; proving bytes exist on disk (the
     proof says "retained under this generation", exactly what the head
     says).
