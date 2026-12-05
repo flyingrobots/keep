@@ -6,7 +6,7 @@ use std::io::{self, Write};
 
 use super::{
     CancellationSignal, TransferError, TransferReceipt, TransferSegment, TransferSink,
-    TransferWindow,
+    TransferStop, TransferWindow,
 };
 use crate::{BlobId, ByteRange, ContentReads, LayoutId};
 
@@ -184,22 +184,6 @@ enum Failure<E> {
     Cancelled,
     Accounting,
 }
-
-#[derive(Clone, Copy, Debug)]
-enum TransferStop {
-    Sink,
-    Cancelled,
-    Accounting,
-    AlreadyStopped,
-}
-
-impl std::fmt::Display for TransferStop {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "transfer stopped: {self:?}")
-    }
-}
-
-impl std::error::Error for TransferStop {}
 
 /// The writer the read cores emit into. Each `write` is one verified slice
 /// of an immutable chunk, handed to the sink as a segment without a copy.

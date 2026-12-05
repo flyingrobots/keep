@@ -25,7 +25,8 @@ mod reconstruction_failure;
 mod reconstruction_receipt;
 
 pub(crate) use chunk_reader::ChunkReader;
-pub(crate) use chunk_verification::{ChunkSource, ChunkVerificationError};
+pub(crate) use chunk_verification::ChunkSource;
+pub use chunk_verification::ChunkVerificationError;
 pub(crate) use output_write::OutputWriteError;
 pub(crate) use range_read_execution::read_admitted;
 pub(crate) use range_read_failure::RangeReadFailure;
