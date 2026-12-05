@@ -106,6 +106,7 @@ mod filesystem_mount_refusal;
 mod filesystem_namespace_refusal;
 mod filesystem_operation_refusal;
 mod filesystem_platform_profile;
+mod filesystem_profile_refusal;
 mod filesystem_publisher_authority;
 mod filesystem_recovery_admission;
 mod filesystem_recovery_inventory_reader;
@@ -245,6 +246,8 @@ mod segment_seal_hash;
 mod segment_stage;
 mod segment_stage_create_error;
 mod segment_stage_create_error_display;
+#[cfg(feature = "repository-tasks")]
+mod segment_stage_observation_refusal;
 #[cfg(feature = "repository-tasks")]
 mod segment_stage_observer;
 mod segment_stage_write;

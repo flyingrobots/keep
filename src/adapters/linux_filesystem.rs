@@ -6,6 +6,7 @@ use cap_std::fs::Dir;
 use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
 
 use super::filesystem_directory_coordinate::FilesystemDirectoryCoordinate;
+use super::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
 use super::platform_filesystem::PlatformFilesystem;
 
 pub(super) struct LinuxFilesystem;
@@ -49,17 +50,13 @@ struct LinuxDirectoryProperties {
 }
 
 fn linux_directory_properties(file: &std::fs::File) -> io::Result<LinuxDirectoryProperties> {
-    use rustix::fs::{AtFlags, StatxFlags, fstatfs, fstatvfs, ioctl_getflags, statx};
+    use rustix::fs::{AtFlags, fstatfs, fstatvfs, ioctl_getflags, statx};
 
     let filesystem = fstatfs(file)?;
     let mount = fstatvfs(file)?;
     let inode_flags = ioctl_getflags(file)?;
-    let required = StatxFlags::BASIC_STATS | StatxFlags::MNT_ID;
-    let status = statx(file, ".", AtFlags::empty(), required)?;
-    let observed = StatxFlags::from_bits_retain(status.stx_mask);
-    if !observed.contains(required) {
-        return Err(unsupported_linux_profile());
-    }
+    let status = statx(file, ".", AtFlags::empty(), COORDINATE_FIELDS)?;
+    require_coordinate_fields(status.stx_mask)?;
     Ok(LinuxDirectoryProperties {
         filesystem_type: filesystem.f_type,
         mount_flags: mount.f_flag,
@@ -68,6 +65,24 @@ fn linux_directory_properties(file: &std::fs::File) -> io::Result<LinuxDirectory
         device_minor: status.stx_dev_minor,
         mount_id: status.stx_mnt_id,
     })
+}
+
+/// The `statx` fields a directory coordinate is built from.
+const COORDINATE_FIELDS: rustix::fs::StatxFlags =
+    rustix::fs::StatxFlags::BASIC_STATS.union(rustix::fs::StatxFlags::MNT_ID);
+
+/// Refuses a `statx` answer that left a coordinate field unfilled.
+fn require_coordinate_fields(observed_mask: u32) -> io::Result<()> {
+    let observed = rustix::fs::StatxFlags::from_bits_retain(observed_mask);
+    if observed.contains(COORDINATE_FIELDS) {
+        Ok(())
+    } else {
+        Err(Refusal::CoordinateUnobserved {
+            required: COORDINATE_FIELDS.bits(),
+            observed: observed_mask,
+        }
+        .into_io())
+    }
 }
 
 fn linux_directory_coordinate(
@@ -90,20 +105,22 @@ fn admit_linux_properties(
     const EXT4_SUPER_MAGIC: rustix::fs::FsWord = 0x0000_ef53;
     const EXT4_CASEFOLD_FLAG: u32 = 0x4000_0000;
 
-    if filesystem_type != EXT4_SUPER_MAGIC
-        || mount_flags.contains(rustix::fs::StatVfsMountFlags::RDONLY)
-        || inode_flags & EXT4_CASEFOLD_FLAG != 0
-    {
-        return Err(unsupported_linux_profile());
+    // Requirements are checked in this order, so a refusal names the first
+    // one unmet: filesystem type, then writability, then case sensitivity.
+    if filesystem_type != EXT4_SUPER_MAGIC {
+        return Err(Refusal::Ext4Required {
+            expected: i128::from(EXT4_SUPER_MAGIC),
+            observed: i128::from(filesystem_type),
+        }
+        .into_io());
+    }
+    if mount_flags.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
+        return Err(Refusal::ReadOnlyMount.into_io());
+    }
+    if inode_flags & EXT4_CASEFOLD_FLAG != 0 {
+        return Err(Refusal::CaseFoldingDirectory { inode_flags }.into_io());
     }
     Ok(())
-}
-
-fn unsupported_linux_profile() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        "store namespace does not satisfy one local writable case-sensitive ext4 profile",
-    )
 }
 
 #[cfg(test)]

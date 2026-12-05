@@ -192,7 +192,10 @@ pub use adapters::{
 pub use adapters::{CatalogPublicationBoundary, CatalogPublicationObserver};
 #[cfg(feature = "repository-tasks")]
 #[doc(hidden)]
-pub use adapters::{ObservedSegmentStage, SegmentStageDurabilityEvent, SegmentStageObserver};
+pub use adapters::{
+    ObservedSegmentStage, SegmentStageDurabilityEvent, SegmentStageObservationRefusal,
+    SegmentStageObserver,
+};
 pub use adapters::{
     PreservedRetentionManifest, RetainedCatalogPublicationError, RetainedCatalogPublicationReceipt,
     RetainedCatalogPublicationStorage, RetainedClosureAdmission, RetentionEvidencePhase,
@@ -252,5 +255,5 @@ pub use authenticated_read::{RangeReadReceipt, ReconstructionReceipt};
 
 pub use adapters::{
     FilesystemEntryIdentity, FilesystemEntryKind, FilesystemNamespaceRefusal,
-    FilesystemOperationRefusal, ReaderFenceRefusal,
+    FilesystemOperationRefusal, FilesystemProfileRefusal, ReaderFenceRefusal,
 };

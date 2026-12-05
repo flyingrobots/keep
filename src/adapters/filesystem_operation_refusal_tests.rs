@@ -16,6 +16,7 @@ use super::FilesystemOperationRefusal as Refusal;
 use crate::adapters::filesystem_recovery_inventory_scan::{count_entries, read_entry_names};
 use crate::adapters::filesystem_recovery_namespace::PinnedRecoveryDirectory;
 use crate::adapters::filesystem_test_sandbox::TestDirectory;
+use crate::adapters::sync_capable_directory;
 use crate::adapters::{
     FilesystemEntryIdentity, FilesystemEntryKind, RecoveryInventoryError, RecoveryInventoryLimit,
     RecoveryNamespace,
@@ -103,6 +104,47 @@ fn a_replaced_pinned_recovery_namespace_refuses_with_both_identities() -> Result
         ))
     );
     drop(pinned);
+    sandbox.remove()?;
+    Ok(())
+}
+
+#[test]
+fn a_sync_target_that_is_a_file_refuses_with_its_observed_kind() -> Result<(), Box<dyn Error>> {
+    let sandbox = TestDirectory::create("operation-refusal-sync-target")?;
+    fs::write(sandbox.path().join("staging"), [])?;
+    let root = Dir::open_ambient_dir(sandbox.path(), ambient_authority())?;
+
+    assert_eq!(
+        operation_refusal(sync_capable_directory::open(&root, "staging")),
+        Some((
+            io::ErrorKind::NotADirectory,
+            Refusal::SyncTargetNotDirectory {
+                observed: FilesystemEntryKind::File
+            }
+        ))
+    );
+    sandbox.remove()?;
+    Ok(())
+}
+
+#[test]
+fn a_protocol_entry_name_of_several_components_refuses_before_any_lookup()
+-> Result<(), Box<dyn Error>> {
+    let sandbox = TestDirectory::create("operation-refusal-entry-name")?;
+    fs::create_dir(sandbox.path().join("staging"))?;
+    fs::write(sandbox.path().join("staging/current.seg"), [])?;
+    let root = Dir::open_ambient_dir(sandbox.path(), ambient_authority())?;
+    let refused = Some((
+        io::ErrorKind::InvalidInput,
+        Refusal::EntryNameNotOneComponent,
+    ));
+
+    // The nested entry exists, so only the name law can refuse this lookup.
+    assert_eq!(
+        operation_refusal(root.symlink_metadata("staging/current.seg")),
+        refused
+    );
+    assert_eq!(operation_refusal(root.symlink_metadata("..")), refused);
     sandbox.remove()?;
     Ok(())
 }
