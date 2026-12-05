@@ -41,7 +41,7 @@ impl fmt::Display for DivergenceReport {
         writeln!(formatter, "first divergent generated {}", self.first)?;
         writeln!(
             formatter,
-            "reduced reproducing history ({} steps):",
+            "reduced reproducing history, {} step(s):",
             self.reduced.len()
         )?;
         for (index, operation) in self.reduced.iter().enumerate() {

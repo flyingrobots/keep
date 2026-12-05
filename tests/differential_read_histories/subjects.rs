@@ -3,18 +3,26 @@
 //! identity both adapters agreed on, its length, and its chunk boundaries.
 
 use std::error::Error;
+use std::fmt;
 
 use keep::{BlobId, LayoutId};
 
 use super::content_set::{ContentSet, GeneratedContent};
 
 /// The identities one adapter reports for one content.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) struct ContentIdentity {
     /// The logical blob identity.
     pub(super) target: BlobId,
     /// The canonical layout identity.
     pub(super) layout_id: LayoutId,
+}
+
+/// Prints both identities in their canonical text.
+impl fmt::Debug for ContentIdentity {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} with {}", self.target, self.layout_id)
+    }
 }
 
 /// One content as a history addresses it.
