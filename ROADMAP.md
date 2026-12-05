@@ -2230,7 +2230,7 @@ and #59; ADR-0006, ADR-0007, ADR-0008).
 
 `cargo xtask` is the single repository-owned automation boundary, in
 Rust, with no tracked Python: `verify`, `documentation-integrity-check`
-(markdownlint-cli2 0.24.0, lychee 0.21.0 offline with fragments, actionlint
+(markdownlint-cli2 0.24.2, lychee 0.21.0 offline with fragments, actionlint
 1.7.12), `documentation-refusal-check`, `source-structure-check` (500-line
 hard limit, forbidden filenames), `golden-file-worldline-check`,
 `conformance-check`, `durability-crash-matrix`, `benchmark-baseline`,
