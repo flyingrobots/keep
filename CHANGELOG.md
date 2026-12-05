@@ -8,6 +8,8 @@ after its public API and format compatibility policies are established.
 
 ## [Unreleased]
 
+- Add the backend-neutral content-store port: `ContentReads` is implemented by `ReferenceStore` and the fenced `DurableSnapshot`, with fallible membership for durable views; `ContentStaging` and `StagedContent` are implemented by the non-durable reference store; and `StagingLimits` adds a `StagedByteLimit` that `ReferenceStore::stage_bounded` enforces before each read is hashed or staged, refusing with `IngestionError::ByteLimitExceeded`. Generic read laws with typed refusal oracles run against both backends. Salvaged from the closed #107 branch; no format, durability, or recovery behavior changes (#120).
+
 - Filesystem and retention storage adapters carry typed refusals with expected and observed evidence as their `io::Error` payloads instead of text, and preserve the original namespace-open failure and predecessor-root decoder refusal as sources. Adds `FilesystemOperationRefusal`, `FilesystemEntryIdentity`, and `ReaderFenceRefusal`, and additive variants on `RetentionRecordRefusal` and `RetentionCurrentStateRefusal`; corrupt predecessor bytes now report `PredecessorRootRefused` rather than `PredecessorRootChanged`. Error kinds, formats, and recovery behavior are unchanged (see `docs/adr/preserve-typed-storage-refusals.md`). Salvaged from #133 on the closed #107 branch (#110).
 
 - Update the development-only Markdown validation graph and exact admission policy to markdownlint-cli2 0.24.2. markdownlint 0.42.2 requires re2js 2.9.1, so the high-severity advisory GHSA-gg6h-894w-4m9c leaves the lock graph. On the 2026-12-04 audit the graph has four low-severity reports from the one retained katex advisory (#209).
