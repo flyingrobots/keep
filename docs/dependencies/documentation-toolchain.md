@@ -5,7 +5,7 @@
 Keep uses three development-only tools to enforce deterministic documentation
 and GitHub Actions facts:
 
-- `markdownlint-cli2` 0.23.3 validates Markdown structure;
+- `markdownlint-cli2` 0.24.2 validates Markdown structure;
 - `lychee` 0.21.0 validates local links and fragments with network access
   disabled;
 - `actionlint` 1.7.12 validates GitHub Actions syntax and expressions.
@@ -20,7 +20,7 @@ The CI job pins Node.js 24.18.0 and installs exact tool releases. The committed
 `scripts/documentation-tools/package-lock.json` pins every Markdownlint
 transitive archive and Subresource Integrity digest. The installer uses
 `npm ci` with lifecycle scripts disabled and refuses lockfile drift.
-`markdownlint-cli2` 0.23.3 admits `js-yaml` 5.4.1, `smol-toml` 1.8.0 and `markdown-it` 15.0.1, addressing the corresponding previously reported parser advisories. The lock graph retains `braces` 3.0.3; [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) has no patched version listed as of 2026-10-03. Follow-up [#176](https://github.com/flyingrobots/keep/issues/176) tracks its disposition; this development-tool update does not claim a clean npm audit. The production documentation command supplies explicit Git-selected paths with `--no-globs`; its bounded runner reports tool failure rather than admitting failed validation.
+`markdownlint-cli2` 0.24.2 admits `js-yaml` 5.5.0, `smol-toml` 1.9.1 and `markdown-it` 15.0.3. The production documentation command supplies explicit Git-selected paths with `--no-globs`; its bounded runner reports tool failure rather than admitting failed validation.
 
 `scripts/install_documentation_tools.sh` verifies the native release archives
 before extraction:
@@ -105,6 +105,23 @@ Tool installation requires HTTPS access to the integrity-locked npm and pinned
 GitHub release artifacts. Runtime validation performs no authenticated or
 mutating network operation.
 
+## Advisory position on 2026-12-04
+
+This development-tool update does not claim a clean npm audit. The lock graph has four `npm audit` reports from one advisory, which is `katex` with its three dependents, and all four are rated low. The previous graph had five reports from two advisories. These results are a dated snapshot, and no CI job re-runs `npm audit`.
+
+- **Removed by this update:** `re2js` ([GHSA-gg6h-894w-4m9c](https://github.com/advisories/GHSA-gg6h-894w-4m9c), high), a quadratic-time denial of service. `markdownlint` 0.42.2 requires exactly `re2js` 2.9.1, and the patched range starts at 2.8.7. This closes [#209](https://github.com/flyingrobots/keep/issues/209).
+- **Retained, rated low:** `katex` 0.16.47 ([GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7)), which `npm audit` also reports through `micromark-extension-math`, `markdownlint` and `markdownlint-cli2`. The advisory needs an already polluted prototype or influenced renderer options. Neither `markdownlint` 0.42.2 nor `markdownlint-cli2` 0.24.2 references `mathHtml` or `renderToString`. The load trace that showed `katex` imported on every run was taken on 0.24.0 and was not repeated. No issue tracks it.
+
+### What changed in the lock graph
+
+Six packages move: `markdownlint-cli2` 0.24.0 to 0.24.2, `markdownlint` 0.42.0 to 0.42.2, `re2js` 2.8.6 to 2.9.1, `js-yaml` 5.4.3 to 5.5.0, `ansi-regex` 6.4.0 to 6.6.0, and `argparse` 2.0.1 to 3.0.4. One record goes away: `markdown-it` and `js-yaml` now share the top-level `argparse`, so the copy nested under `markdown-it` is removed. The other packages keep their versions, including `markdown-it` 15.0.3, `smol-toml` 1.9.1 and `katex` 0.16.47.
+
+The [Node toolchain contract](../../xtask/src/documentation_integrity/node_toolchain.rs) still refuses npm `overrides`, so every version in the graph is the one its dependent asks for.
+
+### Rule behavior
+
+The rule files of `markdownlint` 0.42.1 and 0.42.2 were not reviewed one by one. All 171 tracked Markdown files pass under 0.24.2, which shows only that nothing fails. The MD011 narrowing accepted with 0.42.0 remains. A trial under 0.42.2 reports a plain reversed link, but still reports neither a reversed link inside an HTML block nor the second link in `(a)[b](c)[d]`.
+
 ## Alternatives rejected
 
 - Mutable action tags or unversioned package installs do not provide a stable
@@ -112,6 +129,10 @@ mutating network operation.
 - Online external-link validation makes required pull-request CI depend on
   systems outside Keep's authority.
 - Scanning every filesystem Markdown path admits ignored and generated state.
+- Staying on `markdownlint-cli2` 0.23.3 was viable on security grounds, because its
+  `markdown-it` advisories are not on Keep's path. It was rejected to stay on a
+  current release and clear those audit reports. npm `overrides` are refused by
+  the toolchain contract.
 - Reimplementing Markdown, GitHub anchor, and workflow parsers locally would
   add a larger and less reviewed parser surface.
 

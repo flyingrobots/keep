@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-26
-- Owners: Keep filesystem, retention, migration, and recovery adapters
+- Owners: Keep filesystem, retention, and recovery adapters
 - Related issue: [#110](https://github.com/flyingrobots/keep/issues/110)
   (roadmap T-01.2); salvaged from #133 on the closed #107 branch
 
@@ -42,15 +42,11 @@ Existing vocabularies are extended before new ones are created:
 
 New types own refusals that no existing vocabulary fits:
 
-- `FilesystemOperationRefusal` for writer-authority state, pinned-entry
-  identity and kind, recovery-inventory bounds, crash-hook prefix bounds, and
-  the Linux ext4 platform profile (with `statx`, filesystem, mount, and inode
-  evidence);
+- `FilesystemOperationRefusal` for pinned-entry identity and kind,
+  recovery-inventory bounds, and an empty protocol directory name;
 - `FilesystemEntryIdentity` for device-and-inode evidence;
-- `ReaderFenceRefusal` with one admission law shared by retention snapshots and
-  store migration;
-- `FilesystemMigrationRefusal` for forward-migration fixed-stage state, phase
-  dispatch, and namespace admission.
+- `ReaderFenceRefusal` with the one admission law of the retention reader
+  fence.
 
 These adapters deliberately do not reuse `FilesystemNamespaceRefusal`:
 verification classifies that payload as structural corruption, so reusing it
@@ -90,7 +86,23 @@ and recovery decisions do not change. Refusal evidence carries coordinates,
 lengths, flags, and protocol names, never content bytes or physical paths.
 Device and inode numbers are host-local diagnostics, not stable identity.
 
-Runtime downcast laws cover each wired adapter. On the parent commit, which
-added the vocabulary but did not wire it, all 24 laws failed at runtime. They
-cannot cover refusals reachable only on non-Linux targets or through overflow
-at the address-space limit.
+Runtime downcast laws cover each wired adapter except the empty protocol
+name, which no caller can reach because every protocol name is a constant. On
+the parent commit, which added the vocabulary but did not wire it, all 24
+original laws failed at runtime. They cannot cover refusals reachable only
+through overflow at the address-space limit.
+
+## Amendment on 2026-12-04
+
+This record was written before Keep moved to one storage format
+(ADR-0010) and before the platform adapters. Landing it after them removed
+four parts of the original decision, because their call sites no longer exist:
+
+- `FilesystemMigrationRefusal`, with migration;
+- the writer-authority variants, with the version-1 initialization storage;
+- the crash-hook prefix variant, with the publisher prefix writers;
+- the Linux ext4 profile variants. The platform adapters own that admission
+  now. Their mount refusal is already typed as `FilesystemMountRefusal`, and
+  their profile refusal is still a message.
+
+The laws for those parts were removed with them.

@@ -1,6 +1,5 @@
-//! This module owns semantic refusals of local filesystem operations: writer
-//! authority state, pinned-entry identity, recovery-inventory bounds,
-//! crash-hook prefix bounds, and the admitted Linux ext4 platform profile.
+//! This module owns semantic refusals of local filesystem operations:
+//! pinned-entry identity, recovery-inventory bounds, and protocol names.
 //!
 //! Each refusal travels as the payload of the `io::Error` its storage port
 //! returns, so callers recover it with `io::Error::get_ref` and
@@ -11,7 +10,7 @@ use std::error::Error;
 use std::fmt;
 use std::num::TryFromIntError;
 
-use super::{CatalogRestartArtifact, FilesystemEntryIdentity, FilesystemEntryKind};
+use super::{FilesystemEntryIdentity, FilesystemEntryKind};
 
 #[cfg(test)]
 #[path = "filesystem_operation_refusal_tests.rs"]
@@ -24,10 +23,6 @@ mod tests;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FilesystemOperationRefusal {
-    /// The operation requires the writer authority this storage has not acquired.
-    WriterAuthorityAbsent,
-    /// Writer authority was already acquired by this storage.
-    WriterAuthorityAlreadyAcquired,
     /// A pinned entry's name no longer refers to a directory.
     DirectoryRequired {
         /// Kind observed without following a symbolic link.
@@ -66,55 +61,13 @@ pub enum FilesystemOperationRefusal {
     },
     /// This platform cannot supply raw Unix recovery entry names.
     RawNamesUnsupported,
-    /// A crash-hook prefix exceeds the encoded publication artifact.
-    PrefixExceedsArtifact {
-        /// The artifact being staged.
-        artifact: CatalogRestartArtifact,
-        /// The artifact's encoded length.
-        maximum: usize,
-        /// The requested prefix length.
-        observed: usize,
-    },
-    /// The operation requires the admitted Linux ext4 platform profile.
-    LinuxProfileRequired,
     /// An internal protocol directory name has no first component.
     EmptyProtocolName,
-    /// `statx` omitted identity fields the profile requires.
-    PlatformStatus {
-        /// The required `statx` mask bits.
-        required: u32,
-        /// The returned `statx` mask bits.
-        observed: u32,
-    },
-    /// A directory is not on a writable, case-sensitive ext4 filesystem.
-    FilesystemProfile {
-        /// The required ext4 superblock magic.
-        expected_filesystem: i128,
-        /// The observed filesystem type.
-        observed_filesystem: i128,
-        /// The observed `statvfs` mount flags.
-        observed_mount_flags: u64,
-        /// The observed inode flags.
-        observed_inode_flags: u32,
-    },
-    /// A protocol directory crosses the root's device or mount.
-    MountBoundaryChanged {
-        /// The root's device number.
-        expected_device: u64,
-        /// The child's device number.
-        observed_device: u64,
-        /// The root's mount identity.
-        expected_mount: u64,
-        /// The child's mount identity.
-        observed_mount: u64,
-    },
 }
 
 impl fmt::Display for FilesystemOperationRefusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::WriterAuthorityAbsent => "operation requires retained writer authority",
-            Self::WriterAuthorityAlreadyAcquired => "writer authority was already acquired",
             Self::DirectoryRequired { .. } => "pinned entry is no longer a directory",
             Self::IdentityChanged { .. } => "pinned entry changed identity",
             Self::InventoryLimit { .. } => "recovery count exceeds the protocol maximum",
@@ -122,14 +75,7 @@ impl fmt::Display for FilesystemOperationRefusal {
             Self::InventoryAddressSpace { .. } => "recovery count does not fit the address space",
             Self::InventoryCapacityOverflow { .. } => "recovery name capacity overflowed",
             Self::RawNamesUnsupported => "raw recovery entry names require a Unix platform",
-            Self::PrefixExceedsArtifact { .. } => "publication prefix exceeds the encoded artifact",
-            Self::LinuxProfileRequired => "operation requires the admitted Linux ext4 profile",
             Self::EmptyProtocolName => "protocol directory name is empty",
-            Self::PlatformStatus { .. } => "statx omitted required identity fields",
-            Self::FilesystemProfile { .. } => {
-                "directory is not on one local writable case-sensitive ext4 filesystem"
-            }
-            Self::MountBoundaryChanged { .. } => "protocol directory crosses the root's mount",
         })
     }
 }

@@ -1,7 +1,10 @@
 //! Medium public filesystem laws for sealed observation; oracle: canonical bytes or typed refusal.
 //! Delete only when the observation capability is removed or stronger boundary laws replace these.
 
-#![cfg(all(target_os = "linux", feature = "repository-tasks"))]
+#![cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    feature = "repository-tasks"
+))]
 
 #[path = "observed_segment_stage/byte_equivalence.rs"]
 mod byte_equivalence;
@@ -17,7 +20,7 @@ use std::io;
 
 use keep::{
     AdmittedSegment, CatalogRestartByteLimit, CatalogRestartPolicy, FilesystemCatalogPublisher,
-    FilesystemPlatformAdmission, LayoutEntryLimit, ObservedSegmentStage, SegmentReadPolicy,
+    FilesystemStoreAdmission, LayoutEntryLimit, ObservedSegmentStage, SegmentReadPolicy,
     SegmentRecordLimit, SegmentStageDurabilityEvent, SegmentStageObserver, SegmentWriteError,
     SegmentWritePhase, StagedSegment,
 };
@@ -135,7 +138,7 @@ impl SegmentStageObserver for Observer {
 fn publisher(
     directory: &sandbox::TestDirectory,
 ) -> Result<FilesystemCatalogPublisher, Box<dyn Error>> {
-    let admission = FilesystemPlatformAdmission::initialize(directory.path())?;
+    let admission = FilesystemStoreAdmission::initialize(directory.path())?.into_admission();
     Ok(FilesystemCatalogPublisher::open(
         admission,
         CatalogRestartPolicy::new(read_policy(), CatalogRestartByteLimit::new(1_048_576)?),

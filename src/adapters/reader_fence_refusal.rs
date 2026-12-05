@@ -1,5 +1,5 @@
 //! This module owns the admission law and refusals of the persistent
-//! `reader.lock` fence shared by retention snapshots and store migration.
+//! `reader.lock` fence that retention snapshots hold.
 
 use std::error::Error;
 use std::fmt;

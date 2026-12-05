@@ -7,14 +7,15 @@ use std::error::Error;
 use std::fs;
 use std::io;
 
+use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 use cap_std::ambient_authority;
-use cap_std::fs::Dir;
 
 use super::filesystem_retention_attempt::{self as attempt, PublicationAttempt};
 use super::filesystem_retention_current::{verify_committed, verify_predecessor};
 use super::filesystem_retention_recovery_observation::RetentionRecoveryObservation;
 use super::filesystem_retention_test_fixture::{
-    ROOT_HEX, fixture, initial_preparation, migrated_store, open_authority, refusal, successor_root,
+    ROOT_HEX, fixture, initial_preparation, initialized_store, open_authority, refusal,
+    successor_root,
 };
 use super::{
     AdmittedRetentionRoot, RetentionCurrentStateRefusal, RetentionFixedStage,
@@ -110,12 +111,12 @@ fn recovery_steps_without_a_context_refuse_as_typed_record_state() -> Result<(),
 
 #[test]
 fn a_non_regular_retained_stage_refuses_observation_by_kind() -> Result<(), Box<dyn Error>> {
-    let sandbox = migrated_store("retention-refusal-source-directory-stage")?;
+    let sandbox = initialized_store("retention-refusal-source-directory-stage")?;
     let retention_path = sandbox.path().join("retention");
     fs::create_dir(retention_path.join("root.next"))?;
     let retention = Dir::open_ambient_dir(&retention_path, ambient_authority())?;
-    let roots = retention.open_dir("roots")?;
-    let manifests = retention.open_dir("manifests")?;
+    let roots = retention.open_dir_nofollow("roots")?;
+    let manifests = retention.open_dir_nofollow("manifests")?;
 
     let observed = RetentionRecoveryObservation::observe(&retention, &roots, &manifests);
 
