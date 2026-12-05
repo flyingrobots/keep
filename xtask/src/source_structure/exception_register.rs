@@ -4,10 +4,11 @@
 //! entry changes three places: this list; the hand-written
 //! `EXCEPTION_CEILING` in `exception_ratchet.rs`, which the list's length
 //! must equal; and the decision record under `docs/adr/` that the entry
-//! cites, which must name the entry's file and name in backticks. Changing
-//! an entry's scope, or swapping one entry for another, leaves the count
-//! alone and still needs the decision record edited. `rationale.md` beside
-//! this file states the rule.
+//! cites, one line of which must name the entry's file and name in
+//! backticks. Changing an entry's scope, or swapping one entry for another,
+//! leaves the count alone and still needs the decision record edited,
+//! unless a line of that record already holds the new file and name.
+//! `rationale.md` beside this file states the rule and that residual.
 
 use super::architectural_exception::ArchitecturalException;
 

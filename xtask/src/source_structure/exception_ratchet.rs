@@ -8,11 +8,13 @@
 //! fails until the ceiling is lowered, so no slack is left for a later
 //! entry to use. A count alone would let one entry be swapped for another;
 //! the record law closes that by requiring each entry's decision record to
-//! name the entry's file and name, so a new or changed scope needs an edit
-//! under `docs/adr/`.
+//! name the entry's file and name on one line, so a new or changed scope
+//! needs an edit under `docs/adr/` unless such a line already exists.
 //!
 //! [`AdmittedRegister`] can only be built by [`hold`]. A law that consumes
 //! exceptions takes that type, so it cannot be handed an unchecked list.
+//! The value witnesses the record law, the order law and the ceiling `hold`
+//! was given; the one production caller passes [`EXCEPTION_CEILING`].
 
 use std::fmt;
 

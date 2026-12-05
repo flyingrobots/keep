@@ -263,12 +263,15 @@ run under `cargo test -p xtask`, when:
 - the decision record an entry cites is not written
   `docs/adr/NNNN-slug.md`, or the repository holds no file at that path;
 - the cited record does not name the entry's scope. A record names a scope
-  when its text holds the file path in backticks and the item name in
-  backticks, each exactly as the entry writes it;
+  when one line of its text holds the file path in backticks and the item
+  name in backticks, each exactly as the entry writes it. The pair is what
+  is bound: a record that names the file on one line and the name on
+  another, each perhaps paired with something else, is refused, and the
+  refusal says the record must name both on one line;
 - two neighbouring entries are not in strictly ascending order of file and
   name, which also refuses one scope listed twice;
-- a numbered decision record cannot be opened as a regular file, is not
-  UTF-8, or exceeds 1 MiB. The check reads every numbered record through
+- a numbered decision record is not a regular file (a symbolic link is
+  refused and named as a decision record), is not UTF-8, or exceeds 1 MiB. The check reads every numbered record through
   the source inventory, whether or not an entry cites it, and fails closed.
 
 An entry that omits a field does not compile: the record has no default and
@@ -279,12 +282,15 @@ ceiling, by repository-relative path.
 The count alone is not the ratchet. With a non-empty register, removing one
 entry and adding another leaves the count and the ceiling unchanged. The
 scope binding refuses that swap: the new entry's file and name must appear
-in the record it cites, so a new, changed or swapped scope needs an edit
-under `docs/adr/`, and that edit is the reviewed change the rule asks for.
-It also refuses an entry that cites a record written about something else.
+together on one line of the record it cites. So a new, changed or swapped
+scope needs an edit under `docs/adr/`, unless a line of the cited record
+already holds that file and that name, for whatever purpose the line was
+written. That edit is the reviewed change the rule asks for. The binding
+also refuses an entry that cites a record written about something else.
 
 To add an exception, write the decision record first, naming the file and
-the item in backticks. Then add the entry, citing that record, and raise
+the item in backticks on one line. Markdown may wrap a sentence; keep the
+two on the same source line, for example as one list item per scope. Then add the entry, citing that record, and raise
 `EXCEPTION_CEILING` by one in the same pull request. That is three places:
 the record, the register and the ceiling. The check that consumes the
 register must also observe what the entry covers: the import-direction law
@@ -293,9 +299,17 @@ refuses an entry it does not observe as stale.
 `hold` returns an `AdmittedRegister`, and nothing else can build one. The
 import-direction law takes that type, so it cannot be given a list the
 ratchet has not checked, whatever order the calling code is written in.
-The owner, the retirement issue and the record path are string fields held
-to their form by the record law, not newtypes: a `const` register entry
-cannot call a checked constructor that refuses.
+An `AdmittedRegister` witnesses the record law, the order law and the
+ceiling that `hold` was given, not `EXCEPTION_CEILING` as such. The one
+production caller, `source_structure::check`, passes `EXCEPTION_CEILING`;
+tests pass other ceilings to reach the laws behind the count.
+
+The owner, the retirement issue and the record path are plain string
+fields by choice, held to their form by the record law when the ratchet
+runs. A `const fn` constructor could reject a malformed literal at compile
+time. I keep one law and one typed refusal for every field instead, so the
+checks are not split between the compiler and the ratchet and every
+refusal reads the same way in a CI log.
 
 The register serves one law today. The import-direction law reports every
 entry it does not observe as stale, so it treats the whole register as its
@@ -317,9 +331,11 @@ What these laws do not establish, and review still owes:
   because the author of an entry can type that word as easily as the
   entry; who merged the record, and whether they meant to permit this
   exception, is visible only in review;
-- that the record's mention of the file and the name is a permission. A
-  record that names both in order to forbid the exception also satisfies
-  the text check;
+- that the record line is a permission. A line that names the file and
+  the item for another purpose satisfies the rule: a line that forbids the
+  exception, a line in a list of examples, or a line written for an entry
+  that has since retired. An entry can therefore be added, or moved to
+  such a scope, with no edit under `docs/adr/`;
 - that the record is tracked. Records are found through the source
   inventory, which includes files that are present and not yet tracked;
 - that the retirement issue exists or is open. The check performs no
