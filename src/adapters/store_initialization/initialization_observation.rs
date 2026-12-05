@@ -13,11 +13,10 @@ use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 use super::{
     StoreInitializationDirectory as Directory, StoreInitializationError as Error,
     StoreInitializationPhase as Phase, StoreInitializationPrefix as Prefix,
-    StoreInitializationRefusal as Refusal, initialization_namespace as names,
+    StoreInitializationRefusal as Refusal, initialization_marker_link,
+    initialization_namespace as names,
 };
-use crate::adapters::filesystem_exact_record::{
-    self as exact_record, EntryIdentity, ExactRecordError, ExactRecordRefusal,
-};
+use crate::adapters::filesystem_exact_record as exact_record;
 use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 use crate::adapters::{CanonicalStoreFormatMarker, FORMAT_MARKER_LENGTH};
 
@@ -33,7 +32,7 @@ pub(super) fn observe(root: &Dir) -> Result<Prefix, Error> {
     let has = |name: &str| present.iter().any(|entry| entry == name);
     if has(names::MARKER) {
         return if has(names::MARKER_STAGE) {
-            observe_linked(root)
+            initialization_marker_link::observe_linked(root)
         } else {
             Err(Error::refused(Refusal::AlreadyInitialized))
         };
@@ -194,57 +193,6 @@ fn observe_marker_stage(root: &Dir) -> Result<usize, Error> {
         Ok(length)
     } else {
         Err(mismatch())
-    }
-}
-
-/// Classifies `FORMAT` beside `FORMAT.next`: one canonical inode, committed namespace.
-///
-/// A name observed not to be a regular file, or opened and read and found not
-/// to be that inode with those bytes, is [`Refusal::MarkerLinkMismatch`]. An
-/// observation the filesystem failed proves neither agreement nor
-/// disagreement, so it is [`Error::Io`] at `ObservePrefix` with the
-/// filesystem's error as its source.
-fn observe_linked(root: &Dir) -> Result<Prefix, Error> {
-    let canonical = CanonicalStoreFormatMarker::version_two();
-    let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
-    let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
-    for name in [names::MARKER_STAGE, names::MARKER] {
-        require_regular_marker(root, name)?;
-        exact_record::verify_named(root, name, canonical.encoded(), identity)
-            .map_err(link_verification)?;
-    }
-    names::admit_linked_namespace(root).map_err(observation)?;
-    Ok(Prefix::MarkerLinked)
-}
-
-/// Refuses a marker name observed, without following it, not to be a regular file.
-///
-/// The open that follows is a second observation. If the entry changed in
-/// between, that open fails with the filesystem's own error, which stays an
-/// I/O failure: nothing is retried.
-fn require_regular_marker(root: &Dir, name: &str) -> Result<(), Error> {
-    let entry = root.symlink_metadata(name).map_err(observation)?;
-    if FilesystemEntryKind::observed(entry.file_type()) == FilesystemEntryKind::File {
-        Ok(())
-    } else {
-        Err(Error::refused(Refusal::MarkerLinkMismatch))
-    }
-}
-
-/// Separates a demonstrated link mismatch from a verification that did not complete.
-///
-/// The refusals are listed so that a new one must be classified here.
-fn link_verification(error: ExactRecordError) -> Error {
-    match error {
-        ExactRecordError::Io(source) => observation(source),
-        ExactRecordError::Refused(
-            ExactRecordRefusal::LengthOverflow
-            | ExactRecordRefusal::KindOrLength
-            | ExactRecordRefusal::KindLengthOrIdentity
-            | ExactRecordRefusal::Bytes
-            | ExactRecordRefusal::TrailingBytes
-            | ExactRecordRefusal::RemainedVisible,
-        ) => Error::refused(Refusal::MarkerLinkMismatch),
     }
 }
 
