@@ -79,8 +79,6 @@ impl Error for ImageSessionError {}
 pub(super) fn require_detached(image: &RunnerImage) -> Result<(), ImageSessionError> {
     let mounted = image.mounted();
     match attachment_listing::attached(mounted.image).map_err(ImageSessionError::Listing)? {
-        // The unfixed behaviour behind the new seam: no precondition.
-        Some(_) | None if mounted.image.as_os_str().len() < usize::MAX => Ok(()),
         None => Ok(()),
         Some(attachment) => Err(ImageSessionError::AlreadyAttached {
             image: mounted.image.to_path_buf(),
@@ -101,36 +99,16 @@ pub(super) fn with_attached<Observed>(
 ) -> Result<Observed, ImageSessionError> {
     require_detached(image)?;
     image.attach().map_err(ImageSessionError::Attach)?;
-    // The unfixed behaviour behind the new seam: cleanup only after a body that
-    // succeeded, by one raw detach that is never asked again.
-    let observed = Ok(body().map_err(ImageSessionError::Body)?);
-    let released = raw_release(image);
+    let observed = body();
+    let released = volume_detach::release(
+        image.mounted(),
+        EjectAttemptLimit::LAW,
+        &mut report_eject_refusal,
+    );
     match (observed, released) {
         (Ok(observed), Ok(())) => Ok(observed),
         (Err(body), Ok(())) => Err(ImageSessionError::Body(body)),
         (Ok(_), Err(release)) => Err(ImageSessionError::Release(release)),
         (Err(body), Err(release)) => Err(ImageSessionError::BodyAndRelease { body, release }),
     }
-}
-
-fn raw_release(image: &RunnerImage) -> Result<(), DetachError> {
-    let mounted = image.mounted();
-    let attachment = attachment_listing::attached(mounted.image).map_err(DetachError::Listing)?;
-    let Some(attachment) = attachment else {
-        return Ok(());
-    };
-    let target = if attachment.mounts.is_empty() {
-        attachment
-            .devices
-            .first()
-            .map_or(mounted.mount, PathBuf::as_path)
-    } else {
-        mounted.mount
-    };
-    super::hdiutil_invocation::run(&["detach".as_ref(), target.as_os_str()]).map_err(|failure| {
-        DetachError::Unclassified {
-            failure,
-            listing: String::new(),
-        }
-    })
 }

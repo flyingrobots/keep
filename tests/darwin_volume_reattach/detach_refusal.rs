@@ -98,8 +98,12 @@ pub(super) enum RefusalClass {
 /// image's state.
 pub(super) fn classify(failure: &HdiutilFailure, attachment: Option<&Attachment>) -> RefusalClass {
     match attachment {
-        Some(attachment) if !attachment.mounts.is_empty() => RefusalClass::VolumeHeld,
-        Some(attachment) if !attachment.devices.is_empty() => RefusalClass::EjectRefused,
+        Some(attachment) if failure.is_busy() && !attachment.mounts.is_empty() => {
+            RefusalClass::VolumeHeld
+        }
+        Some(attachment) if failure.is_busy() && !attachment.devices.is_empty() => {
+            RefusalClass::EjectRefused
+        }
         _ => RefusalClass::Unexplained,
     }
 }
