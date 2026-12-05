@@ -94,3 +94,52 @@ fn inline_modules_twinned_by_cfg_are_read_as_one_module() {
         names(&[("src/store.rs", "Policy"), ("src/store.rs", "ReadError")])
     );
 }
+
+#[test]
+fn a_raw_spelled_reexport_is_the_name_it_denotes() {
+    let store = "use crate::r#Policy;\n";
+    assert_eq!(
+        observed(&[("src/store.rs", store)]),
+        names(&[("src/store.rs", "Policy")])
+    );
+}
+
+#[test]
+fn a_raw_spelled_adapter_module_is_the_adapter_module() {
+    let store = "use crate::r#adapters::policy::Policy;\n";
+    assert_eq!(
+        observed(&[("src/store.rs", store)]),
+        names(&[("src/store.rs", "Policy")])
+    );
+}
+
+#[test]
+fn a_raw_spelled_name_in_type_position_is_the_name_it_denotes() {
+    let store = "fn f(_: crate::r#ReadError) {}\n";
+    assert_eq!(
+        observed(&[("src/store.rs", store)]),
+        names(&[("src/store.rs", "ReadError")])
+    );
+}
+
+#[test]
+fn a_raw_spelled_include_in_a_governed_module_is_refused() {
+    let reference = "r#include!(\"generated.rs\");\n";
+    assert_eq!(
+        observed_adapter_imports(&crate_with(&[("src/reference.rs", reference)])),
+        Err(ImportDirectionError::IncludedSource {
+            file: "src/reference.rs".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_renamed_include_import_in_a_governed_module_is_refused() {
+    let reference = "use core::include as splice;\nsplice!(\"generated.rs\");\n";
+    assert_eq!(
+        observed_adapter_imports(&crate_with(&[("src/reference.rs", reference)])),
+        Err(ImportDirectionError::IncludedSource {
+            file: "src/reference.rs".to_owned()
+        })
+    );
+}
