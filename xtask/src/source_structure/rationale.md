@@ -137,7 +137,7 @@ Known false positives, all in the refusing direction:
   never enumerated.
 
 The structure refusals reach every module outside `adapters`, not only the
-governed four, because the whole tree is read to resolve re-exports. Valid
+governed three, because the whole tree is read to resolve re-exports. Valid
 Rust that is refused today includes a `macro_rules!` body that contains a
 `use` item with a metavariable (`use $crate::x;`, `use $path;`), a macro body
 that contains `mod name;` for a file that does not exist, a
@@ -164,9 +164,10 @@ natural splits are to move `type_alias` and `crate_alias` into a module that
 owns alias bindings, and the glob-name collection out of name resolution;
 the next change that touches either file should make its split.
 
-Two lexical limits are accepted and not fixed here. Whether to keep this
-resolver, replace it with a simpler name-set law, or use a crate boundary
-is the decision tracked in #251, and further resolver findings go there.
+Two lexical limits are accepted and not fixed here.
+[ADR-0012](../../../docs/adr/0012-compiler-enforced-import-direction.md)
+freezes this resolver: it gets no feature development, and it stays
+operational until its replacement passes that record's acceptance gate.
 
 - Line endings are not normalised. The repository's tracked sources use
   LF; in a CRLF checkout, a `#[path]` value split across a backslash
@@ -192,7 +193,9 @@ it handles more weakly needs a stated reason.
 
 The law has no fuzz target and no property test. I accepted this as a
 deviation from the repository rule that every parser and decoder is fuzzed;
-the decision is recorded on PR #239. The reasons:
+the decision is recorded on PR #239. The deviation covers this frozen
+resolver only: ADR-0012 withdraws it for the replacement, which must be
+fuzzed. The reasons:
 the lexer reads only this repository's own tracked source through the
 structure check, each file is capped at 1 MiB, and every recursion is
 bounded in depth and in work by typed refusals the code enforces. `use`
