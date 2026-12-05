@@ -192,6 +192,7 @@ mod publication_head_decoder;
 mod publication_head_encoder;
 mod reader_fence_refusal;
 mod recovery;
+mod reference;
 mod retained_catalog_publication;
 mod retention;
 mod sealed_segment;
