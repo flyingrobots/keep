@@ -26,8 +26,9 @@
     `KEEP-CRASH-080` rows (#221) and the narrow torn-copy law; separated
     `FORMAT.next` as initialization's stage from committed stores.
   - 2026-12-05 (#320): wording only, no rule changed. Dated the Context section,
-    added this list and the shipped state, and stated that the expectation
-    examples go beyond what ships.
+    added this list and the shipped state, stated that the expectation
+    examples go beyond what ships, and reworded the "before the first release"
+    deadlines for #205 and #221 as "no later than the first release".
 - Owners: Keep format, initialization, publication, recovery, and retention
   boundaries
 - Related issue:
@@ -121,8 +122,8 @@ version-1 admission is removed.
 Every grammar change must change the definition digest. Today the digest does
 not cover the segment, catalog, and head grammars
 ([#205](https://github.com/flyingrobots/keep/issues/205)), so this is a
-requirement rather than a current property, and #205 must close before the first
-release. Before the first release, a grammar change regenerates the affected
+requirement rather than a current property, and #205 must close no later than
+the first release. Before the first release, a grammar change regenerates the affected
 golden fixtures and needs no conversion. After the first release, it follows
 [Future format changes](#future-format-changes).
 
@@ -181,7 +182,8 @@ outside the state being checked, such as an exact catalog generation and digest
 or a retention head digest (an example; see [Shipped state](#shipped-state)). A record restored alongside everything else cannot
 show that newer history existed.
 
-Before the first release, opening a store therefore requires a typed choice:
+Opening a store therefore requires a typed choice, already before the first
+release:
 the caller passes the state it expects, and a mismatch refuses, or the caller
 explicitly states that it has no expectation. Neither is a default, so removing
 the binding never silently removes the question. Keep does not store the
@@ -246,7 +248,7 @@ rows never existed on `main`, nothing is released, and both routes refuse when
 their state is ambiguous. Until they land, process death during recovery, and
 the gate running again when a finalization is retried after one, are untested.
 [#221](https://github.com/flyingrobots/keep/issues/221) tracks the rows and must
-close before the first release, as #205 must.
+close no later than the first release, as #205 must.
 
 Step 4's torn-copy law is met narrowly. The laws enumerate every mix of two
 quiescent published states, and a half-length copy of any one file over the
