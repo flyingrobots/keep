@@ -2,6 +2,8 @@
 
 #[path = "recovery_duplicate_tail/generated_sweep.rs"]
 mod generated_sweep;
+#[path = "recovery_duplicate_tail/limit_laws.rs"]
+mod limit_laws;
 #[path = "recovery_duplicate_tail/planning_laws.rs"]
 pub mod planning_laws;
 #[path = "recovery_duplicate_tail/precedence_laws.rs"]

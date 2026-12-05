@@ -10,9 +10,10 @@ use super::{
 /// Classifies one complete caller-supplied segment-stage byte sequence.
 ///
 /// The input must contain all currently observed `current.seg` bytes. The call
-/// performs no I/O and does not retain or copy content bytes. Reusable,
-/// complete and truncated states allocate a duplicate-identity index bounded
-/// by `policy.record_limit()`.
+/// performs no I/O and does not retain or copy content bytes. Reusable
+/// and complete states, and truncations after the segment header, allocate a
+/// duplicate-identity index bounded by `policy.record_limit()`. A truncated
+/// segment header allocates nothing.
 ///
 /// # Errors
 ///

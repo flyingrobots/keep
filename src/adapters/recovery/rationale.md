@@ -13,3 +13,5 @@ The classifier reports the first contradiction in a fixed order: the framing of 
 Rejected: checking identities first. It would replace existing framing and record diagnoses with a duplicate refusal for the same bytes and gain no additional refusal. Rejected: repairing or ignoring the duplicate and reporting the truncation. Keep refuses a state it cannot prove safe.
 
 The identity index for a truncated stage is bounded by the caller's record limit, as it is for a reusable prefix, and the complete records are decoded a second time to build it. No format, public type or recovery mutation changes.
+
+Only complete admitted records demonstrate an identity. A stage that holds record X followed by the complete 112-byte header of a second X and a short payload stays an exact `Record` truncation, deliberately. The header of an incomplete record is not yet covered by that record's trailing checksum, so its identity field is unauthenticated bytes and does not demonstrate a duplicate. The writer also refuses a duplicate identity before it writes the record, so a lawful crash cannot leave this state.
