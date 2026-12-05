@@ -175,6 +175,15 @@ is the decision tracked in #251, and further resolver findings go there.
   identifier may be split differently from the compiler and refused as a
   malformed import, or two spellings of one name may not match.
 
+The resolver's behaviour is recorded outside its own code in the
+[architecture zoo](../../../conformance/architecture-zoo/v1/README.md): 94
+fixture trees, each with a hand-stated truth and the outcome the resolver
+earns for it. The record holds every blind spot listed above with the
+fixture that shows it, and seven more that writing the corpus found. The
+resolver is frozen while #251 is open, so those are recorded and not fixed.
+A mechanism that replaces this resolver is run over the same rows, and a row
+it handles more weakly needs a stated reason.
+
 The law has no fuzz target and no property test. I accepted this as a
 deviation from the repository rule that every parser and decoder is fuzzed;
 the decision is recorded on PR #239. The reasons:
