@@ -73,8 +73,15 @@ fn run(
             test: test.name.to_owned(),
             deadline: limits.deadline(),
         }),
-        Err(source) => Err(ResourceProfileError::Process {
-            action: "run the profiled test",
+        Err(ProcessError::OutputLimit {
+            stream, maximum, ..
+        }) => Err(ResourceProfileError::OutputLimitExceeded {
+            test: test.name.to_owned(),
+            stream,
+            maximum,
+        }),
+        Err(source) => Err(ResourceProfileError::TestProcess {
+            test: test.name.to_owned(),
             source,
         }),
     }

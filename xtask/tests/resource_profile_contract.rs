@@ -7,12 +7,15 @@
 
 #![cfg(all(feature = "repository-tasks", unix))]
 
+#[path = "resource_profile_contract/ceiling_laws.rs"]
+mod ceiling_laws;
+
 use std::collections::BTreeSet;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::hint::black_box;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::thread;
@@ -51,6 +54,17 @@ fn probe_reserves_its_whole_ceiling_under_a_profile() {
     let requested = if profiled() { CEILING_BYTES } else { 0 };
     let reserved = black_box(Vec::<u8>::with_capacity(requested));
     assert!(reserved.capacity() >= requested);
+}
+
+/// Writes past the launcher's one-mebibyte bound, bypassing libtest capture.
+#[test]
+fn probe_floods_standard_output_under_a_profile() -> Result<(), io::Error> {
+    let chunks = if profiled() { 513 } else { 0 };
+    let mut stdout = io::stdout().lock();
+    for _ in 0..chunks {
+        stdout.write_all(&[b'x'; 4096])?;
+    }
+    stdout.flush()
 }
 
 #[test]
@@ -97,6 +111,24 @@ fn a_test_past_its_deadline_is_stopped_and_names_the_limit() -> Result<(), io::E
 }
 
 #[test]
+fn a_test_flooding_its_output_is_refused_and_names_the_bound() -> Result<(), io::Error> {
+    let output = launch(
+        GENEROUS_DEADLINE_MILLISECONDS,
+        UNDECLARED,
+        "probe_floods_standard_output_under_a_profile",
+    )?;
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "Error: test `probe_floods_standard_output_under_a_profile` exceeded its \
+         1048576-byte stdout bound\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_zero_deadline_is_refused_before_any_launch() -> Result<(), io::Error> {
     let output = launch("0", UNDECLARED, "probe_passes_under_any_profile")?;
 
@@ -105,115 +137,6 @@ fn a_zero_deadline_is_refused_before_any_launch() -> Result<(), io::Error> {
         "Error: resource-profile deadline `0` is not a positive millisecond count\n"
     );
     assert_eq!(output.status.code(), Some(1));
-    Ok(())
-}
-
-/// The reservation equals the ceiling, and the executable's own mappings
-/// already occupy address space, so the request cannot fit: Linux refuses it.
-#[cfg(target_os = "linux")]
-#[test]
-fn a_test_reserving_its_whole_ceiling_is_rejected_and_names_the_limit() -> Result<(), io::Error> {
-    let output = launch(
-        GENEROUS_DEADLINE_MILLISECONDS,
-        CEILING,
-        "probe_reserves_its_whole_ceiling_under_a_profile",
-    )?;
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "Error: test `probe_reserves_its_whole_ceiling_under_a_profile` exceeded its \
-         536870912-byte address-space ceiling\n"
-    );
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn an_admitted_test_runs_under_a_declared_ceiling() -> Result<(), io::Error> {
-    let output = launch(
-        GENEROUS_DEADLINE_MILLISECONDS,
-        CEILING,
-        "probe_passes_under_any_profile",
-    )?;
-
-    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
-    assert_eq!(output.status.code(), Some(0));
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-#[test]
-fn a_declared_ceiling_is_refused_where_it_cannot_be_enforced() -> Result<(), io::Error> {
-    let output = launch(
-        GENEROUS_DEADLINE_MILLISECONDS,
-        CEILING,
-        "probe_passes_under_any_profile",
-    )?;
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "Error: a 536870912-byte address-space ceiling is not enforceable on this platform\n"
-    );
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    Ok(())
-}
-
-/// The stage is the process that applies the ceiling, so it refuses by itself
-/// even when something other than the launcher starts it.
-#[cfg(not(target_os = "linux"))]
-#[test]
-fn the_stage_refuses_a_ceiling_it_cannot_apply() -> Result<(), io::Error> {
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
-        .args(["__resource-profile-stage", CEILING])
-        .arg(env::current_exe()?)
-        .output()?;
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "Error: a 536870912-byte address-space ceiling is not enforceable on this platform\n"
-    );
-    assert_eq!(output.status.code(), Some(1));
-    Ok(())
-}
-
-/// The stage lowers the hard limit, which an unprivileged process cannot
-/// raise: a second stage under the first is refused by the operating system.
-#[cfg(target_os = "linux")]
-#[test]
-fn a_descendant_cannot_raise_the_ceiling_it_inherited() -> Result<(), io::Error> {
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
-        .args(["__resource-profile-stage", CEILING])
-        .arg(env!("CARGO_BIN_EXE_xtask"))
-        .args(["__resource-profile-stage", "1073741824"])
-        .arg(env::current_exe()?)
-        .output()?;
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "Error: the operating system refused a 1073741824-byte address-space ceiling: \
-         Operation not permitted (os error 1)\n"
-    );
-    assert_eq!(output.status.code(), Some(1));
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-#[test]
-fn the_documentation_profile_is_refused_where_its_ceilings_cannot_be_enforced()
--> Result<(), io::Error> {
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
-        .arg("documentation-policy-profile")
-        .output()?;
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "Error: a 1073741824-byte address-space ceiling is not enforceable on this platform\n"
-    );
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
     Ok(())
 }
 

@@ -29,16 +29,25 @@ impl DeclaredTest {
 }
 
 /// A non-empty set of declared tests in which every name appears once.
-pub(crate) struct DeclaredSet(Vec<DeclaredTest>);
+pub(crate) struct DeclaredSet {
+    declaration: &'static str,
+    tests: Vec<DeclaredTest>,
+}
 
 impl DeclaredSet {
     /// Admits the declarations in the given order.
+    ///
+    /// `declaration` is the repository-relative source file that holds the
+    /// set; a drift refusal names it as the place to edit.
     ///
     /// # Errors
     ///
     /// Refuses an empty set, which would report success without running
     /// anything, and a name declared twice, which would have two classes.
-    pub(crate) fn new(tests: Vec<DeclaredTest>) -> Result<Self, ResourceProfileError> {
+    pub(crate) fn new(
+        declaration: &'static str,
+        tests: Vec<DeclaredTest>,
+    ) -> Result<Self, ResourceProfileError> {
         if tests.is_empty() {
             return Err(ResourceProfileError::EmptyDeclaredSet);
         }
@@ -50,12 +59,12 @@ impl DeclaredSet {
                 });
             }
         }
-        Ok(Self(tests))
+        Ok(Self { declaration, tests })
     }
 
     /// Returns the declarations in declared order.
     pub(crate) fn tests(&self) -> &[DeclaredTest] {
-        &self.0
+        &self.tests
     }
 
     /// Requires the executable to list exactly the declared tests in a scope.
@@ -73,7 +82,7 @@ impl DeclaredSet {
         scope: &str,
     ) -> Result<(), ResourceProfileError> {
         let declared = self
-            .0
+            .tests
             .iter()
             .map(DeclaredTest::name)
             .collect::<BTreeSet<_>>();
@@ -91,6 +100,7 @@ impl DeclaredSet {
             Ok(())
         } else {
             Err(ResourceProfileError::DeclaredSetDrift {
+                declaration: self.declaration,
                 missing,
                 undeclared,
             })

@@ -61,7 +61,7 @@ This section is the execution-profile record for the documentation-policy tests.
 | Command | `cargo xtask documentation-policy-profile` |
 | CI stage | The `Run documentation-policy tests under their resource profile` step of the `Rust quality gates` job in [CI](../../.github/workflows/ci.yml), on `ubuntu-latest`. |
 | Source | `xtask/src/resource_profile/`; the declared set is `declared_documentation_tests.rs` in that directory. |
-| Test set | The 91 tests under `documentation_integrity` in the `xtask` unit-test executable: 69 small and 22 medium. The runner refuses when the executable and the declaration disagree. |
+| Test set | Every test under `documentation_integrity` in the `xtask` unit-test executable, each declared small or medium. The declaration file is the only list; the runner refuses when the executable and the declaration disagree, and its last output line reports how many tests it admitted. |
 | Profile | Debug test executable, built with the locked dependency graph. Each test is one child process. |
 | Owner | `@flyingrobots`. |
 | Artifact destination | The job log. Each admitted test is one line with its class and elapsed time; a refusal prints the typed diagnostic and the test's own output. |
@@ -73,25 +73,35 @@ Ordinary `cargo test` still runs the same tests without the profile. The profile
 | Control | Small | Medium | Enforcing mechanism |
 | --- | --- | --- | --- |
 | Deadline per test | 10 s | 60 s | `bounded_process::capture` kills the child's process group and reaps it. |
-| Address-space ceiling per test, Linux only | 1 GiB | 4 GiB | A stage process sets soft and hard `RLIMIT_AS` with `rustix::process::setrlimit`, then becomes the test executable. Descendants inherit the limit. |
-| Scratch state | One empty directory per test | One empty directory per test | The launcher creates it, passes it as `TMPDIR` and removes it. |
+| Address-space ceiling per process, Linux only | 1 GiB | 4 GiB | A stage process sets soft and hard `RLIMIT_AS` with `rustix::process::setrlimit`, then becomes the test executable. Descendants inherit the limit. |
+| Scratch state, `TMPDIR` only | One empty directory per test | One empty directory per test | The launcher creates it, passes it as `TMPDIR` and removes it. |
 | Environment | `LC_ALL`, `PATH`, `TMPDIR`, `KEEP_RESOURCE_PROFILE` | The same | The launcher clears the environment and sets only these. |
-| Captured output per stream | 1 MiB | 1 MiB | `bounded_process` refuses a larger stream. |
+| Captured output per stream | 1 MiB | 1 MiB | `bounded_process` refuses a larger stream, and the launcher reports it with the test name. |
 
 On a platform other than Linux the command refuses with `a N-byte address-space ceiling is not enforceable on this platform` and runs nothing. macOS returns `EINVAL` when the address-space, data or resident-set limit is lowered; with the refusal removed, the stage reports `Invalid argument (os error 22)` on macOS 27.
+
+The ceiling bounds each process, not the process tree. A test that starts N children can use N times the figure, because every child inherits its own copy of the limit.
+
+The scratch directory replaces `TMPDIR` only. The test's working directory stays inside the checkout, so a write through a relative path is not contained.
+
+### Adding or renaming a documentation-policy test
+
+When you add, rename or remove a test under `xtask/src/documentation_integrity/`, make the same change in `xtask/src/resource_profile/declared_documentation_tests.rs`. Put the test's name, without the `documentation_integrity::` prefix, in `SMALL` when the test only computes in memory, and in `MEDIUM` when it touches the filesystem, a child process or the repository. Until you do, the profile step in CI refuses and lists each undeclared or absent name.
 
 ### How the limits were chosen
 
 The deadlines come from a measurement. The ceilings do not.
 
-- **Deadlines.** On 2026-12-04, at commit `9612e274`, each of the 91 tests ran once through the launcher on macOS 27 (Apple silicon, debug build), timed from outside the launcher. The slowest small test took 36 ms and the slowest medium test took 489 ms; all 91 took 2.8 s together. The deadlines leave more than 100 times that headroom, because a deadline exists to stop a hang and not to assert speed. On hosted `ubuntu-latest`, at commit `b7ba0a5a`, the [profile step](https://github.com/flyingrobots/keep/actions/runs/47497993173/job/145605449356) reported 2 ms for the slowest small test and 151 ms for the slowest medium test, and the whole step took 5 s. Those times are measured inside the runner, so they exclude its own start-up; the macOS times include it.
+- **Deadlines.** On 2026-12-04, at commit `9612e274`, each of the 91 tests then declared ran once through the launcher on macOS 27 (Apple silicon, debug build), timed from outside the launcher. The slowest small test took 36 ms and the slowest medium test took 489 ms; all 91 took 2.8 s together. The deadlines leave more than 100 times that headroom, because a deadline exists to stop a hang and not to assert speed. On hosted `ubuntu-latest`, at commit `b7ba0a5a`, the [profile step](https://github.com/flyingrobots/keep/actions/runs/47497993173/job/145605449356) reported 2 ms for the slowest small test and 151 ms for the slowest medium test, and the whole step took 5 s. Those times are measured inside the runner, so they exclude its own start-up; the macOS times include it.
 - **Ceilings.** The peak address space of these tests has not been measured. The ceilings are round numbers: 1 GiB for a test that computes in memory, and 4 GiB for a test that also runs Git. The evidence for them is two-sided and comes from hosted Linux runs. In [run 47497993173](https://github.com/flyingrobots/keep/actions/runs/47497993173/job/145605449356) every declared test is admitted under its ceiling and a probe that reserves exactly its ceiling is refused. In [run 47495695110](https://github.com/flyingrobots/keep/actions/runs/47495695110/job/145598248709), at commit `9612e274` with the ceiling not yet applied, the same probe is admitted and its law fails.
+
+I accept the two ceilings as a deviation from the rule in [Runtime and budget admission](#runtime-and-budget-admission), which requires recorded measurements and a headroom rationale for a numeric budget. The 1 GiB and 4 GiB ceilings land unmeasured. The evidence I accept in place of a measurement is that hosted Linux admits every declared test under its ceiling and refuses a probe that reserves its whole ceiling. This deviation expires on 2027-01-15. flyingrobots/keep#243 owns the measurement.
 
 Change a limit only with a new measurement on the profile it applies to.
 
 ### Evidence
 
-The runtime laws are in `xtask/tests/resource_profile_contract.rs`. The declared-set and artifact-report laws are in `declared_set_tests.rs` and `test_executable_tests.rs` under `xtask/src/resource_profile/`. They are tool evidence. They establish nothing about Keep storage.
+The runtime laws are in `xtask/tests/resource_profile_contract.rs`, with the ceiling and stage laws in `resource_profile_contract/ceiling_laws.rs` beside it. The declared-set and artifact-report laws are in `declared_set_tests.rs` and `test_executable_tests.rs` under `xtask/src/resource_profile/`. They are tool evidence. They establish nothing about Keep storage.
 
 | Law | Shows | Where it runs |
 | --- | --- | --- |
@@ -101,6 +111,8 @@ The runtime laws are in `xtask/tests/resource_profile_contract.rs`. The declared
 | `a_declared_ceiling_is_refused_where_it_cannot_be_enforced` | A declared ceiling is refused on a platform that cannot apply it. | Non-Linux only. No hosted job runs it. |
 | `the_stage_refuses_a_ceiling_it_cannot_apply` | The stage refuses by itself, not only through the launcher. | Non-Linux only. No hosted job runs it. |
 | `a_descendant_cannot_raise_the_ceiling_it_inherited` | A process under the ceiling cannot raise the hard limit. | Linux CI only. |
+| `a_descendant_may_keep_the_ceiling_it_inherited` | The positive control: a second stage that keeps the ceiling runs its test. | Linux CI only. |
+| `a_test_flooding_its_output_is_refused_and_names_the_bound` | A test that writes more than 1 MiB to standard output is refused and reported with the bound. | Linux CI and macOS. |
 | `a_failing_test_stays_visible_through_the_profile` | A failing test's own assertion message reaches the diagnostic. | Linux CI and macOS. |
 | `a_name_that_selects_no_test_is_refused_instead_of_admitted` | A launch that runs no test is not counted as a pass. | Linux CI and macOS. |
 | `a_profiled_test_sees_a_cleared_environment_and_scratch_the_launcher_removes` | An ambient variable does not reach the test, and its scratch state is removed. | Linux CI and macOS. |
@@ -115,7 +127,10 @@ These controls are not enforced. Do not describe the profile as providing them.
 - **Small-class denial.** A small test can still use the filesystem, start processes and start threads. The class is a reviewed declaration only. flyingrobots/keep#238 owns the decision.
 - **macOS memory ceiling.** None exists; the command refuses there.
 - **Escaping descendants.** A descendant that leaves the process group, or that closes its inherited output streams and outlives a passing test, is not terminated.
-- **Measured memory peak.** The ceilings are not derived from a measured distribution.
+- **Measured memory peak.** The ceilings are not derived from a measured distribution. This is the accepted deviation above; flyingrobots/keep#243 owns it and it expires on 2027-01-15.
+- **Per-tree memory.** The ceiling is per process. Nothing bounds the sum over a test's children.
+- **Working directory.** Only `TMPDIR` is owned scratch. Writes through relative paths land in the checkout.
+- **Cleanup failure after a deadline.** If killing or reaping the child fails after a timeout, the diagnostic names the test and the process error, not the deadline variant.
 - **Release profile.** Only the debug test executable is profiled.
 - **Suite latency and flake budgets.** No p95 or flake budget is set for this profile.
 - **Classification of a ceiling hit.** A test that survives a refused allocation and then fails is reported as a failed test, without naming the ceiling.

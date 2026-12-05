@@ -5,9 +5,11 @@ use crate::resource_profile::ResourceProfileError;
 use crate::resource_profile::profile_limits::ResourceClass;
 
 const SCOPE: &str = "policy::";
+const DECLARATION: &str = "tools/declared_policy_tests.rs";
 
 fn declared(names: &[&str]) -> Result<DeclaredSet, ResourceProfileError> {
     DeclaredSet::new(
+        DECLARATION,
         names
             .iter()
             .map(|name| DeclaredTest::new((*name).to_owned(), ResourceClass::Small))
@@ -56,7 +58,7 @@ fn a_scoped_test_missing_from_the_declaration_is_refused() -> Result<(), Resourc
 
     assert!(matches!(
         result,
-        Err(ResourceProfileError::DeclaredSetDrift { missing, undeclared })
+        Err(ResourceProfileError::DeclaredSetDrift { declaration: DECLARATION, missing, undeclared })
             if missing.is_empty() && undeclared == ["policy::added", "policy::zulu"]
     ));
     Ok(())
@@ -70,22 +72,26 @@ fn a_declared_test_the_executable_lacks_is_refused() -> Result<(), ResourceProfi
 
     assert!(matches!(
         result,
-        Err(ResourceProfileError::DeclaredSetDrift { missing, undeclared })
+        Err(ResourceProfileError::DeclaredSetDrift { declaration: DECLARATION, missing, undeclared })
             if missing == ["policy::renamed"] && undeclared.is_empty()
     ));
     Ok(())
 }
 
 #[test]
-fn drift_names_every_undeclared_and_absent_test() {
+fn drift_names_the_file_to_edit_the_class_rule_and_every_test() {
     let error = ResourceProfileError::DeclaredSetDrift {
+        declaration: DECLARATION,
         missing: vec![String::from("policy::renamed")],
         undeclared: vec![String::from("policy::added")],
     };
 
     assert_eq!(
         error.to_string(),
-        "the declared test set disagrees with the test executable\n  \
-         undeclared: policy::added\n  declared but absent: policy::renamed"
+        "the declared test set disagrees with the test executable; edit \
+         tools/declared_policy_tests.rs so it names each test once, as small when the test \
+         only computes in memory and as medium when it touches the filesystem, a child \
+         process or the repository\n  undeclared: policy::added\n  declared but absent: \
+         policy::renamed"
     );
 }

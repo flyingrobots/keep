@@ -1,4 +1,6 @@
-//! This module owns typed resource-profile refusals and their diagnostics.
+//! This module owns typed resource-profile refusals.
+
+mod display;
 
 use std::error::Error;
 use std::fmt;
@@ -6,7 +8,6 @@ use std::io;
 use std::time::Duration;
 
 use crate::bounded_process::ProcessError;
-use crate::diagnostic::escaped_controls;
 
 use super::address_space_ceiling::AddressSpaceCeiling;
 use super::test_executable::TestExecutableRefusal;
@@ -24,6 +25,7 @@ pub(crate) enum ResourceProfileError {
     DeadlineExceeded { test: String, deadline: Duration },
     /// The declared set and the tests the executable lists disagree.
     DeclaredSetDrift {
+        declaration: &'static str,
         missing: Vec<String>,
         undeclared: Vec<String>,
     },
@@ -45,6 +47,12 @@ pub(crate) enum ResourceProfileError {
     },
     /// The child succeeded without reporting that the named test ran.
     NoTestExecuted { test: String },
+    /// One captured stream of the profiled child exceeded its retained bound.
+    OutputLimitExceeded {
+        test: String,
+        stream: &'static str,
+        maximum: usize,
+    },
     /// Bounded child execution failed outside a declared limit.
     Process {
         action: &'static str,
@@ -55,6 +63,8 @@ pub(crate) enum ResourceProfileError {
         action: &'static str,
         source: io::Error,
     },
+    /// The profiled child could not be run to a classified outcome.
+    TestProcess { test: String, source: ProcessError },
     /// The test executable could not be built, identified or listed.
     TestExecutable(TestExecutableRefusal),
     /// The profiled test ran and failed; its own output is retained.
@@ -84,7 +94,7 @@ pub(crate) enum ProfileArgument {
 }
 
 impl ProfileArgument {
-    const fn name(self) -> &'static str {
+    pub(super) const fn name(self) -> &'static str {
         match self {
             Self::Ceiling => "ceiling",
             Self::Deadline => "deadline",
@@ -95,7 +105,7 @@ impl ProfileArgument {
         }
     }
 
-    const fn requirement(self) -> &'static str {
+    pub(super) const fn requirement(self) -> &'static str {
         match self {
             Self::Ceiling => "is neither a positive byte count nor `undeclared`",
             Self::Deadline => "is not a positive millisecond count",
@@ -111,130 +121,11 @@ impl fmt::Debug for ResourceProfileError {
     }
 }
 
-impl fmt::Display for ResourceProfileError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::CeilingNotEnforceable { ceiling } => write!(
-                formatter,
-                "a {ceiling} address-space ceiling is not enforceable on this platform"
-            ),
-            Self::CeilingRefused { ceiling, source } => write!(
-                formatter,
-                "the operating system refused a {ceiling} address-space ceiling: {source}"
-            ),
-            Self::DeadlineExceeded { test, deadline } => {
-                exceeded(formatter, test, format_args!("{deadline:?} deadline"))
-            }
-            Self::MemoryCeilingExceeded { test, ceiling } => exceeded(
-                formatter,
-                test,
-                format_args!("{ceiling} address-space ceiling"),
-            ),
-            Self::DeclaredSetDrift {
-                missing,
-                undeclared,
-            } => drift(formatter, missing, undeclared),
-            Self::DuplicateDeclaration { test } => {
-                named(formatter, test)?;
-                formatter.write_str(" is declared more than once")
-            }
-            Self::EmptyDeclaredSet => {
-                formatter.write_str("a resource profile must declare at least one test")
-            }
-            Self::EnvironmentUnavailable { variable } => write!(
-                formatter,
-                "resource-profile environment variable `{variable}` is unavailable"
-            ),
-            Self::InvalidArgument { argument, observed } => {
-                invalid_argument(formatter, *argument, observed.as_deref())
-            }
-            Self::NoTestExecuted { test } => {
-                named(formatter, test)?;
-                formatter.write_str(" did not execute under its resource profile")
-            }
-            Self::Process { action, source } => write!(formatter, "cannot {action}: {source}"),
-            Self::Runner { action, source } => write!(formatter, "cannot {action}: {source}"),
-            Self::TestExecutable(refusal) => write!(formatter, "{refusal}"),
-            Self::TestFailed {
-                test,
-                code,
-                stdout,
-                stderr,
-            } => failed(formatter, test, *code, stdout, stderr),
-        }
-    }
-}
-
-fn exceeded(
-    formatter: &mut fmt::Formatter<'_>,
-    test: &str,
-    limit: fmt::Arguments<'_>,
-) -> fmt::Result {
-    named(formatter, test)?;
-    write!(formatter, " exceeded its {limit}")
-}
-
-fn named(formatter: &mut fmt::Formatter<'_>, test: &str) -> fmt::Result {
-    formatter.write_str("test `")?;
-    escaped_controls(formatter, test)?;
-    formatter.write_str("`")
-}
-
-fn drift(
-    formatter: &mut fmt::Formatter<'_>,
-    missing: &[String],
-    undeclared: &[String],
-) -> fmt::Result {
-    formatter.write_str("the declared test set disagrees with the test executable")?;
-    for test in undeclared {
-        formatter.write_str("\n  undeclared: ")?;
-        escaped_controls(formatter, test)?;
-    }
-    for test in missing {
-        formatter.write_str("\n  declared but absent: ")?;
-        escaped_controls(formatter, test)?;
-    }
-    Ok(())
-}
-
-fn invalid_argument(
-    formatter: &mut fmt::Formatter<'_>,
-    argument: ProfileArgument,
-    observed: Option<&str>,
-) -> fmt::Result {
-    let Some(observed) = observed else {
-        return write!(formatter, "resource-profile {} is missing", argument.name());
-    };
-    write!(formatter, "resource-profile {} `", argument.name())?;
-    escaped_controls(formatter, observed)?;
-    write!(formatter, "` {}", argument.requirement())
-}
-
-/// Renders the failing test's own streams verbatim, because a meaningful
-/// failure is a multi-line assertion report that escaping would destroy.
-fn failed(
-    formatter: &mut fmt::Formatter<'_>,
-    test: &str,
-    code: Option<i32>,
-    stdout: &str,
-    stderr: &str,
-) -> fmt::Result {
-    named(formatter, test)?;
-    match code {
-        Some(code) => write!(formatter, " failed with exit code {code}")?,
-        None => formatter.write_str(" was terminated by a signal")?,
-    }
-    write!(
-        formatter,
-        "\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
-    )
-}
-
 impl Error for ResourceProfileError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::CeilingRefused { source, .. } | Self::Runner { source, .. } => Some(source),
-            Self::Process { source, .. } => Some(source),
+            Self::Process { source, .. } | Self::TestProcess { source, .. } => Some(source),
             Self::CeilingNotEnforceable { .. }
             | Self::DeadlineExceeded { .. }
             | Self::DeclaredSetDrift { .. }
@@ -244,6 +135,7 @@ impl Error for ResourceProfileError {
             | Self::InvalidArgument { .. }
             | Self::MemoryCeilingExceeded { .. }
             | Self::NoTestExecuted { .. }
+            | Self::OutputLimitExceeded { .. }
             | Self::TestFailed { .. } => None,
             Self::TestExecutable(refusal) => refusal.source(),
         }
