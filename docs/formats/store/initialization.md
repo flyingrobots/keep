@@ -161,17 +161,24 @@ Refusals carry their evidence as `StoreInitializationRefusal`:
 A classification that the filesystem failed is not a refusal. It proves
 neither that the root is a prefix nor that it is not, so it returns
 `StoreInitializationError::Io` at `ObservePrefix` with the filesystem's error
-as its source. Marker-link verification applies the rule to each name in two
-observations. It first reads the entry's kind without following it. An entry
-that is not a regular file, such as a symbolic link or a directory named
-`FORMAT`, is a demonstrated fact about the namespace and is
-`MarkerLinkMismatch`. It then opens and reads the entry. A failed kind
-observation, open, metadata read, or read is indeterminate and is the I/O
-failure, as is an open that fails because the entry changed after its kind was
-observed. Nothing is retried. The failure is returned before any later phase
-runs. At the first classification the root is untouched. At the second,
-nothing follows the lock phase. A retry classifies the root again.
-`initialization_marker_link_tests` holds the laws for both outcomes.
+as its source.
+
+Marker-link verification applies the rule to `FORMAT.next` and to `FORMAT`,
+each in two observations. It first reads the entry's kind without following
+it, before any open of that name. An entry that is not a regular file, such as
+a symbolic link or a directory at either name, is a demonstrated fact about
+the namespace and is `MarkerLinkMismatch`. It then opens and reads the entry.
+A failed kind observation, open, metadata read, or read is indeterminate and
+is the I/O failure, as is an open that fails because the entry changed after
+its kind was observed. Nothing is retried. A name that vanishes between the
+root listing and its verification is also the I/O failure, with `NotFound`:
+the listing no longer holds, and what replaced it was not observed.
+
+The failure is returned before any later phase runs. At the first
+classification the root is untouched. At the second, nothing follows the lock
+phase. A retry classifies the root again. `initialization_marker_link_tests`
+holds the laws for both outcomes. Its permission laws cannot run as root and
+fail there.
 
 The marker-linked state admits a populated committed namespace, not only an
 empty one. Process death cannot produce one, because admission refuses
