@@ -41,6 +41,7 @@ fn published_snapshot(
             CatalogRestartByteLimit::new(1_048_576)?,
         ),
         ReaderAttemptLimit::DEFAULT,
+        crate::StoreExpectation::NoExpectation,
     )?;
     Ok((sandbox, snapshot, anchor))
 }
