@@ -1,0 +1,13 @@
+diff --git a/src/adapters/segment_identity_index.rs b/src/adapters/segment_identity_index.rs
+index 5f091b0e..159408f2 100644
+--- a/src/adapters/segment_identity_index.rs
++++ b/src/adapters/segment_identity_index.rs
+@@ -55,7 +55,7 @@ fn refuse_duplicate(coordinates: &[IdentityCoordinate]) -> Result<(), SegmentRea
+                 first_index: first.record_index,
+                 duplicate_index: duplicate.record_index,
+                 first_offset: first.offset,
+-                duplicate_offset: duplicate.offset,
++                duplicate_offset: first.offset,
+             });
+         }
+     }

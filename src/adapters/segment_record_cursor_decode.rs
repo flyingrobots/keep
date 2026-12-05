@@ -28,6 +28,9 @@ pub(super) fn decode(
     let header = decode_header(remaining, record_index, offset)?;
     let complete = complete_record_bytes(remaining, header, record_index, offset)?;
     let record = admit_record(complete.encoded, record_index, offset, policy)?;
+    // Test builds only: the one observation of scan work behind KEEP-CATALOG-004.
+    #[cfg(test)]
+    super::segment_scan_meter::record_decoded(record.identity(), offset, complete.host_length);
     Ok(DecodedRecord {
         record,
         host_length: complete.host_length,
