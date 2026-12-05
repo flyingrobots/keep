@@ -159,7 +159,6 @@ mod framed_blake3;
 mod gc;
 mod layout_decode_error;
 mod layout_decode_error_display;
-mod layout_decode_policy;
 mod layout_encode_error;
 mod layout_header_decoder;
 mod layout_id_binary;

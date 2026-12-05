@@ -65,7 +65,6 @@ pub use super::filesystem_store_record_refusal::StoreRecordRefusal;
 pub use super::filesystem_writer_lock::FilesystemWriterLock;
 pub use super::gc::*;
 pub use super::layout_decode_error::LayoutDecodeError;
-pub use super::layout_decode_policy::LayoutDecodePolicy;
 pub use super::layout_encode_error::LayoutEncodeError;
 pub use super::layout_id_binary_error::LayoutIdBinaryParseError;
 pub use super::layout_id_text_error::LayoutIdTextParseError;

@@ -1,14 +1,14 @@
 //! Bounded parse, validate, and admit pipeline for flat layouts.
 
+use super::LayoutDecodeError;
 use super::layout_header_decoder::{DecodedHeader, decode_header};
 use super::layout_record_format::{
     CHECKSUM_LENGTH, ENTRY_WIDTH, HEADER_LENGTH, PROFILE_HASH_ALGORITHM, PROFILE_IDENTITY_VERSION,
     calculate_layout_id, record_checksum,
 };
 use super::layout_record_framing::{ValidatedFraming, validate_framing};
-use super::{LayoutDecodeError, LayoutDecodePolicy};
 use crate::BlobId;
-use crate::layout::{AdmittedLayout, LayoutValidationError};
+use crate::layout::{AdmittedLayout, LayoutDecodePolicy, LayoutValidationError};
 use crate::profile::{RegisteredStorageProfile, StorageProfileId};
 
 pub(super) fn decode_layout(

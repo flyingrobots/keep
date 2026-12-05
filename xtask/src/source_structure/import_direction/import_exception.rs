@@ -29,16 +29,14 @@ const fn inward_move(file: &'static str, name: &'static str) -> ImportException 
 }
 
 /// The adapter-owned names governed modules name on `main`, sorted.
-pub(super) const IMPORT_EXCEPTIONS: [ImportException; 13] = [
+pub(super) const IMPORT_EXCEPTIONS: [ImportException; 11] = [
     inward_move("src/reference/ingestion_error.rs", "LayoutEncodeError"),
     inward_move("src/reference/mod.rs", "RangeReadError"),
     inward_move("src/reference/mod.rs", "ReconstructionError"),
     inward_move("src/reference/port.rs", "RangeReadError"),
     inward_move("src/reference/port.rs", "ReconstructionError"),
-    inward_move("src/reference/range_read.rs", "LayoutDecodePolicy"),
     inward_move("src/reference/range_read.rs", "RangeReadError"),
     inward_move("src/reference/range_read_tests.rs", "RangeReadError"),
-    inward_move("src/reference/reconstruction.rs", "LayoutDecodePolicy"),
     inward_move("src/reference/reconstruction.rs", "ReconstructionError"),
     inward_move(
         "src/reference/reconstruction_tests.rs",

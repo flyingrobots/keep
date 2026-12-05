@@ -5,6 +5,7 @@
 //! policy remain outside this module.
 
 mod admitted;
+mod decode_policy;
 mod decoded_admission;
 mod entry;
 mod entry_limit;
@@ -22,6 +23,7 @@ pub use admitted::AdmittedLayout;
     reason = "the reference adapter consumes this domain admission law"
 )]
 pub(crate) use admitted::check_entry_limit;
+pub use decode_policy::LayoutDecodePolicy;
 pub use entry::LayoutEntry;
 pub use entry_limit::{LayoutEntryLimit, LayoutEntryLimitError};
 pub use id::LayoutId;

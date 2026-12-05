@@ -1,6 +1,6 @@
 //! Explicit bounded layout-decoding policy.
 
-use crate::layout::{LayoutEntryLimit, LayoutId};
+use super::{LayoutEntryLimit, LayoutId};
 
 /// Caller-selected resource and identity requirements for layout decoding.
 ///

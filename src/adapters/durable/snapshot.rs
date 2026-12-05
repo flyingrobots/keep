@@ -9,10 +9,10 @@ use super::{
 };
 use crate::adapters::{
     AdmittedSegmentRecord, CatalogRestartPolicy, CatalogSnapshot, FilesystemRetentionSnapshot,
-    LayoutDecodePolicy, ReaderAttemptLimit, SegmentRecordIdentity, StoreExpectation,
+    ReaderAttemptLimit, SegmentRecordIdentity, StoreExpectation,
 };
 use crate::authenticated_read::{ChunkSource, read_admitted, reconstruct_admitted};
-use crate::{AdmittedLayout, BlobId, ByteRange, ChunkId, LayoutId};
+use crate::{AdmittedLayout, BlobId, ByteRange, ChunkId, LayoutDecodePolicy, LayoutId};
 
 /// One consistent, fenced view of a store.
 ///
