@@ -172,3 +172,21 @@ impl Execution<'_, '_, '_> {
 fn reopen(root: &Dir) -> Result<MarkerStage, Error> {
     MarkerStage::reopen(root).map_err(|source| Error::io(Phase::ObservePrefix, source))
 }
+
+/// Resumes from `prefix` as if the locked classification had just returned it.
+///
+/// A law uses this to change the root after that classification and before
+/// resume re-verifies it, a window no public entry point exposes.
+#[cfg(test)]
+pub(super) fn resume_classified(
+    root: &Dir,
+    observer: PhaseObserver<'_>,
+    prefix: Prefix,
+) -> Result<(), Error> {
+    Execution {
+        root,
+        observer,
+        synchronize_root: &mut entries::synchronize_root,
+    }
+    .resume(prefix)
+}
