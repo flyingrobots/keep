@@ -1161,8 +1161,10 @@ quarantines, or rewrites physical state.
   - **Dependencies:** none for the reference store; F-19 for
     snapshot-bound depths.
 - [ ] T-21.2 Permanent corruption matrix over every durable structural
-  field — Planned on `main`, where the Worldline capability
-  `keep.verification.precise-refusal/v1` is still `declared-future`. The
+  field — Planned on `main`. The Worldline capability
+  `keep.verification.precise-refusal/v1` is `required` from #361 for its
+  four refusal classes over the Worldline store; this box stays open until
+  the per-field ledgers are asserted through reports (#115). The
   following exists only on the archived #107 branch
   (`feature/roadmap-m4-tasks` at `57b6c37`; salvage tracked in the #107 salvage ledger):
   `conformance/segment-store/v1/mutations.tsv` (105 rows) and
