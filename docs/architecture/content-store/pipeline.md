@@ -53,8 +53,8 @@ destination holds its own staging scratch.
 
 ## Evidence
 
-- `src/reference/pipeline_law_tests.rs`: every verified slice reaches the sink
-  in order; ranges transfer exactly; a window of one acknowledges every
+- `src/adapters/reference/pipeline_law_tests.rs`: every verified slice
+  reaches the sink in order; ranges transfer exactly; a window of one acknowledges every
   segment; a sink that fails mid-window and a cancellation each yield no
   receipt while the partial prefix is exactly what the sink applied; copy
   between reference stores round-trips; an absent layout and a staging
