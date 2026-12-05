@@ -93,11 +93,18 @@ process created:
 | A file or working directory open on the volume | `couldn't unmount "diskN" - Resource busy` | Still mounted |
 | The image's device node open, nothing open on the volume | `couldn't eject "diskN" - Resource busy` | Unmounted, image still attached |
 
-The hosted message is the second. So the volume had unmounted, which a descriptor
-held by the law would have prevented: the law's own handles were released. The
-writer and the snapshot have no close method, and dropping them closes their
-descriptors before the detach. A handle deliberately leaked in the law fails it
-with the first message and `lsof` naming the test process.
+The hosted message is the second. A holder of the device node is sufficient to
+produce it; that it is the only way to produce it is not shown. The message does
+show that the volume had unmounted, which a descriptor held by the law would have
+prevented: the law's own handles were released. The writer and the snapshot have
+no close method, and dropping them closes their descriptors before the detach. A
+handle deliberately leaked in the law fails it with the first message and `lsof`
+naming the test process.
+
+Locally the eject refusal names the whole-image device and the unmount refusal
+names the synthesized APFS container. The hosted message named `disk5`, and the
+hosted runner's device layout is unknown, so the device name does not by itself
+confirm which step refused; the wording does.
 
 **Not determined:** which process held the device node on the hosted runner. The
 law opens no device node, so the holder was outside it. Spotlight, `fseventsd`
@@ -108,8 +115,11 @@ refusal did not occur in 70 local runs of the unchanged law from a fresh attach,
 assumed, not shown, for the hosted macOS 15.
 
 The harness therefore **mitigates** the refusal and does not remove its cause.
-`tests/darwin_volume_reattach/volume_detach.rs` owns the protocol:
+`tests/darwin_volume_reattach/volume_detach.rs` owns the protocol, and
+`detach_refusal.rs` the classification:
 
+- Not the busy exit status (16, observed for both busy refusals): fail at once as
+  unclassified, with the `hdiutil info` report, whatever state the image is in.
 - Unmount refused: fail at once, with the arguments, `hdiutil`'s standard error
   and what `lsof` lists on the mount point. No retry, so a leaked handle cannot
   be waited out.
@@ -120,18 +130,42 @@ The harness therefore **mitigates** the refusal and does not remove its cause.
   device nodes, so a passing hosted run still shows it. `lsof` lists only the
   runner user's processes; an empty list does not show the device was free.
 
-Four laws in `volume_detach_laws.rs` hold a device node or a file open and require
-this behaviour; they are inert without the occupier image. With the harness's
-unfixed behaviour behind the same interface, all four fail, and the held-device
-law prints the hosted message. After the change, all six laws of the test binary
-passed 40 consecutive debug runs and 30 consecutive release runs locally, each
-from a freshly attached volume. No eject was refused in those runs, so they show
-no regression and do not show the mitigation working against the hosted holder.
-The hosted job has not yet shown 20 consecutive passes.
+Three laws in `volume_detach_laws.rs` hold a device node or a file open and
+require this behaviour; they are inert without the occupier image. A fourth runs
+on every macOS run, holds nothing, and requires a failed invocation to report its
+arguments and standard error. A fifth classifies constructed failures and
+requires the busy status. With the harness's unfixed behaviour behind the same
+interface, the first four fail, and the held-device law prints the hosted
+message.
 
-One run in about 80 of the held-file law reported the refusal as unclassified:
-the `hdiutil info` report read after the refusal did not yield the image's
-devices. It did not recur in 95 later runs. The error now carries that report.
+Every law that attaches the occupier does so inside
+`image_session::with_attached`. It refuses an occupier that is already attached,
+naming the image, and releases the image after the body whatever the body
+returned, through the same bounded eject wait. The reattachment law checks the
+same precondition before it detaches the scratch volume, and asserts only after
+the occupier is released. Two laws in `image_session_laws.rs` require a failing
+body to leave nothing attached and a pre-attached image to be refused. A panic
+inside a body would still skip the release, so bodies return observations and
+do not assert.
+
+An independent review ran a background process that opened the occupier's `s1`
+device node for about a second each time the image appeared. The first version
+of the image laws detached their own images with one unretried call and failed
+under it. Reproduced here: with that cleanup, the laws failed 3 runs in 3. After
+the change, all nine laws of the test binary passed 12 consecutive runs under
+the same holder, which held 68 times and caused 62 reported eject refusals, none
+past a second attempt. This is a holder of one second that this user created;
+it does not show the bound suffices for the hosted holder. Without the holder,
+all nine laws passed 20 consecutive debug runs and 20 consecutive release runs,
+each from a freshly attached volume. The hosted job has not yet shown 20
+consecutive passes.
+
+Every forced refusal reads the `hdiutil info` report to classify it. One run in
+about 80 of the held-file law reported its refusal as unclassified: the report
+read after the refusal did not yield the image's devices. It is unexplained. It
+did not recur in 95 later local runs, nor in the reviewer's 205 forced refusals.
+It fails closed: an unclassified refusal is an error, never a wait, and the error
+carries the report it was judged from.
 
 ### The renumbering oracle's precondition
 
