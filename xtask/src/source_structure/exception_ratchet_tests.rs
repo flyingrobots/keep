@@ -8,6 +8,7 @@
 //! a case changes.
 
 use std::collections::BTreeSet;
+use std::io;
 use std::path::Path;
 
 use super::super::architectural_exception::{
@@ -15,7 +16,9 @@ use super::super::architectural_exception::{
     is_decision_record_path,
 };
 use super::super::exception_register::ARCHITECTURAL_EXCEPTIONS;
-use super::{EXCEPTION_CEILING, ExceptionRatchetError, hold};
+use super::super::source_inventory::select;
+use super::{EXCEPTION_CEILING, ExceptionRatchetError, decision_records, hold};
+use crate::git_inventory::GitPath;
 
 const APPROVING_ADR: &str = "docs/adr/0004-hexagonal-boundary-architecture.md";
 
@@ -43,27 +46,32 @@ fn approved() -> BTreeSet<String> {
 }
 
 /// The numbered decision records in the checkout this test was built from.
-fn committed_decision_records() -> BTreeSet<String> {
+fn committed_decision_records() -> io::Result<BTreeSet<String>> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/adr");
-    std::fs::read_dir(directory)
-        .expect("the checkout holds docs/adr")
-        .map(|entry| entry.expect("docs/adr entries are readable").file_name())
-        .filter_map(|name| name.to_str().map(|name| format!("docs/adr/{name}")))
-        .filter(|path| is_decision_record_path(path))
-        .collect()
+    let mut records = BTreeSet::new();
+    for entry in std::fs::read_dir(directory)? {
+        let name = entry?.file_name();
+        records.extend(
+            name.to_str()
+                .map(|name| format!("docs/adr/{name}"))
+                .filter(|path| is_decision_record_path(path)),
+        );
+    }
+    Ok(records)
 }
 
 /// The committed register is the subject. Its decision records are read
 /// from the checkout, and the hexagonal-boundary record is required among
 /// them so an empty or misread directory cannot pass as a witness.
 #[test]
-fn the_committed_register_is_held_by_its_hand_written_ceiling() {
-    let records = committed_decision_records();
+fn the_committed_register_is_held_by_its_hand_written_ceiling() -> io::Result<()> {
+    let records = committed_decision_records()?;
     assert!(records.contains(APPROVING_ADR), "{records:?}");
     assert_eq!(
         hold(ARCHITECTURAL_EXCEPTIONS, EXCEPTION_CEILING, &records),
         Ok(())
     );
+    Ok(())
 }
 
 #[test]
@@ -184,5 +192,29 @@ fn the_order_diagnostic_names_both_neighbours() {
         "architectural exception register is not strictly sorted by file and name: \
          `ReconstructionError` in `src/store/port.rs` is listed directly before \
          `RangeReadError` in `src/store/port.rs`"
+    );
+}
+
+/// Oracle: of the four inventoried paths, only the first is a numbered
+/// record directly in `docs/adr`. The directory's index, a record under a
+/// subdirectory and a page elsewhere must not satisfy an approving record.
+#[test]
+fn only_numbered_records_in_the_decision_record_directory_are_harvested() {
+    let inventoried = [
+        APPROVING_ADR,
+        "docs/adr/README.md",
+        "docs/adr/drafts/0099-unreviewed.md",
+        "docs/architecture/0004-hexagonal-boundary-architecture.md",
+    ];
+    let present = inventoried
+        .iter()
+        .map(|path| GitPath::new(path.as_bytes().to_vec()))
+        .collect();
+    let inventory = select(&present, &BTreeSet::new());
+    assert_eq!(
+        inventory
+            .map(|inventory| decision_records(&inventory.executable_candidates))
+            .map_err(|error| error.to_string()),
+        Ok(approved())
     );
 }

@@ -233,7 +233,17 @@ fn exceptions_disagree(
     for exception in stale {
         quoted(formatter, "; stale exception: ", exception.scope.file)?;
         quoted(formatter, " no longer names ", exception.scope.name)?;
-        write!(formatter, " (owner {})", exception.owner)?;
+        let fields = [
+            (" (owner ", exception.owner),
+            (", retirement issue ", exception.retirement_issue),
+            (", approved by ", exception.approving_adr),
+            (", rationale: ", exception.rationale),
+        ];
+        for (label, field) in fields {
+            formatter.write_str(label)?;
+            escaped_controls(formatter, field)?;
+        }
+        formatter.write_str(")")?;
     }
     Ok(())
 }

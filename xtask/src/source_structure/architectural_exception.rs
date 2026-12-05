@@ -9,14 +9,9 @@
 //! refused here with a typed [`ExceptionRecordError`]. The law performs no
 //! network access: it does not ask whether the retirement issue is open.
 
-#![allow(
-    dead_code,
-    unused_variables,
-    reason = "the laws land red; the next commit implements them"
-)]
-
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
 
 use crate::diagnostic::escaped_controls;
 use xtask::protocol_admission::posix_relative_path;
@@ -84,7 +79,42 @@ impl ArchitecturalException {
     /// Holds every field to its form, and the approving record to a file in
     /// `present`, the repository-relative paths the repository holds.
     pub(super) fn admit(&self, present: &BTreeSet<String>) -> Result<(), ExceptionRecordError> {
-        Ok(())
+        let checks = [
+            (
+                is_one_source_file(self.scope.file),
+                ExceptionRecordRefusal::ScopeNotOneFile,
+            ),
+            (
+                is_one_name(self.scope.name),
+                ExceptionRecordRefusal::ScopeNotOneName,
+            ),
+            (is_login(self.owner), ExceptionRecordRefusal::OwnerNotALogin),
+            (
+                !self.rationale.trim().is_empty(),
+                ExceptionRecordRefusal::RationaleMissing,
+            ),
+            (
+                is_issue_reference(self.retirement_issue),
+                ExceptionRecordRefusal::RetirementIssueMalformed,
+            ),
+            (
+                is_decision_record_path(self.approving_adr),
+                ExceptionRecordRefusal::DecisionRecordMisplaced,
+            ),
+            (
+                present.contains(self.approving_adr),
+                ExceptionRecordRefusal::DecisionRecordMissing,
+            ),
+        ];
+        checks
+            .into_iter()
+            .find(|(holds, _)| !holds)
+            .map_or(Ok(()), |(_, refusal)| {
+                Err(ExceptionRecordError {
+                    exception: *self,
+                    refusal,
+                })
+            })
     }
 }
 
@@ -109,7 +139,7 @@ fn is_slug(slug: &str) -> bool {
 
 fn is_one_source_file(file: &str) -> bool {
     posix_relative_path(file).is_ok()
-        && file.ends_with(".rs")
+        && Path::new(file).extension().is_some_and(|kind| kind == "rs")
         && !file
             .chars()
             .any(|character| character.is_whitespace() || PATTERN_CHARACTERS.contains(&character))
@@ -153,7 +183,50 @@ fn is_issue_reference(reference: &str) -> bool {
 
 impl fmt::Display for ExceptionRecordError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Ok(())
+        let exception = &self.exception;
+        quoted(
+            formatter,
+            "architectural exception for ",
+            exception.scope.name,
+        )?;
+        quoted(formatter, " in ", exception.scope.file)?;
+        match self.refusal {
+            ExceptionRecordRefusal::ScopeNotOneFile => {
+                formatter.write_str(" does not cover exactly one Rust source file")
+            }
+            ExceptionRecordRefusal::ScopeNotOneName => {
+                formatter.write_str(" does not cover exactly one name")
+            }
+            ExceptionRecordRefusal::OwnerNotALogin => {
+                quoted(formatter, " has the owner ", exception.owner)?;
+                formatter.write_str(", which is not one GitHub login")
+            }
+            ExceptionRecordRefusal::RationaleMissing => formatter.write_str(" states no rationale"),
+            ExceptionRecordRefusal::RetirementIssueMalformed => {
+                quoted(
+                    formatter,
+                    " has the retirement issue ",
+                    exception.retirement_issue,
+                )?;
+                formatter.write_str(", which is not written `owner/repo#N`")
+            }
+            ExceptionRecordRefusal::DecisionRecordMisplaced => {
+                quoted(
+                    formatter,
+                    " names the decision record ",
+                    exception.approving_adr,
+                )?;
+                formatter.write_str(", which is not written `docs/adr/NNNN-slug.md`")
+            }
+            ExceptionRecordRefusal::DecisionRecordMissing => {
+                quoted(
+                    formatter,
+                    " names the decision record ",
+                    exception.approving_adr,
+                )?;
+                formatter.write_str(", which the repository does not hold")
+            }
+        }
     }
 }
 
