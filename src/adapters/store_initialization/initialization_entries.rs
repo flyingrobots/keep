@@ -57,6 +57,11 @@ impl MarkerStage {
         Ok(stage)
     }
 
+    /// The inode the stage was created or admitted as.
+    pub(super) const fn identity(&self) -> EntryIdentity {
+        self.identity
+    }
+
     /// Synchronizes the stage's bytes and reverifies its name, bytes, and inode.
     pub(super) fn synchronize(&self, root: &Dir) -> io::Result<()> {
         self.file.sync_all()?;

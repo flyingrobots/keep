@@ -14,7 +14,7 @@ use super::initialization_reader_fence::admit_reader_fence;
 use super::{
     StoreInitializationBoundary as Boundary, StoreInitializationDirectory as Directory,
     StoreInitializationError as Error, StoreInitializationPhase as Phase,
-    StoreInitializationPrefix as Prefix, initialization_observation,
+    StoreInitializationPrefix as Prefix, initialization_marker_link, initialization_observation,
 };
 use crate::adapters::FilesystemWriterLock;
 
@@ -135,9 +135,10 @@ impl Execution<'_, '_, '_> {
             }
             Prefix::MarkerLinked => {
                 let stage = reopen(self.root)?;
-                stage
-                    .verify_linked(self.root)
-                    .map_err(|source| Error::io(Phase::ObservePrefix, source))?;
+                // The rule of the locked classification, applied again to the
+                // stage just reopened: a mismatch is a refusal, a failed check
+                // an I/O failure.
+                initialization_marker_link::verify_link(self.root, stage.identity())?;
                 return self.commit(stage);
             }
         };

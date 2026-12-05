@@ -22,12 +22,15 @@ use crate::adapters::CanonicalStoreFormatMarker;
 use crate::adapters::filesystem_directory::FilesystemDirectory;
 use crate::adapters::filesystem_test_sandbox::TestDirectory;
 
-type Boundaries = Arc<Mutex<Vec<(Phase, Boundary)>>>;
+type Boundaries = Vec<(Phase, Boundary)>;
+
+/// What resume returned and every boundary it notified.
+type Resumed = (Result<(), Error>, Boundaries);
 
 /// Resumes `root` from `MarkerLinked`, recording every phase boundary.
-fn resume_linked(root: &Path) -> TestResult<(Result<(), Error>, Vec<(Phase, Boundary)>)> {
+fn resume_linked(root: &Path) -> TestResult<Resumed> {
     let directory = FilesystemDirectory::open_ambient_dir(root, cap_std::ambient_authority())?;
-    let record: Boundaries = Arc::new(Mutex::new(Vec::new()));
+    let record: Arc<Mutex<Boundaries>> = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&record);
     let mut observer = move |phase, boundary| {
         sink.lock()

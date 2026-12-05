@@ -174,6 +174,13 @@ its kind was observed. Nothing is retried. A name that vanishes between the
 root listing and its verification is also the I/O failure, with `NotFound`:
 the listing no longer holds, and what replaced it was not observed.
 
+Resume from the marker-linked prefix reopens `FORMAT.next` and verifies the
+link again under the same rule, because the root can change after the locked
+classification. A demonstrated disagreement found there is
+`MarkerLinkMismatch`, and a verification the filesystem failed is the I/O
+failure at `ObservePrefix` with its source. Either returns before
+`SynchronizeRootAfterMarker` and mutates nothing.
+
 The failure is returned before any later phase runs. At the first
 classification the root is untouched. At the second, nothing follows the lock
 phase. A retry classifies the root again. `initialization_marker_link_tests`

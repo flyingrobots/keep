@@ -28,19 +28,30 @@ use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 /// disagreement, so it is [`Error::Io`] at `ObservePrefix` with the
 /// filesystem's error as its source.
 pub(super) fn observe_linked(root: &Dir) -> Result<Prefix, Error> {
-    let canonical = CanonicalStoreFormatMarker::version_two();
     // Every open of either name is preceded by its own kind observation,
     // this first open of the stage included.
     require_regular_marker(root, names::MARKER_STAGE)?;
     let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
     let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
+    verify_link(root, identity)?;
+    names::admit_linked_namespace(root).map_err(observation)?;
+    Ok(Prefix::MarkerLinked)
+}
+
+/// Requires `FORMAT.next` and `FORMAT` to name the canonical marker inode `identity`.
+///
+/// The rule of [`observe_linked`]: a demonstrated disagreement is
+/// [`Refusal::MarkerLinkMismatch`]; a check the filesystem failed is
+/// [`Error::Io`] at `ObservePrefix` with its source. Resume applies it again
+/// to the stage it reopened.
+pub(super) fn verify_link(root: &Dir, identity: EntryIdentity) -> Result<(), Error> {
+    let canonical = CanonicalStoreFormatMarker::version_two();
     for name in [names::MARKER_STAGE, names::MARKER] {
         require_regular_marker(root, name)?;
         exact_record::verify_named(root, name, canonical.encoded(), identity)
             .map_err(link_verification)?;
     }
-    names::admit_linked_namespace(root).map_err(observation)?;
-    Ok(Prefix::MarkerLinked)
+    Ok(())
 }
 
 /// Refuses a marker name observed, without following it, not to be a regular file.
