@@ -127,3 +127,15 @@ describe:
 - security implications.
 
 Do not mix semantic changes with unrelated refactoring.
+
+### Changelog
+
+Write an optional `## Changelog` section, last in the pull request
+description, as a paragraph or a list describing the user-visible change.
+Leave it out when there is none; a missing or empty section adds no entry.
+
+Never edit `CHANGELOG.md`. The `PR Changelog` check refuses a pull request
+that changes it, and only the release command, `cargo xtask changelog
+release`, writes it from the sections of the pull requests merged since the
+last release. The release reads each description as it stands at release
+time, so a section edited after the merge is the one that is released.
