@@ -46,9 +46,19 @@ Oracle-repair receipt: under both mutants the deleted `catalog_admission_does_no
 
 ## Execution profile
 
-Rust 1.96.0, macOS (Darwin 27, arm64), debug and release test profiles, no feature gate. The laws consult no clock, random source, filesystem, network, thread or sleep, and enumerate fixed inputs, so there is no seed, no variance and no timing threshold. This is a deterministic count, not a performance experiment; it says nothing about elapsed time. Replay with the command above; every assertion names its packing, supply order or selection. The laws ran ten consecutive times in each profile without failure. The repository's Docker Linux profile was not run for this record; hosted CI on the pull request head is the Linux receipt.
+Rust 1.96.0, macOS (Darwin 27, arm64), debug and release test profiles, no feature gate. The laws consult no clock, random source, filesystem, network, thread or sleep, and enumerate fixed inputs, so there is no seed, no variance and no timing threshold. This is a deterministic count, not a performance experiment; it says nothing about elapsed time. The laws ran ten consecutive times in each profile without failure. The repository's Docker Linux profile was not run for this record. By the owner's decision for #168, the hosted `Rust quality gates` run on the pull request head, which runs the debug and release suites on Linux, stands in for the Docker checks and is the Linux receipt; the pull request records the run and the head it ran on.
 
-Ordinary Cargo execution does not enforce per-test time, memory or filesystem ceilings, as [the enforcement profile](../testing/enforcement.md) records. This record does not close or waive that gap.
+## Ceilings
+
+Proposed: small size, one process and one thread per law, memory only, no filesystem or network, milliseconds per law. Enforced: none of these. Ordinary Cargo execution does not enforce per-test time, memory or filesystem ceilings, as [the enforcement profile](../testing/enforcement.md) records. This record does not close or waive that gap.
+
+## Replay
+
+Run `cargo test -p keep --lib --locked scan_cost`, adding `--release` for optimized execution. The inputs are enumerated in the source, so there is no seed or schedule to record and no reducer; every assertion names its packing, supply order or selection, which identifies the failing case directly. No counterexample was found in the unmutated implementation, so none is committed.
+
+## Failure model
+
+Not applicable. Admission reads borrowed memory and writes nothing: there is no persisted state to observe, no fault to inject, and no process-death or power-loss assumption, so no fault matrix exists for this claim.
 
 ## Limits and blind spots
 
