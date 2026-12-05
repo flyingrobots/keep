@@ -3,7 +3,7 @@
 use super::filesystem_retention_test_fixture::{
     ROOT_HEX, fixture, initial_preparation, open_authority, root_pool_path,
 };
-use crate::adapters::filesystem_exact_record::{ExactRecordError, ExactRecordRefusal};
+use crate::adapters::filesystem_exact_record::ExactRecordRefusal;
 use crate::{
     AdmittedRetentionRoot, CatalogRestartByteLimit, CatalogRestartPolicy,
     FilesystemRetentionSnapshot, FilesystemRetentionSnapshotError, ReaderAttemptLimit,
@@ -52,17 +52,14 @@ fn a_selected_root_symlink_is_typed_corruption() -> Result<(), Box<dyn Error>> {
             VerificationSource::Retention(FilesystemRetentionSnapshotError::Root { source }) => {
                 source
                     .get_ref()
-                    .and_then(|source| source.downcast_ref::<ExactRecordError>())
+                    .and_then(|source| source.downcast_ref::<ExactRecordRefusal>())
             }
             _ => None,
         },
         _ => None,
     };
     assert!(
-        matches!(
-            actual,
-            Some(ExactRecordError::Refused(ExactRecordRefusal::KindOrLength))
-        ),
+        matches!(actual, Some(ExactRecordRefusal::KindOrLength)),
         "selected symlink must retain typed kind corruption: {error:?}"
     );
     Ok(())

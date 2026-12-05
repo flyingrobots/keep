@@ -30,13 +30,13 @@ fn a_mesh_of_mutual_globs_is_refused_at_the_lookup_budget() {
         observed(&[
             ("src/layout.rs", &layout),
             (
-                "src/reference.rs",
+                "src/pipeline.rs",
                 "fn f(_: crate::layout::q0::Missing) {}\n"
             )
         ]),
         names(&[(
             "refused",
-            "resolving `crate::layout::q0::Missing` in `src/reference.rs` takes more \
+            "resolving `crate::layout::q0::Missing` in `src/pipeline.rs` takes more \
              than 1000 lookups"
         )])
     );
@@ -48,11 +48,11 @@ fn a_mesh_of_mutual_named_reexports_is_refused_at_the_lookup_budget() {
     assert_eq!(
         observed(&[
             ("src/layout.rs", &layout),
-            ("src/reference.rs", "use crate::layout::q0::Shared;\n")
+            ("src/pipeline.rs", "use crate::layout::q0::Shared;\n")
         ]),
         names(&[(
             "refused",
-            "resolving `crate::layout::q0::Shared` in `src/reference.rs` takes more \
+            "resolving `crate::layout::q0::Shared` in `src/pipeline.rs` takes more \
              than 1000 lookups"
         )])
     );

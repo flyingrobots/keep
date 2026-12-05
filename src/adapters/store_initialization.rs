@@ -12,6 +12,9 @@ mod initialization_commit_tests;
 mod initialization_entries;
 mod initialization_error;
 mod initialization_execution;
+mod initialization_marker_link;
+#[cfg(test)]
+mod initialization_marker_link_tests;
 mod initialization_namespace;
 mod initialization_observation;
 mod initialization_phase;
