@@ -161,3 +161,42 @@ fn dependency_policy_job_refuses_a_job_condition() {
         "false",
     );
 }
+
+#[test]
+fn quality_job_refuses_a_condition_written_as_an_expression() {
+    let workflow = mutate_quality(
+        RUNNER,
+        "    runs-on: ubuntu-latest\n    if: ${{ github.event_name == 'push' }}\n",
+    );
+
+    assert_value_refusal(
+        &admit(&workflow),
+        "jobs.quality.if",
+        "absent",
+        "${{ github.event_name == 'push' }}",
+    );
+}
+
+#[test]
+fn refused_job_key_with_no_value_is_reported_as_empty() {
+    let workflow = mutate_quality(RUNNER, "    runs-on: ubuntu-latest\n    if:\n");
+
+    assert_value_refusal(
+        &admit(&workflow),
+        "jobs.quality.if",
+        "absent",
+        "an empty value",
+    );
+}
+
+#[test]
+fn refused_job_key_with_an_integer_is_reported_as_that_integer() {
+    let workflow = mutate_policy(RUNNER, "    runs-on: ubuntu-latest\n    if: 0\n");
+
+    assert_value_refusal(
+        &admit(&workflow),
+        "jobs.dependency-policy.if",
+        "absent",
+        "0",
+    );
+}
