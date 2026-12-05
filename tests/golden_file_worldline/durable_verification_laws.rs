@@ -51,8 +51,10 @@ pub(super) fn verify_in_store(
 ) -> TestResult<Result<VerificationReport, VerificationError>> {
     let policy = policy()?;
     Ok(
-        FilesystemCatalogSnapshot::load_for_verification(root, policy)
-            .and_then(|snapshot| snapshot.verify_blob(blob, depth)),
+        match FilesystemCatalogSnapshot::load_for_verification(root, policy) {
+            Ok(snapshot) => snapshot.verify_blob(blob, depth),
+            Err(refusal) => Err(refusal),
+        },
     )
 }
 

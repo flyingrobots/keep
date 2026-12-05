@@ -1,7 +1,7 @@
 //! This module owns the capability-evidence admission laws.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::check;
 use crate::golden_file_worldline::{Corpus, GoldenError};
@@ -35,7 +35,9 @@ impl Tree {
 
     fn write(&self, relative: &str, contents: &str) -> Result<(), GoldenError> {
         let path = self.directory.path().join(relative);
-        let parent = path.parent().unwrap_or(Path::new(""));
+        let parent = path
+            .parent()
+            .ok_or_else(|| GoldenError::violation("evidence path has no parent"))?;
         fs::create_dir_all(parent)
             .map_err(|source| GoldenError::io("create evidence directory", parent, source))?;
         fs::write(&path, contents)
@@ -172,8 +174,8 @@ fn a_law_name_that_is_not_a_rust_identifier_is_refused() -> Result<(), GoldenErr
 fn the_repository_evidence_names_only_existing_laws() -> Result<(), GoldenError> {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(PathBuf::new);
+        .ok_or_else(|| GoldenError::violation("xtask has no parent directory"))?
+        .to_path_buf();
     let corpus = Corpus::open(repository.join("conformance/golden-file-worldline/v1"))?;
     check(&corpus, &Corpus::open(repository)?)
 }
