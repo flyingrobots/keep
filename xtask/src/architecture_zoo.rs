@@ -13,6 +13,8 @@ pub(crate) mod manifest;
 pub(crate) mod manifest_word;
 pub(crate) mod observation;
 
+mod manifest_tests;
+mod observation_tests;
 mod tests;
 
 /// The fixtures for the blind spots `source_structure/rationale.md`
