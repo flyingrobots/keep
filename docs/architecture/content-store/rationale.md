@@ -90,6 +90,57 @@ spots; the known ones are recorded in
 `xtask/src/source_structure/rationale.md`, and for those inward dependency
 remains a review obligation.
 
+## Why the read laws are published, and behind a feature
+
+`ContentReads` is public and unsealed, so an adapter can be written outside
+the crate. Its read laws were test-only and crate-private, so only Keep's
+own two adapters could be held to them. They are now the public module
+`keep::read_laws` (`src/store/read_laws`), compiled only with the
+`adapter-conformance` feature, and the reference store and the durable
+snapshot run the same public functions as any other adapter (#270).
+
+The feature is additive. With it off, the library has no `read_laws` module
+and no other item differs. With it on, the module is added and nothing else
+changes: the laws call only port methods, so identity, encoding,
+verification and durability are untouched. The laws stay out of the default
+build because they are test equipment: they materialize whole
+reconstructions in memory, which the production read paths do not.
+
+A broken law is a `ReadLawViolation<C>`, generic over the adapter, so the
+adapter's errors and receipts are carried as their own types and its error
+stays the `source()`. A law takes identities, expected bytes, `ByteRange`
+values and a `RefusalOracle` of two function pointers. All of these are
+built through existing public constructors; no crate-private constructor
+became public.
+
+`ranges_exactly` refuses a fixture with no ranges, or with a range outside
+the expected content, as a `FixtureDefect`. The test-only predecessor
+passed on an empty list after checking only the past-the-end refusal, and
+on a range outside the content it failed through the adapter's refusal or
+an assertion. No caller relied on either.
+
+Publishing makes the laws a compatibility surface. `READ_LAW_SUITE_VERSION`
+states which suite an adapter passed, and it changes when a law is added,
+removed, or changed in what it accepts. `ReadLaw`, `ReadLawObservation` and
+`ReadLawFixtureDefect` are `#[non_exhaustive]`, so the staging laws (#272)
+and the wider conformance laws (#271) can add variants.
+
+Rejected:
+
+- An always-compiled public module. It would put test equipment in every
+  production build for no consumer.
+- A separate workspace crate. It would need the same public port and
+  nothing more, and would add a manifest, a lockfile entry and a release
+  unit for about 1,000 lines of source. It remains open if the suite grows
+  heavy dependencies.
+- A trait the adapter implements to be tested, or a macro that generates
+  the tests. The oracle of two function pointers already serves both
+  adapters, and a macro hides the calls an auditor has to read.
+- A violation that is not generic and boxes or prints the adapter's errors.
+  It would stringify evidence early, or lose the receipt types.
+- Carrying the differing bytes in a violation. A report would then
+  disclose stored content.
+
 ## Evidence and compatibility
 
 Transfer, copy, corruption, cancellation, and memory laws exercise both
