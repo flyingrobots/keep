@@ -1,9 +1,10 @@
 //! This module owns the import-direction law for core and port modules.
 //!
-//! The reference core, the content-store port, the pipeline and the shared
-//! read core must not name an adapter-owned item: neither a `crate::adapters`
-//! path nor any other name that resolves into that module, such as a
-//! crate-root re-export, a rename, a glob or a `super::` path.
+//! The content-store port, the pipeline and the shared read core must not
+//! name an adapter-owned item: neither a `crate::adapters` path nor any other
+//! name that resolves into that module, such as a crate-root re-export, a
+//! rename, a glob or a `super::` path. The reference store in `src/reference`
+//! is an adapter and is not governed.
 //!
 //! The law is a tripwire, not a proof. I land it to catch an inward
 //! dependency that a contributor writes by accident: a plain, renamed,
@@ -81,7 +82,7 @@ const CRATE_SOURCE_PREFIX: &str = "src/";
 /// The top-level module whose items no governed module may name.
 const ADAPTER_MODULE: &str = "adapters";
 /// The top-level modules that must depend inward.
-const GOVERNED_MODULES: [&str; 4] = ["authenticated_read", "pipeline", "reference", "store"];
+const GOVERNED_MODULES: [&str; 3] = ["authenticated_read", "pipeline", "store"];
 /// The name reported for a glob that reaches adapter names it cannot list.
 const UNBOUNDED_GLOB: &str = "*";
 /// Sources are held in memory while the tree resolves; none approaches this.

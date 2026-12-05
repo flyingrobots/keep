@@ -63,22 +63,29 @@ changes no port file.
 ## Inward dependency is a checked law
 
 `cargo xtask source-structure-check` holds `src/store`,
-`src/authenticated_read`, `src/reference`, and `src/pipeline` to an
+`src/authenticated_read`, and `src/pipeline` to an
 import-direction law (`xtask/src/source_structure/import_direction.rs`). It
 builds the module tree from the crate root and resolves every `use` leaf and
 qualified path, so a rename, a glob, a `super::` path, or a re-export through
 the crate root or another module is recognised as the adapter item it names.
 Test modules are governed too.
 
-The law landed with a named exception list
-(`xtask/src/source_structure/import_direction/import_exception.rs`): 13
-file-and-name pairs in which the reference core and two test modules still
-name `LayoutDecodePolicy`, `LayoutEncodeError`, `RangeReadError`, or
-`ReconstructionError`. Moving those four types inward is #236, which owns
-every entry. The list can only shrink: an import that is not listed fails
-the check, a listed import that no longer occurs fails it as stale, and a
-law requires every entry to be one of the 13 landing pairs it holds by
-hand. The law reads source text without expanding macros, so it has blind
+The reference store in `src/reference` is an adapter and is not governed.
+Until it moves under `src/adapters` (#289), the law does not see a governed
+module that names a reference-store item, and that remains a review
+obligation.
+
+The law has a named exception list
+(`xtask/src/source_structure/import_direction/import_exception.rs`), which
+is empty. It landed with 13 file-and-name pairs naming `LayoutDecodePolicy`,
+`LayoutEncodeError`, `RangeReadError`, or `ReconstructionError`: 11 in
+`src/reference` and 2 in a test file under `src/store`. All 13 retired, with
+no replacement, when the law stopped governing the reference store and that
+test file moved to `src/reference/port_law_tests.rs` (#281). An import that
+is not listed fails the check, and a listed import that no longer occurs
+fails it as stale.
+
+The law reads source text without expanding macros, so it has blind
 spots; the known ones are recorded in
 `xtask/src/source_structure/rationale.md`, and for those inward dependency
 remains a review obligation.

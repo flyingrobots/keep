@@ -221,8 +221,8 @@ pub use layout::{
 pub use pipeline::{
     CancellationFlag, CancellationSignal, CopyError, CopyReceipt, NeverCancelled, StreamConsumer,
     TransferBounds, TransferError, TransferReceipt, TransferSegment, TransferSink, TransferSource,
-    TransferSourceError, TransferWindow, WriteSink, WriteSinkError, copy_layout, transfer_blob,
-    transfer_layout, transfer_layout_range, transfer_range,
+    TransferSourceError, TransferStop, TransferWindow, WriteSink, WriteSinkError, copy_layout,
+    transfer_blob, transfer_layout, transfer_layout_range, transfer_range,
 };
 pub use profile::{
     ProfileBoundary, RegisteredStorageProfile, StorageProfileAdmissionError, StorageProfileId,
@@ -251,9 +251,10 @@ pub use verification::{
 };
 
 pub use adapters::{RangeReadError, ReconstructionError};
-pub use authenticated_read::{RangeReadReceipt, ReconstructionReceipt};
+pub use authenticated_read::{ChunkVerificationError, RangeReadReceipt, ReconstructionReceipt};
 
 pub use adapters::{
-    FilesystemEntryIdentity, FilesystemEntryKind, FilesystemNamespaceRefusal,
-    FilesystemOperationRefusal, FilesystemProfileRefusal, ReaderFenceRefusal,
+    EntrySpellingMismatch, ExactRecordRefusal, FilesystemEntryIdentity, FilesystemEntryKind,
+    FilesystemMountRefusal, FilesystemNamespaceRefusal, FilesystemOperationRefusal,
+    FilesystemProfileRefusal, ReaderFenceRefusal,
 };
