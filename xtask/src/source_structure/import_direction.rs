@@ -21,9 +21,13 @@
 //! because no Rust parser is in this crate's dependency graph. It refuses a
 //! fixed set of constructs with a typed error instead of guessing: an
 //! unterminated comment or literal, a `use` item that is not a use tree,
-//! unbalanced braces, a module without exactly one file, `#[path]` on an
-//! inline module, a source that is not bounded UTF-8, and `include!` or an
-//! import of it in a governed module. It does not refuse everything it
+//! unbalanced braces, a module without exactly one file, a module whose
+//! file is already being loaded above it, `#[path]` on an inline module, a
+//! source that is not bounded UTF-8, resolution nested past 16 lookups or
+//! 16 chained globs, a walk that reads more than 2,000 module files, a
+//! resolution that spends more than 1,000 lookups, and `include!` or an
+//! import of it in a governed module. Depth is bounded by the nesting
+//! limits and work by the two budgets; nothing is memoised. It does not refuse everything it
 //! cannot resolve. A raw identifier denotes its plain name and is never a
 //! keyword.
 //!
@@ -47,6 +51,7 @@ mod module_path;
 mod module_source;
 mod name_resolution;
 mod rust_token;
+mod string_escape;
 mod use_tree;
 mod written_path;
 
@@ -62,8 +67,11 @@ use import_direction_error::AdapterImport;
 pub(crate) use import_direction_error::ImportDirectionError;
 use import_exception::{IMPORT_EXCEPTIONS, ImportException};
 use module_path::ModulePath;
-use name_resolution::GlobNames;
+use name_resolution::{
+    GlobNames, RESOLUTION_DEPTH_LIMIT, RESOLUTION_LOOKUP_BUDGET, ResolutionRefusal,
+};
 use use_tree::ImportBinding;
+use written_path::WrittenPath;
 
 /// The file whose `mod` declarations root the crate's module tree.
 const CRATE_ROOT_FILE: &str = "src/lib.rs";
@@ -152,7 +160,7 @@ pub(super) fn observed_adapter_imports(
                 file: module.file.clone(),
             });
         }
-        let names = adapter_names(&modules, path, module);
+        let names = adapter_names(&modules, path, module)?;
         observed.extend(names.into_iter().map(|name| AdapterImport {
             file: module.file.clone(),
             name,
@@ -184,21 +192,48 @@ fn require_declared_modules(modules: &CrateModules) -> Result<(), ImportDirectio
 }
 
 /// The adapter-owned names one module writes in imports, paths and globs.
-fn adapter_names(modules: &CrateModules, path: &ModulePath, module: &Module) -> BTreeSet<String> {
+fn adapter_names(
+    modules: &CrateModules,
+    path: &ModulePath,
+    module: &Module,
+) -> Result<BTreeSet<String>, ImportDirectionError> {
+    let refused = |written: &WrittenPath, refusal: ResolutionRefusal| {
+        let file = module.file.clone();
+        let path = written.segments.join("::");
+        match refusal {
+            ResolutionRefusal::TooDeep => ImportDirectionError::ResolutionTooDeep {
+                file,
+                path,
+                maximum: RESOLUTION_DEPTH_LIMIT,
+            },
+            ResolutionRefusal::OverBudget => ImportDirectionError::ResolutionBudgetExceeded {
+                file,
+                path,
+                limit: RESOLUTION_LOOKUP_BUDGET,
+            },
+        }
+    };
+    let mut names = BTreeSet::new();
     let written = module
         .imports
         .iter()
         .map(|import| &import.path)
         .chain(&module.references);
-    let mut names: BTreeSet<String> = written
-        .filter_map(|written| modules.adapter_owned_name(path, written))
-        .collect();
+    for written in written {
+        let name = modules
+            .adapter_owned_name(path, written)
+            .map_err(|refusal| refused(written, refusal))?;
+        names.extend(name);
+    }
     let globs = module
         .imports
         .iter()
         .filter(|import| import.binding == ImportBinding::Glob);
     for glob in globs {
-        match modules.glob_adapter_names(path, &glob.path) {
+        let bound = modules
+            .glob_adapter_names(path, &glob.path)
+            .map_err(|refusal| refused(&glob.path, refusal))?;
+        match bound {
             GlobNames::Known(bound) => {
                 names.extend(bound.intersection(&module.identifiers).cloned());
             }
@@ -207,7 +242,7 @@ fn adapter_names(modules: &CrateModules, path: &ModulePath, module: &Module) -> 
             }
         }
     }
-    names
+    Ok(names)
 }
 
 /// Holds the observed imports to the exception list, in both directions.

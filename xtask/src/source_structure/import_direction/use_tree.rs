@@ -39,59 +39,69 @@ type Tokens<'tokens> = Peekable<Iter<'tokens, RustToken>>;
 /// Expands the tokens between `use` and its `;` into one import per leaf.
 pub(super) fn imports(tokens: &[RustToken]) -> Result<Vec<Import>, UseTreeError> {
     let mut tokens = tokens.iter().peekable();
-    let anchor = if eat_path_separator(&mut tokens) {
-        PathAnchor::ExternPrelude
-    } else {
-        PathAnchor::Scope
+    let root = WrittenPath {
+        anchor: PathAnchor::Scope,
+        segments: Vec::new(),
     };
     let mut leaves = Vec::new();
-    tree(&mut tokens, &[], GROUP_DEPTH_LIMIT, &mut leaves)?;
+    tree(&mut tokens, &root, GROUP_DEPTH_LIMIT, &mut leaves)?;
     if tokens.next().is_some() {
         return Err(UseTreeError::Malformed);
     }
-    Ok(leaves
-        .into_iter()
-        .map(|(segments, binding)| Import {
-            path: WrittenPath { anchor, segments },
-            binding,
-        })
-        .collect())
+    Ok(leaves)
 }
 
-type Leaf = (Vec<String>, ImportBinding);
-
+/// Parses one tree below `prefix`. A leading `::` anchors this tree, and
+/// every leaf under it, in the extern prelude; it may only open a path, so
+/// each leaf of `{::a, b}` keeps its own anchor.
 fn tree(
     tokens: &mut Tokens<'_>,
-    prefix: &[String],
+    prefix: &WrittenPath,
     depth: u8,
-    leaves: &mut Vec<Leaf>,
+    leaves: &mut Vec<Import>,
 ) -> Result<(), UseTreeError> {
-    let mut segments = prefix.to_vec();
+    let mut path = prefix.clone();
+    if eat_path_separator(tokens) {
+        if !prefix.segments.is_empty() {
+            return Err(UseTreeError::Malformed);
+        }
+        path.anchor = PathAnchor::ExternPrelude;
+    }
     loop {
         match tokens.next() {
             Some(token) if token.name().is_some() => {
-                segments.extend(token.name().map(str::to_owned));
+                path.segments.extend(token.name().map(str::to_owned));
             }
             Some(RustToken::Punctuation('*')) => {
-                leaves.push((segments, ImportBinding::Glob));
+                leaves.push(Import {
+                    path,
+                    binding: ImportBinding::Glob,
+                });
                 return Ok(());
             }
-            Some(RustToken::Punctuation('{')) => return group(tokens, &segments, depth, leaves),
+            Some(RustToken::Punctuation('{')) => return group(tokens, &path, depth, leaves),
             _ => return Err(UseTreeError::Malformed),
         }
         if !eat_path_separator(tokens) {
             break;
         }
     }
-    leaves.push(named_leaf(tokens, segments)?);
+    let (segments, binding) = named_leaf(tokens, path.segments)?;
+    leaves.push(Import {
+        path: WrittenPath {
+            anchor: path.anchor,
+            segments,
+        },
+        binding,
+    });
     Ok(())
 }
 
 fn group(
     tokens: &mut Tokens<'_>,
-    prefix: &[String],
+    prefix: &WrittenPath,
     depth: u8,
-    leaves: &mut Vec<Leaf>,
+    leaves: &mut Vec<Import>,
 ) -> Result<(), UseTreeError> {
     let depth = depth.checked_sub(1).ok_or(UseTreeError::TooDeep)?;
     loop {
@@ -106,6 +116,8 @@ fn group(
         }
     }
 }
+
+type Leaf = (Vec<String>, ImportBinding);
 
 /// `a::b::{self}` names `a::b`, so a trailing `self` is dropped before binding.
 fn named_leaf(tokens: &mut Tokens<'_>, mut segments: Vec<String>) -> Result<Leaf, UseTreeError> {

@@ -36,6 +36,12 @@ pub(super) struct CrateModules {
     pub(super) adapter_module: ModulePath,
 }
 
+/// The module files one walk may read. A file shared by `#[path]` is read
+/// once for every module path that reaches it, so sharing can multiply the
+/// reads without any cycle; past this count the walk is refused. The
+/// committed tree reads 132.
+pub(super) const MODULE_LOAD_BUDGET: usize = 2_000;
+
 /// How a file decides the directory of its file children.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum DirectoryOwnership {
@@ -49,6 +55,10 @@ struct PendingFile {
     module: ModulePath,
     file: String,
     ownership: DirectoryOwnership,
+    /// The files of the modules above this one, outermost first. A file
+    /// that appears here again would be loaded without end; the same file
+    /// on a separate branch is a different module and is admitted.
+    ancestry: Vec<String>,
 }
 
 impl PendingFile {
@@ -62,7 +72,8 @@ impl PendingFile {
         Placement {
             module: self.module.clone(),
             file: &self.file,
-            file_directory: Some(directory),
+            ancestry: &self.ancestry,
+            attribute_directory: directory.to_owned(),
             children_directory,
         }
     }
@@ -72,8 +83,10 @@ impl PendingFile {
 struct Placement<'walk> {
     module: ModulePath,
     file: &'walk str,
-    /// `None` inside an inline module, where `#[path]` resolves differently.
-    file_directory: Option<&'walk str>,
+    ancestry: &'walk [String],
+    /// The directory a `#[path]` on a file child starts from: the file's
+    /// own directory, or inside an inline module that module's directory.
+    attribute_directory: String,
     children_directory: String,
 }
 
@@ -93,8 +106,16 @@ impl CrateModules {
             module: ModulePath::root(),
             file: root_file.to_owned(),
             ownership: DirectoryOwnership::Owner,
+            ancestry: Vec::new(),
         }];
+        let mut loads = 0_usize;
         while let Some(next) = pending.pop() {
+            loads = loads.saturating_add(1);
+            if loads > MODULE_LOAD_BUDGET {
+                return Err(ImportDirectionError::WalkBudgetExceeded {
+                    limit: MODULE_LOAD_BUDGET,
+                });
+            }
             let text =
                 sources
                     .get(&next.file)
@@ -130,7 +151,8 @@ impl CrateModules {
                     let inner = Placement {
                         module,
                         file: placement.file,
-                        file_directory: None,
+                        ancestry: placement.ancestry,
+                        attribute_directory: children_directory.clone(),
                         children_directory,
                     };
                     self.admit(inline, &inner, sources, pending)?;
@@ -189,7 +211,8 @@ fn scan_file(file: &str, text: &str) -> Result<ModuleSource, ImportDirectionErro
     })
 }
 
-/// Finds the one file that holds `mod name;` declared at `placement`.
+/// Finds the one file that holds `mod name;` declared at `placement`, and
+/// refuses a file that is already being loaded above the declaration.
 fn child_file(
     placement: &Placement<'_>,
     name: &str,
@@ -197,36 +220,52 @@ fn child_file(
     sources: &BTreeMap<String, String>,
 ) -> Result<PendingFile, ImportDirectionError> {
     let module = placement.module.child(name);
-    let refusal = |candidates: Vec<String>| ImportDirectionError::ModuleFile {
-        declared_in: placement.file.to_owned(),
-        module: module.clone(),
-        candidates,
-    };
-    if let Some(attribute) = path_attribute {
-        let file = placement
-            .file_directory
-            .and_then(|directory| normalized(&join(directory, &attribute)))
-            .filter(|file| sources.contains_key(file))
-            .ok_or_else(|| refusal(vec![attribute]))?;
-        return Ok(PendingFile {
+    let (file, ownership) =
+        located(placement, name, path_attribute, sources).map_err(|candidates| {
+            ImportDirectionError::ModuleFile {
+                declared_in: placement.file.to_owned(),
+                module: module.clone(),
+                candidates,
+            }
+        })?;
+    if file == placement.file || placement.ancestry.contains(&file) {
+        return Err(ImportDirectionError::ModuleFileRepeats {
+            declared_in: placement.file.to_owned(),
             module,
             file,
-            ownership: DirectoryOwnership::Owner,
         });
+    }
+    let mut ancestry = placement.ancestry.to_vec();
+    ancestry.push(placement.file.to_owned());
+    Ok(PendingFile {
+        module,
+        file,
+        ownership,
+        ancestry,
+    })
+}
+
+/// The file and directory ownership of `mod name;`, or the candidates of
+/// which exactly one had to exist.
+fn located(
+    placement: &Placement<'_>,
+    name: &str,
+    path_attribute: Option<String>,
+    sources: &BTreeMap<String, String>,
+) -> Result<(String, DirectoryOwnership), Vec<String>> {
+    if let Some(attribute) = path_attribute {
+        return normalized(&join(&placement.attribute_directory, &attribute))
+            .filter(|file| sources.contains_key(file))
+            .map(|file| (file, DirectoryOwnership::Owner))
+            .ok_or_else(|| vec![attribute]);
     }
     let candidates = default_candidates(&placement.children_directory, name);
     let mut present = candidates
         .iter()
         .filter(|(file, _)| sources.contains_key(file));
     match (present.next(), present.next()) {
-        (Some((file, ownership)), None) => Ok(PendingFile {
-            module,
-            file: file.clone(),
-            ownership: *ownership,
-        }),
-        _ => Err(refusal(
-            candidates.into_iter().map(|(file, _)| file).collect(),
-        )),
+        (Some(found), None) => Ok(found.clone()),
+        _ => Err(candidates.into_iter().map(|(file, _)| file).collect()),
     }
 }
 
