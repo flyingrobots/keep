@@ -64,3 +64,5 @@ encryption, concurrency, or public-API surface it governs.
 - [ADR-0010: One current storage format](0010-one-storage-format.md)
 - [Filesystem platform adapters](filesystem-platform-adapters.md)
 - [Preserve typed storage refusals](preserve-typed-storage-refusals.md)
+- [Reference store: core or adapter](reference-store-core-or-adapter.md)
+  (Proposed; the decision is open)
