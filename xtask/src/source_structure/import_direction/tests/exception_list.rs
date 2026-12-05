@@ -78,22 +78,20 @@ fn the_disagreement_diagnostic_names_each_import_and_each_stale_owner() {
     );
 }
 
-/// The file-and-name pairs the law observed on `main` when it landed.
+/// The file-and-name pairs still permitted as exceptions.
 ///
-/// Oracle: written by hand from that observation and from the four types
-/// flyingrobots/keep#236 moves inward. It is deliberately not derived from
-/// `IMPORT_EXCEPTIONS`, so the list can lose entries but never gain or
-/// swap one without this set changing in review.
-const LANDING_SET: [(&str, &str); 13] = [
-    ("src/reference/ingestion_error.rs", "LayoutEncodeError"),
+/// Oracle: written by hand. It began as the 13 pairs the law observed on
+/// `main` when it landed, and flyingrobots/keep#236 retired three of them.
+/// It is deliberately not derived from `IMPORT_EXCEPTIONS`. Retiring an
+/// exception removes its pair here in the same change, so a retired pair
+/// cannot return without this set growing in review.
+const PERMITTED_EXCEPTIONS: [(&str, &str); 10] = [
     ("src/reference/mod.rs", "RangeReadError"),
     ("src/reference/mod.rs", "ReconstructionError"),
     ("src/reference/port.rs", "RangeReadError"),
     ("src/reference/port.rs", "ReconstructionError"),
-    ("src/reference/range_read.rs", "LayoutDecodePolicy"),
     ("src/reference/range_read.rs", "RangeReadError"),
     ("src/reference/range_read_tests.rs", "RangeReadError"),
-    ("src/reference/reconstruction.rs", "LayoutDecodePolicy"),
     ("src/reference/reconstruction.rs", "ReconstructionError"),
     (
         "src/reference/reconstruction_tests.rs",
@@ -104,13 +102,12 @@ const LANDING_SET: [(&str, &str); 13] = [
 ];
 
 #[test]
-fn every_exception_is_one_of_the_landing_pairs() {
-    let outside: Vec<(&str, &str)> = IMPORT_EXCEPTIONS
+fn the_exception_list_equals_the_permitted_pairs() {
+    let listed: Vec<(&str, &str)> = IMPORT_EXCEPTIONS
         .iter()
         .map(|exception| (exception.file, exception.name))
-        .filter(|pair| !LANDING_SET.contains(pair))
         .collect();
-    assert_eq!(outside, Vec::<(&str, &str)>::new());
+    assert_eq!(listed, PERMITTED_EXCEPTIONS.to_vec());
 }
 
 #[test]

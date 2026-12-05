@@ -119,7 +119,12 @@ has been found, and is not claimed to be complete:
   for its type;
 - `cfg` is not evaluated, so an import compiled for no configuration still
   counts, and a `#[cfg_attr(.., path = "..")]` module placement is not read,
-  so that module is looked for at its default location.
+  so that module is looked for at its default location;
+- a call to an inherent method that an adapter module implements on a core
+  type is not seen, because the call names no adapter item:
+  `AdmittedLayout::decode_record` and `AdmittedLayout::encode_record` are
+  implemented in `src/adapters/layout_record_decoder.rs` and
+  `src/adapters/layout_record.rs`, and `src/reference` calls both.
 
 Known false positives, all in the refusing direction:
 
@@ -202,9 +207,14 @@ resolver a memo table in a change of its own.
 Existing violations are listed in `import_direction/import_exception.rs`,
 each with its file, the adapter-owned name and the owning issue. An unlisted
 import fails the check, and so does a listed import that no longer occurs.
-A law holds a hand-written set of the 13 file-and-name pairs the list landed
-with and requires every entry to be one of them, so an entry can be removed
-but none can be added or swapped without that set changing in review.
+A law holds a hand-written set of the file-and-name pairs still permitted
+and requires the list to equal it. The set began as the 13 pairs the list
+landed with and now holds 10. It is a ratchet: retiring an exception means
+removing its pair from the list and from the permitted set in the same
+change, and the equality fails if either is left behind. A retired pair
+restored together with its import therefore fails the law by name, and none
+can be added, swapped or brought back without the hand-written set changing
+in review.
 
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at

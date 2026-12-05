@@ -107,13 +107,12 @@ pub use adapters::{
     FilesystemRecoveryStageDiscardOpenError, FilesystemRecoveryStageDiscarder,
     FilesystemRecoveryStageError, FilesystemRetainedCatalogStages, FilesystemSegmentStage,
     FilesystemStoreAdmission, FilesystemStoreAdmissionError, FilesystemWriterLock,
-    LayoutDecodeError, LayoutDecodePolicy, LayoutEncodeError, LayoutIdBinaryParseError,
-    LayoutIdTextParseError, OpenedReusableSegment, PublicationHeadDecodeError,
-    RecoveryCatalogStage, RecoveryCatalogStageError, RecoveryEntryName, RecoveryEntryNameError,
-    RecoveryEntryRole, RecoveryInventory, RecoveryInventoryEntry, RecoveryInventoryError,
-    RecoveryInventoryLimit, RecoveryInventoryLimitError, RecoveryInventoryOperation,
-    RecoveryInventoryStorage, RecoveryNameClassificationError, RecoveryNameManifest,
-    RecoveryNamedEntry, RecoveryNamespace, RecoveryNextHeadFinalizationError,
+    LayoutDecodeError, LayoutIdBinaryParseError, LayoutIdTextParseError, OpenedReusableSegment,
+    PublicationHeadDecodeError, RecoveryCatalogStage, RecoveryCatalogStageError, RecoveryEntryName,
+    RecoveryEntryNameError, RecoveryEntryRole, RecoveryInventory, RecoveryInventoryEntry,
+    RecoveryInventoryError, RecoveryInventoryLimit, RecoveryInventoryLimitError,
+    RecoveryInventoryOperation, RecoveryInventoryStorage, RecoveryNameClassificationError,
+    RecoveryNameManifest, RecoveryNamedEntry, RecoveryNamespace, RecoveryNextHeadFinalizationError,
     RecoveryNextHeadFinalizationOutcome, RecoveryNextHeadFinalizationPlanError,
     RecoveryNextHeadFinalizationReadiness, RecoveryNextHeadFinalizationReceipt,
     RecoveryNextHeadFinalizationRequest, RecoveryNextHeadFinalizationStorage,
@@ -215,8 +214,9 @@ pub use chunk::{
 };
 pub use gc::{GcGeneration, GcGenerationError};
 pub use layout::{
-    AdmittedLayout, LayoutEntry, LayoutEntryLimit, LayoutEntryLimitError, LayoutId,
-    LayoutIdMismatch, LayoutRecordLength, LayoutValidationError, RangePlan, RangePlanError,
+    AdmittedLayout, LayoutDecodePolicy, LayoutEncodeError, LayoutEntry, LayoutEntryLimit,
+    LayoutEntryLimitError, LayoutId, LayoutIdMismatch, LayoutRecordLength, LayoutValidationError,
+    RangePlan, RangePlanError,
 };
 pub use pipeline::{
     CancellationFlag, CancellationSignal, CopyError, CopyReceipt, NeverCancelled, StreamConsumer,
