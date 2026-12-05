@@ -1,7 +1,23 @@
 # ADR-0010: One Current Storage Format
 
 - Status: Accepted
-- Date: 2026-10-27; amended 2026-11-04 and 2026-11-05
+- Date: 2026-10-27; amended 2026-11-04, 2026-11-05 and 2026-12-05
+- Amendments:
+  - 2026-11-04 (#199, #198): retitled from "One Storage Format" to "One Current
+    Storage Format"; Keep reads old sealed segments and writes the current
+    format after the first release (Future format changes replaced the chain of
+    one-step upgrade tools with frozen segment decoders, a metadata upgrade and
+    optional segment rewriting, and added the upgrade's source-consistency lock);
+    the definition-digest rule became a requirement that #205 must close; opening
+    requires an expected-state choice, with its limit stated.
+  - 2026-11-05 (#198): listed which routes make the choice and which four take
+    none; recorded the unimplemented `KEEP-CRASH-079` and `KEEP-CRASH-080` rows
+    (#221) and the narrow torn-copy law; separated `FORMAT.next` as
+    initialization's stage from committed stores, and the repository-task
+    entry points as the fourth route.
+  - 2026-12-05 (#320): wording only, no rule changed. Dated the Context section,
+    added this list and the shipped state, and stated that the expectation
+    examples go beyond what ships.
 - Owners: Keep format, initialization, publication, recovery, and retention
   boundaries
 - Related issue:
@@ -15,7 +31,12 @@
 
 ## Context
 
-Main supports two durable formats. `keep.segment-store/v1` admits the writer
+This section describes main as of 2026-10-27, when the record was written. It
+is kept as history: the migration, the version-1 namespace and the
+version-2-only limits below no longer exist on main. [Shipped state](#shipped-state)
+says what ships now.
+
+When written, main supported two durable formats. `keep.segment-store/v1` admits the writer
 lock, staging, the segment and catalog pools, and `HEAD`.
 `keep.segment-store/v2` keeps those bytes unchanged and adds the `FORMAT`
 marker, `reader.lock`, retention state, and reserved GC and
@@ -90,8 +111,8 @@ version-1 admission is removed.
 Every grammar change must change the definition digest. Today the digest does
 not cover the segment, catalog, and head grammars
 ([#205](https://github.com/flyingrobots/keep/issues/205)), so this is a
-requirement rather than a current property, and #205 must close before the first
-release. Before the first release, a grammar change regenerates the affected
+requirement rather than a current property, and #205 must close no later than the
+first release. Before the first release, a grammar change regenerates the affected
 golden fixtures and needs no conversion. After the first release, it follows
 [Future format changes](#future-format-changes).
 
@@ -147,7 +168,7 @@ exactly as the original would.
 Admission alone does not detect an unintended but valid store, or an older valid
 state. Detecting either requires an expectation the caller supplies and keeps
 outside the state being checked, such as an exact catalog generation and digest
-or a retention head digest. A record restored alongside everything else cannot
+or a retention head digest (an example; see [Shipped state](#shipped-state)). A record restored alongside everything else cannot
 show that newer history existed.
 
 Before the first release, opening a store therefore requires a typed choice:
@@ -215,7 +236,7 @@ rows never existed on `main`, nothing is released, and both routes refuse when
 their state is ambiguous. Until they land, process death during recovery, and
 the gate running again when a finalization is retried after one, are untested.
 [#221](https://github.com/flyingrobots/keep/issues/221) tracks the rows and must
-close before the first release, as #205 must.
+close no later than the first release, as #205 must.
 
 Step 4's torn-copy law is met narrowly. The laws enumerate every mix of two
 quiescent published states, and a half-length copy of any one file over the
@@ -363,3 +384,23 @@ lands rather than specified here:
   authority. All access stays capability-relative and no-follow. The stronger
   wrong-store and rollback claims hold only for a caller that passes expected
   state, and every caller of an open that takes the choice must make it.
+
+### Shipped state
+
+On main, checked 2026-12-05 against `origin/main`:
+
+- Keep writes one format. A store carries the `FORMAT` marker for
+  `keep.segment-store/v2`, identified by `StoreFormatDefinitionDigest::VERSION_TWO`
+  (`src/adapters/store_format/`). A store is created by direct initialization.
+- Keep reads only that format. A root without `FORMAT`, such as a version-1
+  store, is refused. No migration, version-1 admission or
+  `FilesystemVersionTwoAdmission` remains under `src`, and no frozen decoder for
+  an older format exists, because nothing has been released.
+- `StoreExpectation` (`src/adapters/store_expectation.rs`) has two variants:
+  `Catalog`, which holds an `ExpectedCatalog` naming an exact catalog
+  generation and digest, and `NoExpectation`. `Catalog` is the only shipped
+  expectation. A retention-head expectation is an example of what a caller
+  could keep, not a feature.
+- The metadata upgrade, segment rewriting and format reporting under [Future
+  format changes](#future-format-changes) are decisions for after the first
+  release. None is implemented.
