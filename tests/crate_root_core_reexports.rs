@@ -21,8 +21,16 @@ const CORE_OWNED: [(&str, &str); 2] = [
 ];
 
 /// The identifiers a `pub use adapters::` statement brings to the crate root.
+///
+/// At the crate root `adapters::`, `crate::adapters::` and `self::adapters::`
+/// name the same module.
 fn adapter_leaves(statement: &str) -> Option<Vec<String>> {
-    let (_, leaves) = statement.split_once("pub use adapters::")?;
+    let (_, path) = statement.split_once("pub use ")?;
+    let path = path
+        .strip_prefix("crate::")
+        .or_else(|| path.strip_prefix("self::"))
+        .unwrap_or(path);
+    let leaves = path.strip_prefix("adapters::")?;
     Some(
         leaves
             .split(|character: char| !(character.is_alphanumeric() || character == '_'))
@@ -33,8 +41,18 @@ fn adapter_leaves(statement: &str) -> Option<Vec<String>> {
 }
 
 /// The leaves of every statement in `source` that re-exports from `adapters`.
+///
+/// Everything from `//` to the end of a line is dropped first, so line, doc
+/// and trailing comments re-export nothing. Block comments are not handled.
 fn statements_from_adapters(source: &str) -> Vec<Vec<String>> {
-    source.split(';').filter_map(adapter_leaves).collect()
+    let code: Vec<&str> = source
+        .lines()
+        .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
+        .collect();
+    code.join("\n")
+        .split(';')
+        .filter_map(adapter_leaves)
+        .collect()
 }
 
 /// How many adapter re-export statements in `source` name `name`.
@@ -46,9 +64,12 @@ fn routed_through_adapters(source: &str, name: &str) -> usize {
 }
 
 // Size: small (reads two checked-in sources). Oracle: specified, issue #280:
-// neither name is a leaf of any `pub use adapters::` statement in `src/lib.rs`.
-// This reads source text, so it cannot see a route through a macro or a glob;
-// the crate has neither at the root today.
+// neither name is a leaf of any `pub use adapters::` statement in `src/lib.rs`,
+// with or without a `crate::` or `self::` prefix.
+// Blind spots, because this reads source text: a route through another root
+// module that itself re-exports from `adapters`, through a macro, or through a
+// glob (`pub use adapters::*`); a `pub use` inside a block comment is misread
+// as a statement. The crate root has none of these today.
 // Delete when the import-direction law derives ownership itself (#288, #292).
 #[test]
 fn the_crate_root_takes_no_core_owned_name_from_adapters() -> Result<(), Box<dyn Error>> {
