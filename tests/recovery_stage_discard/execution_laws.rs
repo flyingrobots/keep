@@ -134,3 +134,24 @@ const fn expected_parent(stage: RecoveryStage) -> RecoveryStageParent {
         RecoveryStage::NextHead => RecoveryStageParent::Root,
     }
 }
+
+#[test]
+fn removal_error_claims_neither_a_removal_nor_a_refusal() -> Result<(), Box<dyn Error>> {
+    let bytes = truncated_fixture(RecoveryStage::Segment)?;
+    let request = discard_request(RecoveryStage::Segment, &bytes)?;
+    let mut storage = StageDiscardDouble::new(Some(request.evidence())).fail_next_removal();
+
+    let error = execute_recovery_stage_discard(&mut storage, request)
+        .err()
+        .ok_or("injected removal failure was ignored")?;
+
+    // Oracle: specified. A removal-capability error proves neither that the
+    // stage was kept nor that it was removed; the text is written out here.
+    assert_eq!(
+        error.to_string(),
+        "stage discard stopped at removal (effects unconfirmed): \
+         recovery stage removal failed: injected removal failure",
+        "a removal-capability error does not prove the stage was kept"
+    );
+    Ok(())
+}

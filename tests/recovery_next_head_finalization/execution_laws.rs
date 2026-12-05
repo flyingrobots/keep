@@ -161,3 +161,27 @@ fn retry_after_replace_before_root_sync_is_already_finalized() -> Result<(), Box
     );
     Ok(())
 }
+
+#[test]
+fn replacement_error_claims_neither_a_replacement_nor_its_absence() -> Result<(), Box<dyn Error>> {
+    let segment = fixture(SEGMENT_HEX)?;
+    let catalog = fixture(CATALOG_ONE_HEX)?;
+    let head = fixture(HEAD_ONE_HEX)?;
+    let request = initial_request(&head, &catalog, &segment)?;
+    let mut storage =
+        NextHeadDouble::new(RecoveryNextHeadFinalizationReadiness::Ready).fail_next_replacement();
+
+    let error = execute_recovery_next_head_finalization(&mut storage, request)
+        .err()
+        .ok_or("injected replacement failure was ignored")?;
+
+    // Oracle: specified. A replacement-capability error proves neither that
+    // `HEAD` was kept nor that it was replaced; the text is written out here.
+    assert_eq!(
+        error.to_string(),
+        "replacement of HEAD by head.next stopped (effects unconfirmed): \
+         recovery next-head finalization failed: injected atomic replacement failure",
+        "a replacement-capability error does not prove `HEAD` was kept"
+    );
+    Ok(())
+}

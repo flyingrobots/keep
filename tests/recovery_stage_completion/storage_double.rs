@@ -34,6 +34,7 @@ pub struct StageCompletionDouble {
     fail_stage_synchronizations: usize,
     fail_pool_synchronizations: usize,
     fail_staging_synchronizations: usize,
+    fail_stage_removals: usize,
 }
 
 impl StageCompletionDouble {
@@ -49,6 +50,7 @@ impl StageCompletionDouble {
             fail_stage_synchronizations: 0,
             fail_pool_synchronizations: 0,
             fail_staging_synchronizations: 0,
+            fail_stage_removals: 0,
         }
     }
 
@@ -70,6 +72,13 @@ impl StageCompletionDouble {
     #[must_use]
     pub const fn fail_next_staging_synchronization(mut self) -> Self {
         self.fail_staging_synchronizations = 1;
+        self
+    }
+
+    /// Configures the next exact-evidence stage removal to fail once.
+    #[must_use]
+    pub const fn fail_next_stage_removal(mut self) -> Self {
+        self.fail_stage_removals = 1;
         self
     }
 
@@ -165,6 +174,11 @@ impl RecoveryStageCompletionStorage for StageCompletionDouble {
         expected: RecoveryStageEvidence,
     ) -> Result<RecoveryStageDiscardOutcome, RecoveryStageDiscardStorageError> {
         self.operations.push(Operation::RemoveStage(expected));
+        fail_once(
+            &mut self.fail_stage_removals,
+            "injected stage removal failure",
+        )
+        .map_err(|source| RecoveryStageDiscardStorageError::Storage { source })?;
         match self.stage {
             None => Ok(RecoveryStageDiscardOutcome::AlreadyAbsent),
             Some(observed) if observed == expected => {

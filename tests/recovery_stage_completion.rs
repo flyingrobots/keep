@@ -1,5 +1,7 @@
 //! Exact complete-stage recovery laws.
 
+#[path = "recovery_stage_completion/effect_report_laws.rs"]
+mod effect_report_laws;
 #[path = "recovery_stage_completion/execution_laws.rs"]
 mod execution_laws;
 #[path = "recovery_stage_completion/planning_laws.rs"]
