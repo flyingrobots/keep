@@ -18,6 +18,7 @@ pub enum ReadLawFixtureDefect {
     NoRanges,
     /// A requested range does not lie inside the expected content, so the
     /// law has no expected bytes to compare with.
+    #[non_exhaustive]
     RangeOutsideContent {
         /// The range the fixture asked for.
         requested: ByteRange,
@@ -26,6 +27,7 @@ pub enum ReadLawFixtureDefect {
     },
     /// The expected content is so long that the one-byte range just past
     /// its end cannot be represented.
+    #[non_exhaustive]
     PastEndProbeUnrepresentable {
         /// The in-memory length of the expected content.
         content_length: usize,

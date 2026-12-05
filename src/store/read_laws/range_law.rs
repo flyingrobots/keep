@@ -3,7 +3,7 @@
 
 use super::{
     ContentDifference, ReadLaw, ReadLawFixtureDefect, ReadLawObservation, ReadLawViolation,
-    RefusalOracle,
+    RefusalOracle, RefusalProbe,
 };
 use crate::store::ContentReads;
 use crate::{BlobId, ByteLength, ByteOffset, ByteRange};
@@ -97,6 +97,7 @@ fn require_past_end_refusal<C: ContentReads>(
         }
         Err(_) if output.is_empty() => return Ok(()),
         Err(_) => ReadLawObservation::RefusalEmittedBytes {
+            probe: RefusalProbe::PastEndRange { requested },
             emitted: output.len(),
         },
     };

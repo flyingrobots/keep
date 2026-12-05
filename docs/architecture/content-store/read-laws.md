@@ -5,9 +5,9 @@ This page is for the author of a `ContentReads` implementation outside the
 adapter, what each law requires, how a failure is reported, and what a pass
 does not show.
 
-The laws are the module `keep::read_laws`. It exists only when the
-`adapter-conformance` feature is on. The feature adds that module and
-changes nothing else: identity, encoding, verification and durability
+The laws are the module `keep::conformance::read_laws`. It exists only when
+the `adapter-conformance` feature is on. The feature adds the `conformance`
+namespace and changes nothing else: identity, encoding, verification and durability
 behave the same with it on or off.
 
 ## Run the laws
@@ -23,13 +23,16 @@ keep = { path = "../keep", features = ["adapter-conformance"] }
 
 Then write three things in a test: a refusal oracle, a fixture, and the
 three calls. The example is the doctest of `src/store/read_laws/mod.rs`,
-which `cargo test --all-features` runs. It holds the reference store to the
-laws; put your adapter in its place.
+which `cargo test --all-features` runs; the law
+`the_page_example_is_the_doctest_source` fails when this copy differs from
+it. It holds the reference store to the laws; put your adapter in its place.
 
 ```rust
 use std::io::Cursor;
 
-use keep::read_laws::{RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly};
+use keep::conformance::read_laws::{
+    RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly,
+};
 use keep::{
     BlobId, ByteLength, ByteOffset, ByteRange, ContentStaging, LayoutEntryLimit,
     RangePlanError, RangeReadError, ReconstructionError, ReferenceStore,
@@ -150,19 +153,32 @@ requirement failed and carries the observed state:
 | `PastEndRefusalUnrecognized` | the refusal `past_end` recognises | the range, your `RangeError` |
 | `AbsentBlobServed` | a refusal | the blob, your receipt |
 | `AbsenceRefusalUnrecognized` | the refusal `absent` recognises | the blob, your `ReconstructionError` |
-| `RefusalEmittedBytes` | nothing written before a refusal | the number of bytes written |
+| `RefusalEmittedBytes` | nothing written before a refusal | the `RefusalProbe`, the number of bytes written |
 | `FixtureDefect` | a usable fixture | a `ReadLawFixtureDefect` |
 
-Your errors and receipts are carried as your own types, and `source()`
-returns your error when the variant has one. A `ContentDifference` holds
-the expected length, the observed length and the first differing position.
-No variant carries stored content, and the message names no identity.
+Your errors and receipts are carried verbatim as your own types, and
+`source()` returns your error when the variant has one. What they hold is
+your adapter's choice. The suite itself adds no stored bytes: a
+`ContentDifference` holds the expected length, the observed length and the
+first differing position, and `RefusalEmittedBytes` holds a count and the
+`RefusalProbe` that names the refused read.
+
+The two renderings differ on purpose:
+
+- `Display` (the message) states the expected and the observed state. It
+  prints no blob or layout identity, no receipt and no adapter error.
+- `Debug` prints every field, including identities and whatever your
+  receipts and errors print. The receipts of both adapters in this
+  repository print content identities.
 
 `FixtureDefect` means the law could not judge the adapter: `ranges` was
 empty, or a range was not inside `expected`. Fix the fixture.
 
-The enum is `#[non_exhaustive]`; match the variants you assert on and keep
-a wildcard arm.
+`ReadLawObservation`, each of its variants with fields, `ReadLaw`,
+`ReadLawFixtureDefect`, `ReconstructionEntry` and `RefusalProbe` are
+`#[non_exhaustive]`, so the read laws can gain variants and fields without
+breaking your tests. Match the variants you assert on, end each field
+pattern with `..`, and keep a wildcard arm.
 
 A wrong adapter that flips one reconstructed byte prints this message
 (observed from `tests/read_law_conformance/violation_report_laws.rs`):
@@ -176,19 +192,42 @@ read law reconstructs_exactly of suite version 1 is broken: reconstruct emitted 
 A pass shows that the adapter met the requirements above, at suite version
 `READ_LAW_SUITE_VERSION` (currently 1), for the fixtures you chose. Record
 the version beside any statement that an adapter passed. The version
-changes when a law is added, removed, or changed in what it accepts.
+changes when a law is added, removed, or changed in what it accepts. It is
+the version of the read laws alone; each law family under
+`keep::conformance` carries its own.
 
 A pass does not show any of these:
 
 - that bytes are authenticated before they are emitted. The laws compare
   output with the expected bytes; they do not corrupt stored data;
-- anything about `read_layout_range`, which no law calls;
-- that an exact layout is never substituted by another. The fixture has
-  one layout per blob;
 - staging and commit behaviour (#272);
 - interruption recovery, corruption detection, retention, refusal
   consistency, or durability (#271);
 - behaviour for content the fixtures did not include.
+
+Each of the following wrong adapters also passes all three laws at suite
+version 1 with the fixture this page recommends. The crate-private laws
+this suite replaced did not catch them either. Probes for them are planned
+as suite version 2 and are not part of this version.
+
+- A range receipt that lies. `ranges_exactly` requires a receipt and
+  discards it.
+- Wrong bytes from `read_layout_range`. No law calls it.
+- A range that starts inside the blob and ends past its end, served
+  truncated. The one past-the-end probe starts at the end. You cannot add
+  such a range to `ranges` yourself: the law refuses it as the
+  `RangeOutsideContent` fixture defect, so the suite cannot probe it.
+- A zero-length range that starts far past the end, served. The fixture
+  defect stops that range too.
+- A wrong refusal for any range beyond the length other than the one probe,
+  the one-byte range at the end.
+- `reconstruct_layout` that ignores the layout identity and serves whatever
+  it holds. The fixture asks only for a layout the adapter has.
+- `read_range` for an absent blob, served. Absence is checked through
+  `contains_blob` and `reconstruct` only.
+- Every identity except the one `absent` probe reported present and served.
+- Two reconstruction receipts that are equal and both wrong. The law
+  compares them with each other, not with an expected receipt.
 
 No registry, badge or signed attestation of conformance exists.
 
@@ -202,7 +241,9 @@ production blob.
 
 ## Evidence in this repository
 
-`tests/read_law_conformance.rs` uses only `keep::` public items. It runs
+`tests/read_law_conformance.rs` uses only `keep::` public items. Cargo
+builds it only with the `adapter-conformance` feature and otherwise skips
+it. It runs
 the laws against the `ReferenceStore`, against a `DurableSnapshot` on Linux
 and macOS, and against an adapter the test defines with its own receipt and
 error types. That adapter passes when honest. Made wrong in one way at a

@@ -8,6 +8,8 @@ mod absence_violation_laws;
 mod fixture_defect_laws;
 #[path = "law_outcome.rs"]
 mod law_outcome;
+#[path = "page_example_laws.rs"]
+mod page_example_laws;
 #[path = "range_violation_laws.rs"]
 mod range_violation_laws;
 #[path = "reconstruction_violation_laws.rs"]

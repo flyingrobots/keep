@@ -1,7 +1,9 @@
 //! This module owns the projections the conformance laws assert on: what a
 //! law call reported, and the fixtures every adapter is given.
 
-use keep::read_laws::{ContentDifference, ReadLaw, ReadLawObservation, ReadLawViolation};
+use keep::conformance::read_laws::{
+    ContentDifference, ReadLaw, ReadLawObservation, ReadLawViolation,
+};
 use keep::{ByteLength, ByteOffset, ByteRange, ByteRangeError, ContentReads};
 
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;

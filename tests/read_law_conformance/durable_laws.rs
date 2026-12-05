@@ -8,7 +8,9 @@
 
 use std::error::Error;
 
-use keep::read_laws::{RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly};
+use keep::conformance::read_laws::{
+    RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly,
+};
 use keep::{
     BlobId, DurableReadError, DurableSnapshot, LayoutId, RangePlanError, RangeReadError,
     ReaderAttemptLimit, StoreExpectation,

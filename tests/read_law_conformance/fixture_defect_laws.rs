@@ -4,7 +4,9 @@
 //! Size: small. Oracle: specified; the adapter is honest, so the only
 //! fault is the fixture's.
 
-use keep::read_laws::{ReadLaw, ReadLawFixtureDefect, ReadLawObservation, ranges_exactly};
+use keep::conformance::read_laws::{
+    ReadLaw, ReadLawFixtureDefect, ReadLawObservation, ranges_exactly,
+};
 
 use super::law_outcome::{TestResult, range, reported};
 use super::toy_adapter::{CONTENT_LENGTH, Fault, TOY_ORACLE, ToyAdapter};
@@ -51,6 +53,7 @@ fn ranges_exactly_refuses_a_fixture_range_outside_the_content() -> TestResult {
                 ReadLawObservation::FixtureDefect(ReadLawFixtureDefect::RangeOutsideContent {
                     requested,
                     content_length: CONTENT_LENGTH,
+                    ..
                 })
             )) if *requested == outside
         ),

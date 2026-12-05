@@ -5,7 +5,7 @@
 //! the named fault of `toy_adapter.rs` and the law's documented order.
 
 use keep::ByteRange;
-use keep::read_laws::{ReadLaw, ReadLawObservation, ranges_exactly};
+use keep::conformance::read_laws::{ReadLaw, ReadLawObservation, RefusalProbe, ranges_exactly};
 
 use super::law_outcome::{Reported, TestResult, range, reported, shape};
 use super::toy_adapter::{CONTENT_LENGTH, Fault, LEAKED_BYTES, TOY_ORACLE, ToyAdapter, ToyRefusal};
@@ -43,7 +43,7 @@ fn a_refused_range_inside_the_blob_breaks_ranges_exactly() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::RangeRefused { requested, source: ToyRefusal::Injected }))
+            Some((LAW, ReadLawObservation::RangeRefused { requested, source: ToyRefusal::Injected, .. }))
                 if *requested == asked
         ),
         "expected RangeRefused for {asked:?}, observed {broken:?}"
@@ -58,7 +58,7 @@ fn one_flipped_range_byte_breaks_ranges_exactly() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::RangeContentMismatch { requested, difference }))
+            Some((LAW, ReadLawObservation::RangeContentMismatch { requested, difference, .. }))
                 if *requested == asked
                     && shape(difference) == (REQUESTED_LENGTH, REQUESTED_LENGTH, 0)
         ),
@@ -74,7 +74,7 @@ fn a_range_one_byte_short_breaks_ranges_exactly() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::RangeContentMismatch { requested, difference }))
+            Some((LAW, ReadLawObservation::RangeContentMismatch { requested, difference, .. }))
                 if *requested == asked
                     && shape(difference) == (REQUESTED_LENGTH, 7, 7)
         ),
@@ -91,7 +91,7 @@ fn a_served_range_past_the_end_breaks_ranges_exactly() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::PastEndRangeServed { requested, receipt }))
+            Some((LAW, ReadLawObservation::PastEndRangeServed { requested, receipt, .. }))
                 if *requested == probe && *receipt == served
         ),
         "expected PastEndRangeServed for {probe:?}, observed {broken:?}"
@@ -109,6 +109,7 @@ fn an_unrecognized_past_the_end_refusal_breaks_ranges_exactly() -> TestResult {
             Some((LAW, ReadLawObservation::PastEndRefusalUnrecognized {
                 requested,
                 source: ToyRefusal::Injected,
+                ..
             })) if *requested == probe
         ),
         "expected PastEndRefusalUnrecognized for {probe:?}, observed {broken:?}"
@@ -119,17 +120,20 @@ fn an_unrecognized_past_the_end_refusal_breaks_ranges_exactly() -> TestResult {
 #[test]
 fn bytes_written_before_a_past_the_end_refusal_break_ranges_exactly() -> TestResult {
     let broken = reported_for(Fault::PastEndWritesBeforeRefusing)?;
+    let probe = past_end()?;
     assert!(
         matches!(
             &broken,
             Some((
                 LAW,
                 ReadLawObservation::RefusalEmittedBytes {
-                    emitted: LEAKED_BYTES
+                    probe: RefusalProbe::PastEndRange { requested, .. },
+                    emitted: LEAKED_BYTES,
+                    ..
                 }
-            ))
+            )) if *requested == probe
         ),
-        "expected RefusalEmittedBytes of {LEAKED_BYTES} bytes, observed {broken:?}"
+        "expected RefusalEmittedBytes of {LEAKED_BYTES} bytes at {probe:?}, observed {broken:?}"
     );
     Ok(())
 }

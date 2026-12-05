@@ -4,7 +4,7 @@
 //! Size: small. Oracle: specified; each expected observation follows from
 //! the named fault of `toy_adapter.rs` and the law's documented order.
 
-use keep::read_laws::{
+use keep::conformance::read_laws::{
     Membership, ReadLaw, ReadLawObservation, ReconstructionEntry, reconstructs_exactly,
 };
 
@@ -36,7 +36,7 @@ fn a_membership_failure_breaks_reconstructs_exactly() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::MembershipUnanswered { target, source: ToyRefusal::Injected }))
+            Some((LAW, ReadLawObservation::MembershipUnanswered { target, source: ToyRefusal::Injected, .. }))
                 if *target == toy.target()
         ),
         "expected MembershipUnanswered with the injected failure, observed {broken:?}"
@@ -60,6 +60,7 @@ fn a_present_blob_reported_absent_breaks_reconstructs_exactly() -> TestResult {
                 target,
                 expected: Membership::Present,
                 observed: Membership::Absent,
+                ..
             })) if *target == toy.target()
         ),
         "expected MembershipMismatch present/absent, observed {broken:?}"
@@ -78,6 +79,7 @@ fn a_refused_reconstruction_breaks_reconstructs_exactly() -> TestResult {
                 ReadLawObservation::ReconstructionRefused {
                     entry: ReconstructionEntry::Automatic,
                     source: ToyRefusal::Injected,
+                    ..
                 }
             ))
         ),
@@ -95,6 +97,7 @@ fn one_flipped_reconstructed_byte_breaks_reconstructs_exactly() -> TestResult {
             Some((LAW, ReadLawObservation::ReconstructedContentMismatch {
                 entry: ReconstructionEntry::Automatic,
                 difference,
+                ..
             })) if shape(difference) == (CONTENT_LENGTH, CONTENT_LENGTH, FLIPPED_POSITION)
         ),
         "expected ReconstructedContentMismatch from reconstruct at position \
@@ -114,6 +117,7 @@ fn a_refused_exact_layout_breaks_reconstructs_exactly() -> TestResult {
                 ReadLawObservation::ReconstructionRefused {
                     entry: ReconstructionEntry::ExactLayout,
                     source: ToyRefusal::Injected,
+                    ..
                 }
             ))
         ),
@@ -131,6 +135,7 @@ fn one_flipped_exact_layout_byte_breaks_reconstructs_exactly() -> TestResult {
             Some((LAW, ReadLawObservation::ReconstructedContentMismatch {
                 entry: ReconstructionEntry::ExactLayout,
                 difference,
+                ..
             })) if shape(difference) == (CONTENT_LENGTH, CONTENT_LENGTH, FLIPPED_POSITION)
         ),
         "expected ReconstructedContentMismatch from reconstruct_layout at position \
@@ -148,7 +153,7 @@ fn unequal_receipts_break_reconstructs_exactly() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::ReceiptMismatch { automatic: first, exact_layout: second }))
+            Some((LAW, ReadLawObservation::ReceiptMismatch { automatic: first, exact_layout: second, .. }))
                 if *first == automatic && *second == exact_layout
         ),
         "expected ReceiptMismatch of {automatic:?} and {exact_layout:?}, observed {broken:?}"

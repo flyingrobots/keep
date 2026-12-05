@@ -6,7 +6,7 @@
 
 use std::error::Error;
 
-use keep::read_laws::{
+use keep::conformance::read_laws::{
     READ_LAW_SUITE_VERSION, ReadLaw, absence_refuses, ranges_exactly, reconstructs_exactly,
 };
 
@@ -86,7 +86,7 @@ fn identity_spellings(toy: &ToyAdapter) -> [String; 4] {
 /// The message of the violation `outcome` reported, and how many of the
 /// fixture's identity spellings occur in it.
 fn message_and_identities<C: keep::ContentReads>(
-    outcome: &Result<(), keep::read_laws::ReadLawViolation<C>>,
+    outcome: &Result<(), keep::conformance::read_laws::ReadLawViolation<C>>,
     toy: &ToyAdapter,
 ) -> Option<(String, usize)> {
     let message = outcome.as_ref().err()?.to_string();
@@ -158,5 +158,43 @@ fn the_identity_spellings_these_laws_search_for_are_distinct_and_not_empty() -> 
     let distinct: std::collections::BTreeSet<&str> = spellings.iter().map(String::as_str).collect();
     assert_eq!(distinct.len(), 4);
     assert!(spellings.iter().all(|spelling| spelling.len() >= 64));
+    Ok(())
+}
+
+#[test]
+fn a_leaking_past_the_end_refusal_message_states_the_probe_and_names_no_identity() -> TestResult {
+    let toy = ToyAdapter::committing(Fault::PastEndWritesBeforeRefusing)?;
+    let outcome = ranges_exactly(
+        &toy,
+        &TOY_ORACLE,
+        toy.target(),
+        toy.content(),
+        &[range(2, 8)?],
+    );
+    assert_eq!(
+        message_and_identities(&outcome, &toy),
+        Some((
+            "read law ranges_exactly of suite version 1 is broken: expected the refusal of \
+             the range at offset 64 of length 1 to write nothing, observed 2 bytes written"
+                .to_owned(),
+            0,
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_leaking_absence_refusal_message_states_the_probe_and_names_no_identity() -> TestResult {
+    let toy = ToyAdapter::committing(Fault::AbsentWritesBeforeRefusing)?;
+    let outcome = absence_refuses(&toy, &TOY_ORACLE, ToyAdapter::absent_target()?);
+    assert_eq!(
+        message_and_identities(&outcome, &toy),
+        Some((
+            "read law absence_refuses of suite version 1 is broken: expected the refusal of \
+             the absent blob to write nothing, observed 2 bytes written"
+                .to_owned(),
+            0,
+        ))
+    );
     Ok(())
 }

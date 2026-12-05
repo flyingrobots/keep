@@ -67,6 +67,8 @@ mod authenticated_read;
 mod blob;
 mod catalog;
 mod chunk;
+#[cfg(any(test, feature = "adapter-conformance"))]
+pub mod conformance;
 mod gc;
 mod layout;
 mod pipeline;
@@ -242,8 +244,6 @@ pub use retention::{
     RetentionProfileAdmissionError, RetentionRoot, RetentionRootDigest, RetentionRootError,
     RootGeneration, RootGenerationError,
 };
-#[cfg(any(test, feature = "adapter-conformance"))]
-pub use store::read_laws;
 pub use store::{
     CommitReceipt, ContentReads, ContentStaging, StagedByteLimit, StagedContent, StagingLimits,
 };

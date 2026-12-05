@@ -4,6 +4,9 @@ use std::fmt;
 
 /// The version of the read-law suite.
 ///
+/// Each law family under `keep::conformance` carries its own suite version;
+/// this one belongs to the read laws alone.
+///
 /// A statement that an adapter passed the read laws is meaningful only
 /// together with this version. The number changes whenever a law is added,
 /// removed, or changed in what it accepts, so "passed suite version 1" keeps

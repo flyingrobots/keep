@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt;
 use std::io::{self, Cursor, Write};
 
-use keep::read_laws::RefusalOracle;
+use keep::conformance::read_laws::RefusalOracle;
 use keep::{
     BlobId, ByteRange, ContentReads, ContentStaging, LayoutEntryLimit, LayoutId, ReferenceStore,
     ReferenceStoreCapacity, StagedContent, StagingLimits,

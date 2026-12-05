@@ -2,7 +2,9 @@
 //! refused as absent with nothing written.
 
 use super::membership::require_membership;
-use super::{Membership, ReadLaw, ReadLawObservation, ReadLawViolation, RefusalOracle};
+use super::{
+    Membership, ReadLaw, ReadLawObservation, ReadLawViolation, RefusalOracle, RefusalProbe,
+};
 use crate::BlobId;
 use crate::store::ContentReads;
 
@@ -48,6 +50,7 @@ pub fn absence_refuses<C: ContentReads>(
         }
         Err(_) if output.is_empty() => return Ok(()),
         Err(_) => ReadLawObservation::RefusalEmittedBytes {
+            probe: RefusalProbe::AbsentBlob { target: absent },
             emitted: output.len(),
         },
     };

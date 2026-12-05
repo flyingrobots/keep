@@ -1,9 +1,10 @@
 //! This module owns the message a broken-law observation prints: the
-//! expected and the observed state, without identities or content.
+//! expected and the observed state, without identities, receipts, adapter
+//! errors or content.
 
 use std::fmt;
 
-use super::ReadLawObservation;
+use super::{ReadLawObservation, RefusalProbe};
 use crate::ByteRange;
 use crate::store::ContentReads;
 
@@ -31,13 +32,9 @@ impl<C: ContentReads> fmt::Display for ReadLawObservation<C> {
             Self::ReconstructedContentMismatch { entry, difference } => {
                 write!(formatter, "{entry} emitted other bytes: {difference}")
             }
-            Self::ReceiptMismatch {
-                automatic,
-                exact_layout,
-            } => write!(
-                formatter,
-                "expected equal receipts, observed {automatic:?} from reconstruct and \
-                 {exact_layout:?} from reconstruct_layout"
+            Self::ReceiptMismatch { .. } => formatter.write_str(
+                "expected equal receipts from reconstruct and reconstruct_layout, observed \
+                 unequal receipts",
             ),
             Self::RangeRefused { requested, .. } => {
                 write!(
@@ -54,9 +51,9 @@ impl<C: ContentReads> fmt::Display for ReadLawObservation<C> {
                 "{} emitted other bytes: {difference}",
                 Spelled(*requested)
             ),
-            Self::PastEndRangeServed { requested, receipt } => write!(
+            Self::PastEndRangeServed { requested, .. } => write!(
                 formatter,
-                "expected a refusal of {} past the end, observed receipt {receipt:?}",
+                "expected a refusal of {} past the end, observed a receipt",
                 Spelled(*requested)
             ),
             Self::PastEndRefusalUnrecognized { requested, .. } => write!(
@@ -64,16 +61,16 @@ impl<C: ContentReads> fmt::Display for ReadLawObservation<C> {
                 "expected the past-the-end refusal of {}, observed another refusal",
                 Spelled(*requested)
             ),
-            Self::AbsentBlobServed { receipt, .. } => write!(
-                formatter,
-                "expected a refusal of the absent blob, observed receipt {receipt:?}"
-            ),
+            Self::AbsentBlobServed { .. } => {
+                formatter.write_str("expected a refusal of the absent blob, observed a receipt")
+            }
             Self::AbsenceRefusalUnrecognized { .. } => {
                 formatter.write_str("expected the absence refusal, observed another refusal")
             }
-            Self::RefusalEmittedBytes { emitted } => write!(
+            Self::RefusalEmittedBytes { probe, emitted } => write!(
                 formatter,
-                "expected a refusal with nothing written, observed {emitted} bytes written"
+                "expected the refusal of {} to write nothing, observed {emitted} bytes written",
+                Probed(*probe)
             ),
         }
     }
@@ -90,5 +87,17 @@ impl fmt::Display for Spelled {
             self.0.offset(),
             self.0.length()
         )
+    }
+}
+
+/// A refusal probe as a violation message spells it, without its identity.
+struct Probed(RefusalProbe);
+
+impl fmt::Display for Probed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            RefusalProbe::PastEndRange { requested } => Spelled(requested).fmt(formatter),
+            RefusalProbe::AbsentBlob { .. } => formatter.write_str("the absent blob"),
+        }
     }
 }

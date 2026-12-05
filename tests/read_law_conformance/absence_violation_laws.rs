@@ -4,7 +4,9 @@
 //! Size: small. Oracle: specified; each expected observation follows from
 //! the named fault of `toy_adapter.rs` and the law's documented order.
 
-use keep::read_laws::{Membership, ReadLaw, ReadLawObservation, absence_refuses};
+use keep::conformance::read_laws::{
+    Membership, ReadLaw, ReadLawObservation, RefusalProbe, absence_refuses,
+};
 
 use super::law_outcome::{Reported, TestResult, reported};
 use super::toy_adapter::{Fault, LEAKED_BYTES, TOY_ORACLE, ToyAdapter, ToyRefusal};
@@ -28,7 +30,7 @@ fn a_membership_failure_breaks_absence_refuses() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::MembershipUnanswered { target, source: ToyRefusal::Injected }))
+            Some((LAW, ReadLawObservation::MembershipUnanswered { target, source: ToyRefusal::Injected, .. }))
                 if *target == absent
         ),
         "expected MembershipUnanswered with the injected failure, observed {broken:?}"
@@ -47,6 +49,7 @@ fn an_absent_blob_reported_present_breaks_absence_refuses() -> TestResult {
                 target,
                 expected: Membership::Absent,
                 observed: Membership::Present,
+                ..
             })) if *target == absent
         ),
         "expected MembershipMismatch absent/present, observed {broken:?}"
@@ -62,7 +65,7 @@ fn a_served_absent_blob_breaks_absence_refuses() -> TestResult {
     assert!(
         matches!(
             &broken,
-            Some((LAW, ReadLawObservation::AbsentBlobServed { target, receipt }))
+            Some((LAW, ReadLawObservation::AbsentBlobServed { target, receipt, .. }))
                 if *target == absent && *receipt == served
         ),
         "expected AbsentBlobServed, observed {broken:?}"
@@ -80,6 +83,7 @@ fn an_unrecognized_absence_refusal_breaks_absence_refuses() -> TestResult {
             Some((LAW, ReadLawObservation::AbsenceRefusalUnrecognized {
                 target,
                 source: ToyRefusal::Injected,
+                ..
             })) if *target == absent
         ),
         "expected AbsenceRefusalUnrecognized, observed {broken:?}"
@@ -90,17 +94,20 @@ fn an_unrecognized_absence_refusal_breaks_absence_refuses() -> TestResult {
 #[test]
 fn bytes_written_before_an_absence_refusal_break_absence_refuses() -> TestResult {
     let broken = reported_for(Fault::AbsentWritesBeforeRefusing)?;
+    let absent = ToyAdapter::absent_target()?;
     assert!(
         matches!(
             &broken,
             Some((
                 LAW,
                 ReadLawObservation::RefusalEmittedBytes {
-                    emitted: LEAKED_BYTES
+                    probe: RefusalProbe::AbsentBlob { target, .. },
+                    emitted: LEAKED_BYTES,
+                    ..
                 }
-            ))
+            )) if *target == absent
         ),
-        "expected RefusalEmittedBytes of {LEAKED_BYTES} bytes, observed {broken:?}"
+        "expected RefusalEmittedBytes of {LEAKED_BYTES} bytes for the absent blob, observed {broken:?}"
     );
     Ok(())
 }

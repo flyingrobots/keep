@@ -8,7 +8,9 @@
 use std::error::Error;
 use std::io::Cursor;
 
-use keep::read_laws::{RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly};
+use keep::conformance::read_laws::{
+    RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly,
+};
 use keep::{
     BlobId, ContentStaging, LayoutEntryLimit, LayoutId, RangePlanError, RangeReadError,
     ReconstructionError, ReferenceStore, ReferenceStoreCapacity, StagedContent, StagingLimits,

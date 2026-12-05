@@ -4,7 +4,7 @@
 //! Size: small. Oracle: specified; the toy adapter serves a fixed
 //! in-memory buffer, so what it must emit is that buffer.
 
-use keep::read_laws::{absence_refuses, ranges_exactly, reconstructs_exactly};
+use keep::conformance::read_laws::{absence_refuses, ranges_exactly, reconstructs_exactly};
 
 use super::law_outcome::{TestResult, range};
 use super::toy_adapter::{Fault, TOY_ORACLE, ToyAdapter};
