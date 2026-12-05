@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use super::rust_token::RustToken;
-use super::use_tree::{Import, UseTreeError, imports};
+use super::use_tree::{Import, ImportBinding, UseTreeError, imports};
 use super::written_path::{PathAnchor, WrittenPath};
 
 /// Inline modules nested deeper than this are refused instead of recursed into.
@@ -23,7 +23,8 @@ pub(super) struct ModuleSource {
     /// Every identifier written outside `use` items and child modules.
     pub(super) identifiers: BTreeSet<String>,
     pub(super) children: Vec<ChildModule>,
-    /// Names bound by `extern crate self as name;`.
+    /// Names bound by `extern crate self as name;`, which the crate root also
+    /// places in the extern prelude.
     pub(super) crate_aliases: Vec<String>,
     /// Whether the body splices another file in with `include!`.
     pub(super) includes_source: bool,
@@ -78,6 +79,7 @@ pub(super) fn scan(tokens: &[RustToken]) -> Result<ModuleSource, ModuleSourceErr
         position: 0,
         pending_path: None,
         after_generic_close: false,
+        at_module_level: true,
     };
     scanner.body(Nesting::File, INLINE_MODULE_DEPTH_LIMIT)
 }
@@ -96,6 +98,9 @@ struct Scanner<'tokens> {
     /// Whether the previous token was `>`, so a following `::` continues a
     /// generic path instead of opening an extern-prelude path.
     after_generic_close: bool,
+    /// Whether the token being read sits directly in the module body, not
+    /// inside a block, an `impl` or any other braces.
+    at_module_level: bool,
 }
 
 impl Scanner<'_> {
@@ -135,6 +140,7 @@ impl Scanner<'_> {
                 RustToken::Punctuation('}') => open_braces = open_braces.saturating_sub(1),
                 _ => {}
             }
+            self.at_module_level = open_braces == 0;
             self.item(&token, &mut module, depth)?;
             self.after_generic_close = after_generic_close;
         }
@@ -160,7 +166,7 @@ impl Scanner<'_> {
                 "mod" => self.module_declaration(module, depth)?,
                 "use" => self.use_item(module)?,
                 "extern" => self.crate_alias(module),
-                "include" if self.peek_is(0, '!') => module.includes_source = true,
+                "type" => self.type_alias(module),
                 _ => self.path(word, PathAnchor::Scope, module),
             },
             _ => {}
@@ -236,7 +242,47 @@ impl Scanner<'_> {
             && self.peek_identifier(2) == Some("as");
         if let (true, Some(alias)) = (is_self_alias, self.peek_identifier(3)) {
             module.crate_aliases.push(alias.to_owned());
+            module.imports.push(Import {
+                path: WrittenPath {
+                    anchor: PathAnchor::Scope,
+                    segments: vec!["crate".to_owned()],
+                },
+                binding: ImportBinding::Named(alias.to_owned()),
+            });
             self.advance(4);
+        }
+    }
+
+    /// Records `type Name = path;` written directly in the module body as a
+    /// binding of `Name`, so an alias cannot rename an adapter item unseen.
+    /// Generic aliases and aliases of non-path types bind nothing.
+    fn type_alias(&self, module: &mut ModuleSource) {
+        let Some(name) = self.peek_identifier(0) else {
+            return;
+        };
+        if !self.at_module_level || !self.peek_is(1, '=') {
+            return;
+        }
+        let (anchor, mut at) = if self.peek_is(2, ':') && self.peek_is(3, ':') {
+            (PathAnchor::ExternPrelude, 4_usize)
+        } else {
+            (PathAnchor::Scope, 2_usize)
+        };
+        let mut segments = Vec::new();
+        while let Some(segment) = self.peek_identifier(at) {
+            segments.push(segment.to_owned());
+            let continues =
+                self.peek_is(at.saturating_add(1), ':') && self.peek_is(at.saturating_add(2), ':');
+            if !continues {
+                break;
+            }
+            at = at.saturating_add(3);
+        }
+        if !segments.is_empty() {
+            module.imports.push(Import {
+                path: WrittenPath { anchor, segments },
+                binding: ImportBinding::Named(name.to_owned()),
+            });
         }
     }
 
@@ -259,6 +305,10 @@ impl Scanner<'_> {
             };
             segments.push(next);
             self.advance(3);
+        }
+        // `include!` under any qualification splices in source never read.
+        if self.peek_is(0, '!') && segments.last().is_some_and(|last| last == "include") {
+            module.includes_source = true;
         }
         module.identifiers.extend(segments.iter().cloned());
         if segments.len() > 1 || anchor == PathAnchor::ExternPrelude {

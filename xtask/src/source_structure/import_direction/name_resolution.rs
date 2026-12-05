@@ -129,15 +129,20 @@ impl CrateModules {
         if written.anchor == PathAnchor::ExternPrelude {
             return self.crate_aliases.contains(first).then(|| rest.to_vec());
         }
+        // `self::super::x` climbs exactly as `super::x` does.
+        let after_self = usize::from(first == "self");
         let supers = written
             .segments
             .iter()
+            .skip(after_self)
             .take_while(|segment| *segment == "super")
             .count();
         let (mut base, skipped) = match first.as_str() {
             "crate" => (Vec::new(), 1),
-            "self" => (from.segments().to_vec(), 1),
-            "super" => (from.ancestor(supers)?.segments().to_vec(), supers),
+            "self" | "super" => (
+                from.ancestor(supers)?.segments().to_vec(),
+                after_self.saturating_add(supers),
+            ),
             name => match self.lookup(from, name, GlobReach::Listed, in_progress) {
                 Some(found) => (found, 1),
                 None if self.crate_aliases.contains(name) => (Vec::new(), 1),
@@ -222,7 +227,20 @@ impl CrateModules {
             let adapter_owned = targets.iter().find(|target| self.is_adapter_owned(target));
             return adapter_owned.or_else(|| targets.first()).cloned();
         }
-        let globs = entry
+        self.glob_binding(module, name, reach, in_progress)
+    }
+
+    /// The first glob import of `module` that supplies `name`.
+    fn glob_binding(
+        &self,
+        module: &ModulePath,
+        name: &str,
+        reach: GlobReach,
+        in_progress: &mut InProgress,
+    ) -> Option<Vec<String>> {
+        let globs = self
+            .modules
+            .get(module)?
             .imports
             .iter()
             .filter(|import| import.binding == ImportBinding::Glob);

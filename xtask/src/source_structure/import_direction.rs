@@ -10,16 +10,23 @@
 //! adapter type is the same inward-dependency debt as the code it tests.
 //!
 //! The law reads source text with its own lexer and `use`-tree resolver,
-//! because no Rust parser is in this crate's dependency graph. It fails
-//! closed on what it can recognise but not resolve: an unterminated literal,
-//! a `use` item that is not a use tree, a module without exactly one file,
-//! and `include!` in a governed module are typed refusals.
+//! because no Rust parser is in this crate's dependency graph. It refuses a
+//! fixed set of constructs with a typed error instead of guessing: an
+//! unterminated comment or literal, a `use` item that is not a use tree,
+//! unbalanced braces, a module without exactly one file, `#[path]` on an
+//! inline module, a source that is not bounded UTF-8, and `include!` in a
+//! governed module. It does not refuse everything it cannot resolve.
 //!
-//! Blind spots: an import produced by expanding a macro defined outside the
-//! governed module is invisible, as is anything `include!` splices into an
-//! ungoverned module that a governed one then names. A local item that
-//! shadows a glob-imported adapter name is reported as that adapter name.
-//! `rationale.md` beside this file records the decision.
+//! Known blind spots, not claimed to be complete: an import produced by
+//! expanding a macro defined outside the governed module; anything
+//! `include!` splices into an ungoverned module; a type alias that is
+//! generic, local to a block, or wraps the adapter type in another type.
+//! Known false positives: an identifier that equals an adapter-owned name
+//! a glob could supply is reported even when a local shadows it, and a glob
+//! over an adapter item makes other files that name things through that
+//! module report them too. `rationale.md` beside this file records the
+//! decision, the refusals that reach ungoverned modules, and the accepted
+//! absence of a fuzz target.
 
 mod crate_modules;
 mod import_direction_error;
@@ -101,15 +108,19 @@ fn read_source(
             source: error,
         })?;
     source.verify_current(source_root)?;
-    let file = relative.as_str().to_owned();
+    Ok(source_text(relative.as_str(), bytes)?)
+}
+
+/// Admits the bytes read for `file` as bounded UTF-8 source text.
+fn source_text(file: &str, bytes: Vec<u8>) -> Result<String, ImportDirectionError> {
+    let file = file.to_owned();
     if u64::try_from(bytes.len()).map_or(true, |length| length > SOURCE_BYTE_LIMIT) {
         return Err(ImportDirectionError::SourceTooLarge {
             file,
             maximum: SOURCE_BYTE_LIMIT,
-        }
-        .into());
+        });
     }
-    String::from_utf8(bytes).map_err(|_| ImportDirectionError::SourceEncoding { file }.into())
+    String::from_utf8(bytes).map_err(|_| ImportDirectionError::SourceEncoding { file })
 }
 
 /// Every adapter-owned name a governed module writes, by file.
@@ -117,23 +128,7 @@ pub(super) fn observed_adapter_imports(
     sources: &BTreeMap<String, String>,
 ) -> Result<BTreeSet<AdapterImport>, ImportDirectionError> {
     let modules = CrateModules::load(sources, CRATE_ROOT_FILE, ADAPTER_MODULE)?;
-    let declared = |module: &'static str| {
-        modules
-            .modules
-            .get(&ModulePath::root())
-            .is_some_and(|root| root.children.contains(module))
-    };
-    if !declared(ADAPTER_MODULE) {
-        return Err(ImportDirectionError::AdapterModuleMissing {
-            module: ADAPTER_MODULE,
-        });
-    }
-    if let Some(module) = GOVERNED_MODULES
-        .into_iter()
-        .find(|module| !declared(module))
-    {
-        return Err(ImportDirectionError::GovernedModuleMissing { module });
-    }
+    require_declared_modules(&modules)?;
     let mut observed = BTreeSet::new();
     let governed = modules.modules.iter().filter(|(path, _)| {
         path.top_level()
@@ -152,6 +147,28 @@ pub(super) fn observed_adapter_imports(
         }));
     }
     Ok(observed)
+}
+
+/// Refuses a crate whose root no longer declares the adapter module or a
+/// governed module, where the law would otherwise pass over nothing.
+fn require_declared_modules(modules: &CrateModules) -> Result<(), ImportDirectionError> {
+    let declared = |module: &'static str| {
+        modules
+            .modules
+            .get(&ModulePath::root())
+            .is_some_and(|root| root.children.contains(module))
+    };
+    if !declared(ADAPTER_MODULE) {
+        return Err(ImportDirectionError::AdapterModuleMissing {
+            module: ADAPTER_MODULE,
+        });
+    }
+    GOVERNED_MODULES
+        .into_iter()
+        .find(|module| !declared(module))
+        .map_or(Ok(()), |module| {
+            Err(ImportDirectionError::GovernedModuleMissing { module })
+        })
 }
 
 /// The adapter-owned names one module writes in imports, paths and globs.

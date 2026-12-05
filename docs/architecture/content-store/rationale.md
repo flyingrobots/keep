@@ -77,9 +77,10 @@ name `LayoutDecodePolicy`, `LayoutEncodeError`, `RangeReadError`, or
 `ReconstructionError`. Moving those four types inward is #236, which owns
 every entry. The list can only shrink: an import that is not listed fails
 the check, a listed import that no longer occurs fails it as stale, and a
-law refuses any entry beyond the landing set. The law's blind spots
-(imports produced by macro expansion, and `include!`) are recorded in
-`xtask/src/source_structure/rationale.md`; for those, inward dependency
+law requires every entry to be one of the 13 landing pairs it holds by
+hand. The law reads source text without expanding macros, so it has blind
+spots; the known ones are recorded in
+`xtask/src/source_structure/rationale.md`, and for those inward dependency
 remains a review obligation.
 
 ## Evidence and compatibility

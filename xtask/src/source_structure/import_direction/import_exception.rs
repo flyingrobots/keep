@@ -3,8 +3,8 @@
 //! Every entry is an adapter-owned name a governed module still names today.
 //! The list may only shrink: the law refuses an import that is not listed
 //! and refuses an entry that no longer occurs, and
-//! `the_exception_list_holds_only_the_landing_violations` refuses any entry
-//! beyond the ones the law landed with.
+//! `every_exception_is_one_of_the_landing_pairs` holds each entry to a
+//! hand-written set of the 13 pairs the law landed with.
 
 /// One adapter-owned name a governed file is still allowed to name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

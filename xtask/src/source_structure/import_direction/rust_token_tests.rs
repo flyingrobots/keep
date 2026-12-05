@@ -54,8 +54,8 @@ fn byte_and_c_strings_are_literals_not_identifiers() {
 }
 
 #[test]
-fn a_raw_identifier_is_the_identifier_it_names() {
-    assert_eq!(identifiers("r#type::r#mod"), ["type", "mod"]);
+fn a_raw_identifier_keeps_its_prefix_so_it_is_never_a_keyword() {
+    assert_eq!(identifiers("r#type::r#mod"), ["r#type", "r#mod"]);
 }
 
 #[test]

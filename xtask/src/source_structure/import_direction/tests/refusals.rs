@@ -3,9 +3,10 @@
 use super::super::import_direction_error::ImportDirectionError;
 use super::super::module_path::ModulePath;
 use super::super::module_source::ModuleSourceError;
-use super::super::observed_adapter_imports;
 use super::super::rust_token::{RustTokenError, UnterminatedConstruct};
+use super::super::{SOURCE_BYTE_LIMIT, observed_adapter_imports, source_text};
 use super::crate_with;
+use std::collections::BTreeMap;
 
 fn refusal(overrides: &[(&str, &str)]) -> Option<ImportDirectionError> {
     observed_adapter_imports(&crate_with(overrides)).err()
@@ -53,10 +54,16 @@ fn a_module_with_two_candidate_files_is_refused() {
         ("src/reference/twice.rs", ""),
         ("src/reference/twice/mod.rs", ""),
     ]);
-    assert!(
-        matches!(refused, Some(ImportDirectionError::ModuleFile { ref candidates, .. })
-            if candidates.len() == 2),
-        "{refused:?}"
+    assert_eq!(
+        refused,
+        Some(ImportDirectionError::ModuleFile {
+            declared_in: "src/reference.rs".to_owned(),
+            module: ModulePath::from_segments(vec!["reference".to_owned(), "twice".to_owned()]),
+            candidates: vec![
+                "src/reference/twice.rs".to_owned(),
+                "src/reference/twice/mod.rs".to_owned()
+            ],
+        })
     );
 }
 
@@ -104,6 +111,97 @@ fn an_unclosed_inline_module_is_refused() {
         Some(ImportDirectionError::ModuleSource {
             file: "src/store.rs".to_owned(),
             source: ModuleSourceError::UnbalancedBraces,
+        })
+    );
+}
+
+#[test]
+fn a_closing_brace_that_closes_nothing_is_refused() {
+    assert_eq!(
+        refusal(&[("src/store.rs", "fn f() {}\n}\n")]),
+        Some(ImportDirectionError::ModuleSource {
+            file: "src/store.rs".to_owned(),
+            source: ModuleSourceError::UnbalancedBraces,
+        })
+    );
+}
+
+#[test]
+fn a_path_attribute_on_an_inline_module_is_refused() {
+    let store = "#[path = \"elsewhere\"]\nmod inline {}\n";
+    assert_eq!(
+        refusal(&[("src/store.rs", store)]),
+        Some(ImportDirectionError::ModuleSource {
+            file: "src/store.rs".to_owned(),
+            source: ModuleSourceError::PathAttributeOnInlineModule,
+        })
+    );
+}
+
+#[test]
+fn inline_modules_nested_past_the_depth_limit_are_refused() {
+    let store = format!("{}{}", "mod m {".repeat(17), "}".repeat(17));
+    assert_eq!(
+        refusal(&[("src/store.rs", &store)]),
+        Some(ImportDirectionError::ModuleSource {
+            file: "src/store.rs".to_owned(),
+            source: ModuleSourceError::InlineModulesTooDeep,
+        })
+    );
+}
+
+#[test]
+fn one_module_placed_in_two_files_is_refused() {
+    let store = "#[path = \"first.rs\"]\nmod twin;\n#[path = \"second.rs\"]\nmod twin;\n";
+    assert_eq!(
+        refusal(&[
+            ("src/store.rs", store),
+            ("src/first.rs", ""),
+            ("src/second.rs", "")
+        ]),
+        Some(ImportDirectionError::ModuleDeclaredTwice {
+            module: ModulePath::from_segments(vec!["store".to_owned(), "twin".to_owned()]),
+        })
+    );
+}
+
+#[test]
+fn a_crate_without_its_root_file_is_refused() {
+    assert_eq!(
+        observed_adapter_imports(&BTreeMap::new()).err(),
+        Some(ImportDirectionError::SourceMissing {
+            file: "src/lib.rs".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_source_one_byte_past_the_bound_is_refused() {
+    let length = usize::try_from(SOURCE_BYTE_LIMIT).map_or(usize::MAX, |limit| limit + 1);
+    assert_eq!(
+        source_text("src/large.rs", vec![b' '; length]),
+        Err(ImportDirectionError::SourceTooLarge {
+            file: "src/large.rs".to_owned(),
+            maximum: 1_048_576,
+        })
+    );
+}
+
+#[test]
+fn a_source_exactly_at_the_bound_is_admitted() {
+    let length = usize::try_from(SOURCE_BYTE_LIMIT).unwrap_or(usize::MAX);
+    assert_eq!(
+        source_text("src/full.rs", vec![b' '; length]).map(|text| text.len()),
+        Ok(length)
+    );
+}
+
+#[test]
+fn a_source_that_is_not_utf8_is_refused() {
+    assert_eq!(
+        source_text("src/binary.rs", vec![0xff]),
+        Err(ImportDirectionError::SourceEncoding {
+            file: "src/binary.rs".to_owned()
         })
     );
 }

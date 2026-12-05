@@ -5,6 +5,7 @@
 //! guess from its filename. The adapter module is recorded as a name and
 //! never opened: everything below it is adapter-owned by definition.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::import_direction_error::ImportDirectionError;
@@ -50,6 +51,23 @@ struct PendingFile {
     ownership: DirectoryOwnership,
 }
 
+impl PendingFile {
+    /// Where the file's own module body places its children.
+    fn placement(&self) -> Placement<'_> {
+        let (directory, stem) = split_file(&self.file);
+        let children_directory = match self.ownership {
+            DirectoryOwnership::Owner => directory.to_owned(),
+            DirectoryOwnership::Named => join(directory, stem),
+        };
+        Placement {
+            module: self.module.clone(),
+            file: &self.file,
+            file_directory: Some(directory),
+            children_directory,
+        }
+    }
+}
+
 /// Where the modules declared by one module body are admitted.
 struct Placement<'walk> {
     module: ModulePath,
@@ -89,17 +107,7 @@ impl CrateModules {
                     .crate_aliases
                     .extend(source.crate_aliases.iter().cloned());
             }
-            let (directory, stem) = split_file(&next.file);
-            let children_directory = match next.ownership {
-                DirectoryOwnership::Owner => directory.to_owned(),
-                DirectoryOwnership::Named => join(directory, stem),
-            };
-            let placement = Placement {
-                module: next.module,
-                file: &next.file,
-                file_directory: Some(directory),
-                children_directory,
-            };
+            let placement = next.placement();
             loaded.admit(source, &placement, sources, &mut pending)?;
         }
         Ok(loaded)
@@ -141,12 +149,32 @@ impl CrateModules {
             children,
             includes_source: source.includes_source,
         };
-        match self.modules.insert(placement.module.clone(), module) {
-            None => Ok(()),
-            Some(_) => Err(ImportDirectionError::ModuleDeclaredTwice {
-                module: placement.module.clone(),
-            }),
+        self.insert(&placement.module, module)
+    }
+
+    /// Admits a module once per file. Declarations twinned by `cfg` in one
+    /// file are read as one module, because `cfg` is never evaluated; the
+    /// same module in two files has no single file to report and is refused.
+    fn insert(&mut self, path: &ModulePath, module: Module) -> Result<(), ImportDirectionError> {
+        match self.modules.entry(path.clone()) {
+            Entry::Vacant(vacant) => {
+                vacant.insert(module);
+            }
+            Entry::Occupied(mut twin) if twin.get().file == module.file => {
+                let twin = twin.get_mut();
+                twin.imports.extend(module.imports);
+                twin.references.extend(module.references);
+                twin.identifiers.extend(module.identifiers);
+                twin.children.extend(module.children);
+                twin.includes_source |= module.includes_source;
+            }
+            Entry::Occupied(_) => {
+                return Err(ImportDirectionError::ModuleDeclaredTwice {
+                    module: path.clone(),
+                });
+            }
         }
+        Ok(())
     }
 }
 
@@ -186,16 +214,7 @@ fn child_file(
             ownership: DirectoryOwnership::Owner,
         });
     }
-    let directory = &placement.children_directory;
-    let named = (
-        join(directory, &format!("{name}.rs")),
-        DirectoryOwnership::Named,
-    );
-    let owner = (
-        join(&join(directory, name), "mod.rs"),
-        DirectoryOwnership::Owner,
-    );
-    let candidates = [named, owner];
+    let candidates = default_candidates(&placement.children_directory, name);
     let mut present = candidates
         .iter()
         .filter(|(file, _)| sources.contains_key(file));
@@ -209,6 +228,20 @@ fn child_file(
             candidates.into_iter().map(|(file, _)| file).collect(),
         )),
     }
+}
+
+/// The two files that may hold `mod name;` when no `#[path]` places it.
+fn default_candidates(directory: &str, name: &str) -> [(String, DirectoryOwnership); 2] {
+    [
+        (
+            join(directory, &format!("{name}.rs")),
+            DirectoryOwnership::Named,
+        ),
+        (
+            join(&join(directory, name), "mod.rs"),
+            DirectoryOwnership::Owner,
+        ),
+    ]
 }
 
 /// Splits `dir/stem.rs` into its directory and stem.

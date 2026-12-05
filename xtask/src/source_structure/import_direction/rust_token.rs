@@ -8,7 +8,8 @@
 /// One lexical unit the import law distinguishes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum RustToken {
-    /// An identifier or keyword; a raw identifier loses its `r#` prefix.
+    /// An identifier or keyword. A raw identifier keeps its `r#` prefix, so
+    /// `r#use` is never read as the keyword it escapes.
     Identifier(String),
     /// One punctuation character; `::` arrives as two colons.
     Punctuation(char),
@@ -137,7 +138,8 @@ fn identifier(cursor: &mut Cursor<'_>) -> RustToken {
             .is_some_and(is_identifier_start);
     if raw {
         cursor.bump();
-        return RustToken::Identifier(cursor.take_while(is_identifier_continue).to_owned());
+        let name = cursor.take_while(is_identifier_continue);
+        return RustToken::Identifier(format!("r#{name}"));
     }
     RustToken::Identifier(word.to_owned())
 }

@@ -78,31 +78,51 @@ fn the_disagreement_diagnostic_names_each_import_and_each_stale_owner() {
     );
 }
 
-/// Oracle: the four types flyingrobots/keep#236 moves inward, and the 13
-/// file-and-name pairs the law observed on `main` when it landed.
-#[test]
-fn the_exception_list_holds_only_the_landing_violations() {
-    let admitted_names = [
-        "LayoutDecodePolicy",
-        "LayoutEncodeError",
-        "RangeReadError",
+/// The file-and-name pairs the law observed on `main` when it landed.
+///
+/// Oracle: written by hand from that observation and from the four types
+/// flyingrobots/keep#236 moves inward. It is deliberately not derived from
+/// `IMPORT_EXCEPTIONS`, so the list can lose entries but never gain or
+/// swap one without this set changing in review.
+const LANDING_SET: [(&str, &str); 13] = [
+    ("src/reference/ingestion_error.rs", "LayoutEncodeError"),
+    ("src/reference/mod.rs", "RangeReadError"),
+    ("src/reference/mod.rs", "ReconstructionError"),
+    ("src/reference/port.rs", "RangeReadError"),
+    ("src/reference/port.rs", "ReconstructionError"),
+    ("src/reference/range_read.rs", "LayoutDecodePolicy"),
+    ("src/reference/range_read.rs", "RangeReadError"),
+    ("src/reference/range_read_tests.rs", "RangeReadError"),
+    ("src/reference/reconstruction.rs", "LayoutDecodePolicy"),
+    ("src/reference/reconstruction.rs", "ReconstructionError"),
+    (
+        "src/reference/reconstruction_tests.rs",
         "ReconstructionError",
-    ];
+    ),
+    ("src/store/reference_port_tests.rs", "RangeReadError"),
+    ("src/store/reference_port_tests.rs", "ReconstructionError"),
+];
+
+#[test]
+fn every_exception_is_one_of_the_landing_pairs() {
+    let outside: Vec<(&str, &str)> = IMPORT_EXCEPTIONS
+        .iter()
+        .map(|exception| (exception.file, exception.name))
+        .filter(|pair| !LANDING_SET.contains(pair))
+        .collect();
+    assert_eq!(outside, Vec::<(&str, &str)>::new());
+}
+
+#[test]
+fn every_exception_is_owned_by_the_inward_move_and_listed_once_in_order() {
     let keys: Vec<(&str, &str)> = IMPORT_EXCEPTIONS
         .iter()
         .map(|exception| (exception.file, exception.name))
         .collect();
-    assert!(
-        keys.len() <= 13,
-        "the exception list grew to {}",
-        keys.len()
-    );
+    let owners: BTreeSet<&str> = IMPORT_EXCEPTIONS
+        .iter()
+        .map(|exception| exception.owner)
+        .collect();
     assert!(keys.is_sorted_by(|left, right| left < right), "{keys:?}");
-    assert!(
-        IMPORT_EXCEPTIONS
-            .iter()
-            .all(|exception| exception.owner == "flyingrobots/keep#236"
-                && admitted_names.contains(&exception.name)),
-        "{IMPORT_EXCEPTIONS:?}"
-    );
+    assert_eq!(owners, BTreeSet::from(["flyingrobots/keep#236"]));
 }
