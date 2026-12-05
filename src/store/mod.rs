@@ -23,8 +23,6 @@ mod limits;
 #[cfg(test)]
 pub(crate) mod port_laws;
 mod reads;
-#[cfg(test)]
-mod reference_port_tests;
 mod staging;
 mod transfer_source;
 

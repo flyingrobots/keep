@@ -1,0 +1,106 @@
+keep.architecture-zoo.observations/v1
+fixture	observation	detail
+direct-adapter-path	reports	src/store.rs:Policy
+direct-nested-use-group	reports	src/store.rs:Policy src/store.rs:ReadError
+direct-crate-self-alias	reports	src/store.rs:Policy
+direct-local-crate-alias	reports	src/store.rs:Policy
+direct-raw-identifier-item	reports	src/store.rs:Policy
+direct-raw-identifier-adapter-module	reports	src/store.rs:Policy
+lawful-core-names-only	silent	-
+lawful-comments-and-strings	silent	-
+lawful-raw-identifier-keywords	silent	-
+lawful-ungoverned-module-names-adapter	silent	-
+renamed-root-reexport	reports	src/pipeline.rs:Policy
+renamed-adapter-module	reports	src/store.rs:Policy src/store.rs:adapters
+renamed-twice	reports	src/store.rs:First src/store.rs:Policy
+reexport-crate-root	reports	src/store.rs:Policy
+reexport-ungoverned-module	reports	src/store.rs:LayoutPolicy
+reexport-chain-sixteen-lookups	reports	src/store.rs:A15
+reexport-chain-seventeen-lookups	refuses	ResolutionTooDeep: resolving `crate::layout::A16` in `src/store.rs` nests past 16 lookups
+reexport-named-like-child-module	silent	-
+reexport-named-like-top-level-module	silent	-
+glob-root-used	reports	src/store.rs:Policy
+glob-adapter-module	reports	src/store.rs:* src/store.rs:policy
+glob-adapter-enum-variants	reports	src/store.rs:* src/store.rs:ReadError
+glob-super	reports	src/store.rs:ReadError
+glob-ungoverned-facade	reports	src/store.rs:Policy
+lawful-glob-root-unused	silent	-
+lawful-glob-shadowed-by-named-binding	silent	-
+lawful-glob-shadowed-by-local-item	reports	src/store.rs:Policy
+nested-super-path-to-root	reports	src/store.rs:ReadError
+nested-child-names-parent-import	reports	src/store.rs:ReadError src/store/child.rs:ReadError
+nested-child-inherits-by-super-glob	reports	src/store.rs:ReadError src/store/child.rs:ReadError
+nested-inline-module	reports	src/store.rs:Policy
+nested-self-super	reports	src/store.rs:Policy src/store.rs:ReadError
+nested-child-super-super	reports	src/store/child.rs:Policy
+qualified-path-in-expression	reports	src/store.rs:ReadError
+qualified-crate-self-alias	reports	src/store.rs:ReadError
+qualified-raw-identifier	reports	src/store.rs:ReadError
+qualified-full-adapter-path	reports	src/store.rs:Policy
+qualified-generic-argument	reports	src/store.rs:Policy
+qualified-turbofish-argument	reports	src/store.rs:Policy
+macro-type-from-ungoverned-module	silent	-
+macro-import-from-ungoverned-module	refuses	ModuleSource: crate source `src/layout.rs` has a malformed `use` item
+macro-defined-in-governed-module	reports	src/store.rs:Policy
+macro-use-with-metavariable	refuses	ModuleSource: crate source `src/pipeline.rs` has a malformed `use` item
+lawful-macro-use-with-metavariable-uninvoked	refuses	ModuleSource: crate source `src/pipeline.rs` has a malformed `use` item
+macro-assembles-path-from-fragments	silent	-
+cfg-test-module	reports	src/store.rs:ReadError
+cfg-twinned-inline-modules	reports	src/store.rs:Policy src/store.rs:ReadError
+cfg-twinned-globs	reports	src/store.rs:Policy
+cfg-attr-path-with-decoy	silent	-
+cfg-attr-path-without-decoy	refuses	ModuleFile: module `crate::store::backend` declared in `src/store.rs` must have exactly one of `src/store/backend.rs` `src/store/backend/mod.rs`
+cfg-twinned-module-files	refuses	ModuleDeclaredTwice: module `crate::store::twin` is declared more than once
+lawful-cfg-disabled-import	reports	src/store.rs:Policy
+lawful-associated-type-projection	silent	-
+lawful-associated-type-projection-beside-glob	reports	src/store.rs:ReadError
+associated-type-bound-to-adapter-item	reports	src/store.rs:ReadError
+lawful-associated-type-is-not-a-module-item	silent	-
+associated-type-projection-on-core-type	silent	-
+new-top-level-module	silent	-
+new-inline-top-level-module	silent	-
+new-child-of-governed-module	reports	src/store/fresh.rs:Policy
+alias-in-ungoverned-module	reports	src/store.rs:Launder
+alias-at-crate-root	reports	src/store.rs:Rooted
+alias-generic	silent	-
+alias-wrapping	silent	-
+alias-block-local-returned	silent	-
+include-in-governed-module	refuses	IncludedSource: governed source `src/store.rs` invokes `include!` or imports an item named `include`; the law refuses both, because it cannot read spliced source or tell such an item from the macro
+include-core-qualified	refuses	IncludedSource: governed source `src/store.rs` invokes `include!` or imports an item named `include`; the law refuses both, because it cannot read spliced source or tell such an item from the macro
+include-std-qualified	refuses	IncludedSource: governed source `src/store.rs` invokes `include!` or imports an item named `include`; the law refuses both, because it cannot read spliced source or tell such an item from the macro
+include-raw-identifier	refuses	IncludedSource: governed source `src/store.rs` invokes `include!` or imports an item named `include`; the law refuses both, because it cannot read spliced source or tell such an item from the macro
+include-renamed-import	refuses	IncludedSource: governed source `src/store.rs` invokes `include!` or imports an item named `include`; the law refuses both, because it cannot read spliced source or tell such an item from the macro
+include-in-ungoverned-module	silent	-
+include-reexported-by-ungoverned-module	silent	-
+inherent-method-implemented-by-adapter	silent	-
+path-attribute-places-module	reports	src/store_laws.rs:Policy
+path-one-file-two-branches	reports	src/both.rs:Policy
+path-escape-decoded	reports	src/foo.rs:Policy
+path-raw-string-verbatim	reports	src/x66oo.rs:ReadError
+path-inside-inline-module	reports	src/store/suite/cases.rs:Policy
+path-inside-inline-module-of-directory-owner	reports	src/store/inner/suite/cases.rs:Policy
+path-absolute	refuses	AbsoluteModulePath: module `crate::store::rooted` declared in `src/store.rs` has the absolute path `/custom.rs`, which the law does not follow
+lawful-path-dormant-self-load	refuses	ModuleFileRepeats: module `crate::store::dormant` declared in `src/store.rs` loads `src/store.rs`, which is already being loaded above it
+lawful-path-dormant-ancestor-load	refuses	ModuleFileRepeats: module `crate::store::child::back` declared in `src/store/child.rs` loads `src/store.rs`, which is already being loaded above it
+lawful-path-attribute-on-inline-module	refuses	ModuleSource: crate source `src/store.rs` has a `#[path]` attribute on an inline module
+inline-adapter-module	reports	src/store.rs:Policy
+unterminated-string	refuses	Token: crate source `src/store.rs` has an unterminated string literal opening at byte 16
+unclosed-inline-module	refuses	ModuleSource: crate source `src/store.rs` has unbalanced braces
+stray-closing-brace	refuses	ModuleSource: crate source `src/store.rs` has unbalanced braces
+module-without-file	refuses	ModuleFile: module `crate::store::absent` declared in `src/store.rs` must have exactly one of `src/store/absent.rs` `src/store/absent/mod.rs`
+module-with-two-files	refuses	ModuleFile: module `crate::store::twice` declared in `src/store.rs` must have exactly one of `src/store/twice.rs` `src/store/twice/mod.rs`
+lawful-governed-module-undeclared	refuses	GovernedModuleMissing: import-direction law governs `crate::store`, which the crate no longer declares
+adapter-module-undeclared	refuses	AdapterModuleMissing: import-direction law forbids `crate::adapters`, which the crate no longer declares
+lawful-inline-modules-seventeen-deep	refuses	ModuleSource: crate source `src/store.rs` has inline modules nested past 16 levels
+lawful-use-item-at-segment-bound	silent	-
+lawful-use-item-past-segment-bound	refuses	ModuleSource: crate source `src/store.rs` has a `use` item that expands past 4096 path segments
+direct-import-in-authenticated-read	reports	src/authenticated_read.rs:ReadError
+value-const-of-adapter-type	silent	-
+value-static-of-adapter-type	silent	-
+value-function-returns-adapter-type	silent	-
+lawful-item-beside-adapter-glob	reports	src/pipeline.rs:Clean
+lawful-glob-shadowed-by-field-name	reports	src/store.rs:Policy
+lawful-mod-item-in-macro-body	refuses	ModuleFile: module `crate::store::generated_child` declared in `src/store.rs` must have exactly one of `src/store/generated_child.rs` `src/store/generated_child/mod.rs`
+lawful-import-of-item-named-include	refuses	IncludedSource: governed source `src/store.rs` invokes `include!` or imports an item named `include`; the law refuses both, because it cannot read spliced source or tell such an item from the macro
+glob-chain-at-depth-limit	reports	src/store.rs:Policy
+glob-chain-past-depth-limit	refuses	ResolutionTooDeep: resolving `crate::layout::g1` in `src/store.rs` nests past 16 lookups
