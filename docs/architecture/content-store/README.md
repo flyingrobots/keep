@@ -79,7 +79,7 @@ function taking a `DurableReconstructionReceipt`.
   past-the-end refusal, and absence reported and refused with nothing
   written. Each backend supplies a typed refusal oracle, so the laws assert
   exact variants rather than any error.
-- The reference backend runs them in `src/reference/port_law_tests.rs`;
+- The reference backend runs them in `src/adapters/reference/port_law_tests.rs`;
   the durable backend runs them over the migrated one-zero corpus in
   `src/adapters/retention/durable_port_law_tests.rs` on admitted Linux ext4.
 - `tests/content_store_port.rs` runs the reference backend from outside the
