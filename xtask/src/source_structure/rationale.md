@@ -31,10 +31,10 @@ used. No performance or full-workspace test claim is made.
 The source checker also owns the import-direction law for the hexagonal
 boundary in ADR-0004: `src/store`, `src/pipeline` and
 `src/authenticated_read` must not name an item owned by `src/adapters`.
-The reference store in `src/reference` is an adapter (ruling on #255), so
-the law does not govern it, although it does not yet sit under
-`src/adapters`. Until it moves there (#289), a governed module can name a
-reference-store item without a refusal.
+The reference store is an adapter (ruling on #255) and lives in
+`src/adapters/reference` (#289), so the law does not govern it and refuses a
+governed module that names one of its items. "Adapter" has one meaning in
+the law: an item under `src/adapters`.
 `import_direction.rs` owns the law and its governed-module list.
 
 The law is a tripwire, not a proof. I land it to catch an inward dependency
@@ -220,10 +220,11 @@ Violations are listed in the register of architectural exceptions,
 register to what it observes, in both directions: an import that no entry
 lists fails the check, and so does an entry whose import no longer occurs.
 The register is empty. It landed with 13 file-and-name pairs: 11 in
-`src/reference` and 2 in a test file under `src/store` that ran the port
-laws against the reference store. All 13 retired when the law stopped
-governing `src/reference` and that test file moved beside the reference
-store (#281); none was replaced.
+`src/reference`, where the reference store then lived, and 2 in a test file
+under `src/store` that ran the port laws against the reference store. All 13
+retired when the law stopped governing `src/reference` and that test file
+moved beside the reference store (#281); none was replaced. The reference
+store has since moved to `src/adapters/reference` (#289).
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at
 once, each bounded to 1 MiB.

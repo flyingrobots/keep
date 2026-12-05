@@ -3,12 +3,22 @@
 //! This adapter deliberately materializes stored chunk bytes in memory. Its
 //! capacity is explicit, staged work is invisible until commit, and no API
 //! makes a retention, crash-recovery, or durability claim.
+//!
+//! As a descendant of `adapters`, this module can name what the other
+//! adapters keep private to that layer: every `pub(super)` item of an adapter
+//! child and every `pub(in crate::adapters)` item, including trusted
+//! constructors and the layout identity derivation `calculate_layout_id`. It
+//! uses none of them: it names only the `crate::` paths that were open to it
+//! before it moved here. Using one would be a deliberate change that needs review,
+//! not a consequence of where the module lives.
 
 mod capacity;
 mod chunk_source;
 mod chunk_staging;
 mod ingestion;
 mod ingestion_error;
+#[cfg(test)]
+mod pipeline_law_tests;
 mod port;
 #[cfg(test)]
 mod port_law_tests;
