@@ -95,11 +95,11 @@ remains a review obligation.
 `ContentReads` is public and unsealed, so an adapter can be written outside
 the crate. Its read laws were test-only and crate-private, so only Keep's
 own two adapters could be held to them. They are now the public module
-`keep::read_laws` (`src/store/read_laws`), compiled only with the
+`keep::conformance::read_laws` (`src/store/read_laws`), compiled only with the
 `adapter-conformance` feature, and the reference store and the durable
 snapshot run the same public functions as any other adapter (#270).
 
-The feature is additive. With it off, the library has no `read_laws` module
+The feature is additive. With it off, the library has no `conformance` module
 and no other item differs. With it on, the module is added and nothing else
 changes: the laws call only port methods, so identity, encoding,
 verification and durability are untouched. The laws stay out of the default
@@ -121,9 +121,28 @@ an assertion. No caller relied on either.
 
 Publishing makes the laws a compatibility surface. `READ_LAW_SUITE_VERSION`
 states which suite an adapter passed, and it changes when a law is added,
-removed, or changed in what it accepts. `ReadLaw`, `ReadLawObservation` and
-`ReadLawFixtureDefect` are `#[non_exhaustive]`, so the staging laws (#272)
-and the wider conformance laws (#271) can add variants.
+removed, or changed in what it accepts. `ReadLaw`, `ReadLawObservation`,
+each of its variants with fields, `ReadLawFixtureDefect`,
+`ReconstructionEntry` and `RefusalProbe` are `#[non_exhaustive]`, so the
+read family can gain laws, observations and fields without breaking an
+adapter author's tests.
+
+The namespace is `keep::conformance`, a crate-root module that holds one
+module per law family. The read laws were first published as
+`keep::read_laws`; moving them after a merge would break every adapter
+author, so the umbrella exists before the first release. The staging laws
+(#272) and the wider conformance laws (#271) arrive as sibling modules with
+their own types and their own suite versions. They do not extend the read
+family's enums, and they do not move `read_laws`. `RefusalOracle` stays a
+struct of two named function pointers: a recogniser cannot capture state,
+and a third recogniser would be a breaking change that arrives with a new
+suite version.
+
+A violation's `Display` text prints no blob or layout identity, no receipt
+and no adapter error. Receipts and errors stay in the observation, in
+`Debug` and in `source()`, carried verbatim as the adapter's own types;
+what they hold is the adapter's choice. The suite itself adds no stored
+bytes to a violation.
 
 Rejected:
 

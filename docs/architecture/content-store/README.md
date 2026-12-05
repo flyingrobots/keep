@@ -80,9 +80,9 @@ function taking a `DurableReconstructionReceipt`.
   written. Each backend supplies a typed refusal oracle, so the laws
   recognise exact variants rather than any error, and each law reports a
   broken requirement as a typed `ReadLawViolation` instead of panicking.
-  They are published as `keep::read_laws` behind the `adapter-conformance`
-  feature; [Hold an adapter to the read laws](read-laws.md) is the page
-  for adapter authors.
+  They are published as `keep::conformance::read_laws` behind the
+  `adapter-conformance` feature; [Hold an adapter to the read
+  laws](read-laws.md) is the page for adapter authors.
 - The reference backend runs them in `src/reference/port_law_tests.rs`;
   the durable backend runs them over the migrated one-zero corpus in
   `src/adapters/retention/durable_port_law_tests.rs` on admitted Linux ext4.
