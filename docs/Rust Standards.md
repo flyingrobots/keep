@@ -1850,7 +1850,7 @@ The Rust API Guidelines note that a stable crate cannot honestly claim stability
 CI SHOULD include:
 
 ```bash
-cargo deny check
+cargo deny --workspace check
 cargo audit
 ```
 
@@ -2003,7 +2003,7 @@ cargo test --workspace --doc --locked
 
 cargo +${MSRV} check --workspace --all-targets --all-features --locked
 
-cargo deny check
+cargo deny --workspace check
 cargo audit
 ```
 
