@@ -4,7 +4,12 @@ use std::collections::BTreeSet;
 
 use super::super::admit;
 use super::super::import_direction_error::{AdapterImport, ImportDirectionError};
-use super::super::import_exception::{IMPORT_EXCEPTIONS, INWARD_MOVE, ImportException};
+use super::super::import_exception::{IMPORT_EXCEPTIONS, ImportException};
+use super::super::observed_adapter_imports;
+use super::crate_with;
+
+/// The issue that owned every exception the law landed with.
+const INWARD_MOVE: &str = "flyingrobots/keep#236";
 
 const LISTED: ImportException = ImportException {
     file: "src/reference.rs",
@@ -83,7 +88,10 @@ fn the_disagreement_diagnostic_names_each_import_and_each_stale_owner() {
 /// Oracle: written by hand from that observation and from the four types
 /// flyingrobots/keep#236 moves inward. It is deliberately not derived from
 /// `IMPORT_EXCEPTIONS`, so the list can lose entries but never gain or
-/// swap one without this set changing in review.
+/// swap one without this set changing in review. Eleven pairs sat in
+/// `src/reference`, which the law no longer governs, and two in a test file
+/// that moved there, so none of the 13 can be listed again without going
+/// stale.
 const LANDING_SET: [(&str, &str); 13] = [
     ("src/reference/ingestion_error.rs", "LayoutEncodeError"),
     ("src/reference/mod.rs", "RangeReadError"),
@@ -113,16 +121,34 @@ fn every_exception_is_one_of_the_landing_pairs() {
     assert_eq!(outside, Vec::<(&str, &str)>::new());
 }
 
+/// Restated as a universal so it also holds of an empty list: no entry has
+/// an owner other than the inward move, and the entries are strictly sorted.
 #[test]
 fn every_exception_is_owned_by_the_inward_move_and_listed_once_in_order() {
     let keys: Vec<(&str, &str)> = IMPORT_EXCEPTIONS
         .iter()
         .map(|exception| (exception.file, exception.name))
         .collect();
-    let owners: BTreeSet<&str> = IMPORT_EXCEPTIONS
+    let other_owners: BTreeSet<&str> = IMPORT_EXCEPTIONS
         .iter()
         .map(|exception| exception.owner)
+        .filter(|owner| *owner != INWARD_MOVE)
         .collect();
     assert!(keys.is_sorted_by(|left, right| left < right), "{keys:?}");
-    assert_eq!(owners, BTreeSet::from(["flyingrobots/keep#236"]));
+    assert_eq!(other_owners, BTreeSet::new());
+}
+
+/// Oracle: `Policy` is adapter-owned by construction of the fixture crate,
+/// and nothing is listed, so the one observed import is the whole refusal.
+#[test]
+fn a_governed_module_naming_an_adapter_item_is_refused_when_nothing_is_listed() {
+    let store = "use crate::adapters::policy::Policy;\n";
+    let observed = observed_adapter_imports(&crate_with(&[("src/store.rs", store)]));
+    assert_eq!(
+        observed.map(|imports| admit(&imports, &[])),
+        Ok(Err(ImportDirectionError::ExceptionsDisagree {
+            unlisted: vec![import("src/store.rs", "Policy")],
+            stale: Vec::new(),
+        }))
+    );
 }
