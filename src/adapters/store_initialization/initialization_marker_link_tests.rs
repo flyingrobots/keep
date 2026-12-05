@@ -25,109 +25,23 @@ fn link_marker(root: &Path) -> TestResult<()> {
     )?)
 }
 
-/// Replaces `FORMAT` with a link to the canonical stage.
-///
-/// Every marker open follows no links, so the kernel refuses this open with
-/// `ELOOP` whatever the user: a deterministic open failure that proves
-/// nothing about the marker's bytes or inode.
-#[cfg(unix)]
-fn make_marker_unopenable(root: &Path) -> io::Result<()> {
-    fs::remove_file(root.join("FORMAT"))?;
-    std::os::unix::fs::symlink("FORMAT.next", root.join("FORMAT"))
-}
-
-/// Requires an observation failure whose source is the kernel's own `ELOOP`.
-#[cfg(unix)]
-fn require_observation_loop(result: Result<StoreInitialization, Error>) -> TestResult<()> {
-    match result {
-        Err(Error::Io {
-            phase: Phase::ObservePrefix,
-            source,
-        }) => {
-            // Oracle: POSIX `open` with `O_NOFOLLOW` on a symbolic link fails with `ELOOP`.
-            assert_eq!(
-                source.raw_os_error(),
-                Some(rustix::io::Errno::LOOP.raw_os_error()),
-                "the original open failure must be the source: {source:?}"
-            );
-            Ok(())
-        }
-        Err(other) => Err(format!("expected an ObservePrefix I/O failure, got {other:?}").into()),
-        Ok(_) => Err("expected an ObservePrefix I/O failure, but initialization admitted".into()),
-    }
-}
-
-// Size: medium. Oracle: an open the kernel refused demonstrates no mismatch,
-// so the failure is the phase's I/O failure and carries the kernel's error.
-#[cfg(unix)]
-#[test]
-fn a_failed_marker_open_during_link_verification_is_an_observation_failure_with_its_cause()
--> TestResult<()> {
-    let sandbox = TestDirectory::create("initialization-marker-link-open-failure")?;
+/// Requires `prepare`d damage to the linked state to refuse as a link
+/// mismatch and leave the root unchanged.
+fn refuses_as_link_mismatch(
+    name: &str,
+    prepare: impl FnOnce(&Path) -> io::Result<()>,
+) -> TestResult<()> {
+    let sandbox = TestDirectory::create(name)?;
     link_marker(sandbox.path())?;
-    make_marker_unopenable(sandbox.path())?;
+    prepare(sandbox.path())?;
     let before = witness(sandbox.path())?;
 
-    let failed = initialize(sandbox.path());
+    require_refusal(initialize(sandbox.path()), &Refusal::MarkerLinkMismatch)?;
 
-    require_observation_loop(failed)?;
     assert_eq!(
         witness(sandbox.path())?,
         before,
-        "the failed observation mutated the root"
-    );
-    Ok(())
-}
-
-// Size: medium. Oracle: the protocol runs the locked classification before
-// any resumed phase, so a failure there is followed by no phase and no effect.
-#[cfg(unix)]
-#[test]
-fn a_failed_link_verification_under_writer_authority_runs_no_later_phase() -> TestResult<()> {
-    let sandbox = TestDirectory::create("initialization-marker-link-locked-failure")?;
-    link_marker(sandbox.path())?;
-    let root = sandbox.path().to_path_buf();
-    let record = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&record);
-    // The first classification has passed when the lock phase returns; the
-    // fault lands between it and the classification under writer authority.
-    let observer: StoreInitializationObserver = Box::new(move |phase, boundary| {
-        sink.lock()
-            .map_err(|_| io::Error::other("boundary record poisoned"))?
-            .push((phase, boundary));
-        if phase == Phase::OpenAndLockWriterFile && boundary == Boundary::After {
-            make_marker_unopenable(&root)?;
-        }
-        Ok(())
-    });
-
-    let failed = FilesystemStoreAdmission::initialize_observed_for_repository_tasks(
-        sandbox.path(),
-        observer,
-    );
-
-    require_observation_loop(failed)?;
-    let boundaries = record
-        .lock()
-        .map_err(|_| "boundary record poisoned")?
-        .clone();
-    assert_eq!(
-        boundaries,
-        [
-            (Phase::OpenAndLockWriterFile, Boundary::Before),
-            (Phase::OpenAndLockWriterFile, Boundary::After),
-        ],
-        "a phase ran after the failed classification"
-    );
-    let marker = CanonicalStoreFormatMarker::version_two();
-    assert_eq!(
-        fs::read(sandbox.path().join("FORMAT.next"))?,
-        marker.encoded(),
-        "the stage must survive the failed classification"
-    );
-    assert!(
-        fs::symlink_metadata(sandbox.path().join("FORMAT"))?.is_symlink(),
-        "the unopenable marker must be left as found"
+        "{name}: the refusal mutated the root"
     );
     Ok(())
 }
@@ -136,21 +50,176 @@ fn a_failed_link_verification_under_writer_authority_runs_no_later_phase() -> Te
 // the canonical marker is a demonstrated mismatch, refused without mutation.
 #[test]
 fn one_marker_inode_with_noncanonical_bytes_is_a_link_mismatch() -> TestResult<()> {
-    let sandbox = TestDirectory::create("initialization-marker-link-bytes")?;
-    link_marker(sandbox.path())?;
-    let mut damaged = CanonicalStoreFormatMarker::version_two().encoded().to_vec();
-    let last = damaged.last_mut().ok_or("the canonical marker is empty")?;
-    *last ^= 0x01;
-    // `fs::write` truncates in place, so both names keep the one inode.
-    fs::write(sandbox.path().join("FORMAT"), &damaged)?;
-    let before = witness(sandbox.path())?;
+    refuses_as_link_mismatch("initialization-marker-link-bytes", |root| {
+        let mut damaged = CanonicalStoreFormatMarker::version_two().encoded().to_vec();
+        if let Some(last) = damaged.last_mut() {
+            *last ^= 0x01;
+        }
+        // `fs::write` truncates in place, so both names keep the one inode.
+        fs::write(root.join("FORMAT"), &damaged)
+    })
+}
 
-    require_refusal(initialize(sandbox.path()), &Refusal::MarkerLinkMismatch)?;
+// Size: medium. Oracle: a symbolic link named `FORMAT` is observed without
+// following it, so "the marker is not a regular file" is demonstrated. The
+// link points at the canonical stage: following it would read the right bytes.
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_at_the_marker_is_a_link_mismatch_not_an_io_failure() -> TestResult<()> {
+    refuses_as_link_mismatch("initialization-marker-link-symlink", |root| {
+        fs::remove_file(root.join("FORMAT"))?;
+        std::os::unix::fs::symlink("FORMAT.next", root.join("FORMAT"))
+    })
+}
 
-    assert_eq!(
-        witness(sandbox.path())?,
-        before,
-        "the refusal mutated the root"
-    );
-    Ok(())
+// Size: medium. Oracle: a directory named `FORMAT` is a demonstrated
+// non-regular entry. It takes the same kind observation as a symbolic link.
+#[test]
+fn a_directory_at_the_marker_is_a_link_mismatch() -> TestResult<()> {
+    refuses_as_link_mismatch("initialization-marker-link-directory", |root| {
+        fs::remove_file(root.join("FORMAT"))?;
+        fs::create_dir(root.join("FORMAT"))
+    })
+}
+
+/// Unix laws for a verification the filesystem fails after the marker was
+/// observed to be a regular file.
+#[cfg(unix)]
+mod failed_open {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// Replaces `FORMAT` with a regular file of the canonical bytes that no
+    /// one may open: its kind is observable, its inode and bytes are not.
+    fn make_marker_unreadable(root: &Path) -> io::Result<()> {
+        let marker = root.join("FORMAT");
+        fs::remove_file(&marker)?;
+        fs::write(&marker, CanonicalStoreFormatMarker::version_two().encoded())?;
+        fs::set_permissions(&marker, fs::Permissions::from_mode(0o000))
+    }
+
+    /// Whether this process is denied a file with no permission bits. A
+    /// superuser is not, and then no open failure can be provoked this way.
+    fn permission_denial_is_enforced(probe: &str) -> TestResult<bool> {
+        let probe = TestDirectory::create(probe)?;
+        let file = probe.path().join("probe");
+        fs::write(&file, b"")?;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000))?;
+        match fs::File::open(&file) {
+            Err(denied) if denied.kind() == io::ErrorKind::PermissionDenied => Ok(true),
+            Err(other) => Err(other.into()),
+            Ok(_) => Ok(false),
+        }
+    }
+
+    /// Requires an observation failure whose source is the kernel's `EACCES`.
+    fn require_denied_observation(result: Result<StoreInitialization, Error>) -> TestResult<()> {
+        match result {
+            Err(Error::Io {
+                phase: Phase::ObservePrefix,
+                source,
+            }) => {
+                // Oracle: POSIX `open` of a file without read permission fails with `EACCES`.
+                assert_eq!(
+                    source.raw_os_error(),
+                    Some(rustix::io::Errno::ACCESS.raw_os_error()),
+                    "the original open failure must be the source: {source:?}"
+                );
+                Ok(())
+            }
+            Err(other) => {
+                Err(format!("expected an ObservePrefix I/O failure, got {other:?}").into())
+            }
+            Ok(_) => {
+                Err("expected an ObservePrefix I/O failure, but initialization admitted".into())
+            }
+        }
+    }
+
+    // Size: medium. Oracle: an open the kernel denied demonstrates no
+    // mismatch, so the failure is the phase's I/O failure with the kernel's error.
+    #[test]
+    fn a_failed_marker_open_during_link_verification_is_an_observation_failure_with_its_cause()
+    -> TestResult<()> {
+        if !permission_denial_is_enforced("initialization-marker-link-open-probe")? {
+            // Skipped: this user (a superuser) can open a file with no permission bits.
+            return Ok(());
+        }
+        let sandbox = TestDirectory::create("initialization-marker-link-open-failure")?;
+        link_marker(sandbox.path())?;
+        let before = witness(sandbox.path())?;
+        make_marker_unreadable(sandbox.path())?;
+
+        let failed = initialize(sandbox.path());
+
+        require_denied_observation(failed)?;
+        let marker = sandbox.path().join("FORMAT");
+        assert_eq!(fs::metadata(&marker)?.permissions().mode() & 0o777, 0);
+        fs::set_permissions(&marker, fs::Permissions::from_mode(0o644))?;
+        assert_eq!(
+            witness(sandbox.path())?,
+            before,
+            "the failed observation changed a name or a byte of the root"
+        );
+        Ok(())
+    }
+
+    // Size: medium. Oracle: the protocol runs the locked classification before
+    // any resumed phase, so a failure there is followed by no phase and no effect.
+    #[test]
+    fn a_failed_link_verification_under_writer_authority_runs_no_later_phase() -> TestResult<()> {
+        if !permission_denial_is_enforced("initialization-marker-link-locked-probe")? {
+            // Skipped: this user (a superuser) can open a file with no permission bits.
+            return Ok(());
+        }
+        let sandbox = TestDirectory::create("initialization-marker-link-locked-failure")?;
+        link_marker(sandbox.path())?;
+        let root = sandbox.path().to_path_buf();
+        let record = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&record);
+        // The first classification has passed when the lock phase returns; the
+        // fault lands between it and the classification under writer authority.
+        let observer: StoreInitializationObserver = Box::new(move |phase, boundary| {
+            sink.lock()
+                .map_err(|_| io::Error::other("boundary record poisoned"))?
+                .push((phase, boundary));
+            if phase == Phase::OpenAndLockWriterFile && boundary == Boundary::After {
+                make_marker_unreadable(&root)?;
+            }
+            Ok(())
+        });
+
+        let failed = FilesystemStoreAdmission::initialize_observed_for_repository_tasks(
+            sandbox.path(),
+            observer,
+        );
+
+        require_denied_observation(failed)?;
+        let boundaries = record
+            .lock()
+            .map_err(|_| "boundary record poisoned")?
+            .clone();
+        assert_eq!(
+            boundaries,
+            [
+                (Phase::OpenAndLockWriterFile, Boundary::Before),
+                (Phase::OpenAndLockWriterFile, Boundary::After),
+            ],
+            "a phase ran after the failed classification"
+        );
+        let marker = CanonicalStoreFormatMarker::version_two();
+        assert_eq!(
+            fs::read(sandbox.path().join("FORMAT.next"))?,
+            marker.encoded(),
+            "the stage must survive the failed classification"
+        );
+        let found = fs::symlink_metadata(sandbox.path().join("FORMAT"))?;
+        assert!(
+            found.is_file(),
+            "the unreadable marker must be left as found"
+        );
+        assert_eq!(found.permissions().mode() & 0o777, 0);
+        Ok(())
+    }
 }
