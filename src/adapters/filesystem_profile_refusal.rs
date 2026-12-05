@@ -64,3 +64,10 @@ impl fmt::Display for FilesystemProfileRefusal {
 }
 
 impl Error for FilesystemProfileRefusal {}
+
+impl FilesystemProfileRefusal {
+    /// Every profile refusal is `Unsupported`, as the messages it replaces were.
+    pub(super) fn into_io(self) -> std::io::Error {
+        std::io::Error::new(std::io::ErrorKind::Unsupported, self)
+    }
+}

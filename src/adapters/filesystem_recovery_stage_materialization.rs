@@ -4,7 +4,9 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 use cap_std::fs::File;
 
-use super::{FilesystemRecoveryStageError, RecoveryStage, RecoveryStageLength};
+use super::{
+    FilesystemOperationRefusal, FilesystemRecoveryStageError, RecoveryStage, RecoveryStageLength,
+};
 
 pub(super) fn read_and_position(
     file: &mut File,
@@ -72,7 +74,7 @@ fn read_exact(
             expected: length,
             source: io::Error::new(
                 io::ErrorKind::UnexpectedEof,
-                "recovery stage ended before the expected boundary",
+                FilesystemOperationRefusal::RecoveryStageTruncated { expected, observed },
             ),
         });
     }

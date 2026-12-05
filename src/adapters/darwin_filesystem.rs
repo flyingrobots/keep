@@ -11,6 +11,7 @@ use cap_std::fs::Dir;
 use rustix::fs::{CWD, Mode, OFlags, fstatfs, openat};
 
 use super::filesystem_directory_coordinate::FilesystemDirectoryCoordinate;
+use super::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
 use super::platform_filesystem::PlatformFilesystem;
 
 pub(super) struct DarwinFilesystem;
@@ -28,7 +29,7 @@ impl PlatformFilesystem for DarwinFilesystem {
                 Component::ParentDir => {
                     current = openat(&current, "..", directory_flags(), Mode::empty())?;
                 }
-                Component::Prefix(_) => return Err(unsupported("unsupported root prefix")),
+                Component::Prefix(_) => return Err(Refusal::RootPrefix.into_io()),
             }
         }
         Ok(Dir::from_std_file(File::from(current)))
@@ -40,15 +41,22 @@ impl PlatformFilesystem for DarwinFilesystem {
         const READ_ONLY: u32 = 0x0000_0001;
         const LOCAL: u32 = 0x0000_1000;
         let observed = fstatfs(directory)?;
-        let apfs = observed
+        // Requirements are checked in this order, so a refusal names the first
+        // one unmet: filesystem type, then writability, then locality.
+        let type_name = observed
             .f_fstypename
-            .into_iter()
-            .take(5)
-            .eq([97, 112, 102, 115, 0]);
-        if !apfs || observed.f_flags & READ_ONLY != 0 || observed.f_flags & LOCAL == 0 {
-            return Err(unsupported(
-                "directory is not on a writable local APFS volume",
-            ));
+            .map(|byte| u8::from_ne_bytes(byte.to_ne_bytes()));
+        if !type_name.starts_with(b"apfs\0") {
+            return Err(Refusal::ApfsRequired {
+                observed: type_name,
+            }
+            .into_io());
+        }
+        if observed.f_flags & READ_ONLY != 0 {
+            return Err(Refusal::ReadOnlyMount.into_io());
+        }
+        if observed.f_flags & LOCAL == 0 {
+            return Err(Refusal::RemoteMount.into_io());
         }
         let metadata = directory.dir_metadata()?;
         let device = u32::try_from(metadata.dev())
@@ -62,10 +70,6 @@ impl PlatformFilesystem for DarwinFilesystem {
 
 fn directory_flags() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
-}
-
-fn unsupported(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, message)
 }
 
 #[cfg(test)]
