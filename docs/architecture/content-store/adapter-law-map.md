@@ -11,13 +11,13 @@ read-law revision is [#311](https://github.com/flyingrobots/keep/issues/311).
 
 ## Answer
 
-No area of the six is fully neutral today. The areas split four ways.
+No area of the six is fully neutral today. Each verdict is in the table.
 
 | Area | Verdict | Port or public boundary |
 | --- | --- | --- |
 | Canonical identity equivalence | Could exist with the present ports, for everything except receipt contents | `ContentReads::reconstruct_layout`, `ContentStaging::stage` |
 | Staging semantics | Could exist with the present ports, with one implementation until [#82](https://github.com/flyingrobots/keep/issues/82) | `ContentStaging`, `StagedContent`, `CommitReceipt` |
-| Refusal consistency | Could exist for the three refusal classes the oracle already names; the rest waits on an undecided question | The `Error + 'static` associated types, plus a per-backend oracle |
+| Refusal consistency | Could exist for the two refusal classes the oracle already names (past the end, absent); the rest waits on an undecided question | The `Error + 'static` associated types, plus a per-backend oracle |
 | Corruption of stored bytes | Needs a new port capability | None: no port can alter stored bytes |
 | Corruption through a supplied record | Public inherent route on each adapter, outside the port | None: the port takes identities, not records |
 | Interruption recovery | Two meanings. Caller I/O interruption could exist now. Process death is adapter-specific | None for process death |
@@ -39,8 +39,8 @@ No area of the six is fully neutral today. The areas split four ways.
   interrupted `Read`/`Write` of the caller) and "staging" (the logical
   `ContentStaging`, or the filesystem `staging/` directory the durable writer
   uses).
-- **Seven findings need a card and have none**; they are in
-  [Findings and their cards](#findings-and-their-cards).
+- **Ten findings** are in [Findings and their cards](#findings-and-their-cards);
+  seven have a filed task and the other three have an existing card or need none.
 - **"Certified" is defined** in [What "certified" means](#what-certified-means)
   and asserts only that a named suite version passed at a named commit.
 
@@ -172,7 +172,7 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   because the read receipts expose no identity. That is a fact about
   `src/store/reads.rs:21`, not a defect of the test.
 - [#272](https://github.com/flyingrobots/keep/issues/272) names the staging
-  half. No card names the read half.
+  half. The read half is [#342](https://github.com/flyingrobots/keep/issues/342).
 
 ### Questions about identity
 
@@ -619,32 +619,28 @@ evidence it names (`tests/blob_verification.rs`).
 
 ## Findings and their cards
 
-"None yet" means no open card names the finding; the coordinator decides
-whether one is made.
-
 | Finding | Card |
 | --- | --- |
-| F1. Read receipts expose no identity, view or range (`src/store/reads.rs:21-23`), so no neutral law can assert a receipt's contents. This includes the receipt checks in #311's nine gaps and the receipt comparison at `durable_laws.rs:75` | None yet. Affects #311 |
-| F2. The durable frozen-identity read laws are already neutral in form (`serve<R: ContentReads>`) and nothing lifts them: #272 covers staging, #270 covers three other laws | None yet |
-| F3. No port can alter stored bytes, so corruption of stored bytes has no neutral law; the existing injectors are crate-private fields and file rewrites. A supplied corrupt record has a public inherent route on each adapter, outside the port | None yet |
-| F4. The durable store's pin decodes every record of every segment the catalog names (read, not run); whether admission checks a chunk payload against its chunk identity, as opposed to its checksum, is untested through a store read | None yet |
-| F5. The port has no operation to interrupt a write or reopen a store, so a neutral recovery law has no preconditions. The crash cards cover the durable contract only | None yet for the neutral residue; #119, #123, #221 own the durable contract |
+| F1. Read receipts expose no identity, view or range (`src/store/reads.rs:21-23`), so no neutral law can assert a receipt's contents. This includes the receipt checks in #311's nine gaps and the receipt comparison at `durable_laws.rs:75` | #345. Affects #311 |
+| F2. The durable frozen-identity read laws are already neutral in form (`serve<R: ContentReads>`) and nothing lifts them: #272 covers staging, #270 covers three other laws | #342 |
+| F3. No port can alter stored bytes, so corruption of stored bytes has no neutral law; the existing injectors are crate-private fields and file rewrites. A supplied corrupt record has a public inherent route on each adapter, outside the port | #347 for stored bytes; the supplied-record route has no task |
+| F4. The durable store's pin decodes every record of every segment the catalog names (read, not run); whether admission checks a chunk payload against its chunk identity, as opposed to its checksum, is untested through a store read | #343 |
+| F5. The port has no operation to interrupt a write or reopen a store, so a neutral recovery law has no preconditions. The crash cards cover the durable contract only | #344 for the neutral residue; #119, #123, #221 own the durable contract |
 | F6. "Invisible until commit" is unobservable through `ContentStaging` on one store, from the signature | #272 (its test plan names the risk) |
-| F7. `ContentStaging::commit` and `contains_blob` leave open whether a durable commit must retain; `BlobMissing` carries two meanings | None yet; touches #82 |
-| F8. Three planned refusal vocabularies (#270, #272, #273) with no single owner; classes versus variants is undecided | None yet |
+| F7. `ContentStaging::commit` and `contains_blob` leave open whether a durable commit must retain; `BlobMissing` carries two meanings | #341; touches #82 |
+| F8. Three planned refusal vocabularies (#270, #272, #273) with no single owner; classes versus variants is undecided | #346 |
 | F9. No single test runs one corpus case through both adapters; the Worldline and layout laws run per adapter | #120 |
 | F10. #270 and #272 cite `src/store/reference_port_tests.rs`, which does not exist at this commit; the file is `src/reference/port_law_tests.rs` | Correction only; no card |
 
-Seven findings (F1 to F5, F7 and F8) have no card. F6 and F9 have one, and
-F10 needs none.
+Seven findings (F1 to F5, F7 and F8) name a filed task. F6 and F9 name an
+existing card, and F10 needs none.
 
 ## Limits
 
 - Pull request #307 was not read; its `tests/read_law_conformance/` and the count of 18 wrong adapters are cited from the coordinator.
 - The counts are path predicates over a text search at one commit. A test
-  generated by a macro, or a `#[test]` followed by more than one attribute
-  line and a comment-only gap, would not match. 1710 matched the count of
-  `#[test]` occurrences found by `git grep -c`.
+  generated by a macro would not match. The program finds 1710, the same
+  total as `git grep -c -E '#\[test\]'` summed over the same files.
 - Only the tests named in the tables were read. The path-matched counts are
   upper bounds for "tests about this area".
 - The crash matrix was not run, so no case total is stated.
