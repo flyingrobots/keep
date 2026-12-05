@@ -1,5 +1,9 @@
 //! Laws: marker-link verification refuses a demonstrated mismatch and reports
 //! a failed observation as that failure, each without mutating the root.
+//!
+//! The `failed_open` laws provoke the failure with permission bits, which a
+//! superuser is not subject to. They cannot run as root and fail there, with
+//! a message that says so, instead of passing without having run.
 
 use std::fs;
 use std::io;
@@ -8,9 +12,9 @@ use std::sync::{Arc, Mutex};
 
 use super::initialization_test_fixture::{TestResult, initialize, require_refusal, witness};
 use super::{
-    StoreInitialization, StoreInitializationBoundary as Boundary,
-    StoreInitializationError as Error, StoreInitializationObserver,
-    StoreInitializationPhase as Phase, StoreInitializationRefusal as Refusal,
+    StoreInitializationBoundary as Boundary, StoreInitializationError as Error,
+    StoreInitializationObserver, StoreInitializationPhase as Phase,
+    StoreInitializationRefusal as Refusal,
 };
 use crate::adapters::filesystem_test_sandbox::TestDirectory;
 use crate::adapters::{CanonicalStoreFormatMarker, FilesystemStoreAdmission};
@@ -72,6 +76,18 @@ fn a_symbolic_link_at_the_marker_is_a_link_mismatch_not_an_io_failure() -> TestR
     })
 }
 
+// Size: medium. Oracle: the rule holds for both names. A symbolic link named
+// `FORMAT.next` beside a regular canonical `FORMAT` is observed without
+// following it; the link points at that marker, so following it would verify.
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_at_the_marker_stage_is_a_link_mismatch_not_an_io_failure() -> TestResult<()> {
+    refuses_as_link_mismatch("initialization-marker-link-stage-symlink", |root| {
+        fs::remove_file(root.join("FORMAT.next"))?;
+        std::os::unix::fs::symlink("FORMAT", root.join("FORMAT.next"))
+    })
+}
+
 // Size: medium. Oracle: a directory named `FORMAT` is a demonstrated
 // non-regular entry. It takes the same kind observation as a symbolic link.
 #[test]
@@ -88,7 +104,9 @@ fn a_directory_at_the_marker_is_a_link_mismatch() -> TestResult<()> {
 mod failed_open {
     use std::os::unix::fs::PermissionsExt;
 
+    use super::super::{StoreInitializationPrefix as Prefix, initialization_observation};
     use super::*;
+    use crate::adapters::filesystem_directory::FilesystemDirectory;
 
     /// Replaces `FORMAT` with a regular file of the canonical bytes that no
     /// one may open: its kind is observable, its inode and bytes are not.
@@ -99,8 +117,23 @@ mod failed_open {
         fs::set_permissions(&marker, fs::Permissions::from_mode(0o000))
     }
 
-    /// Whether this process is denied a file with no permission bits. A
-    /// superuser is not, and then no open failure can be provoked this way.
+    /// Fails unless this process is denied a file with no permission bits.
+    ///
+    /// A superuser is not denied, so no open failure can be provoked this
+    /// way and the law cannot run. It fails rather than pass unrun.
+    fn require_unprivileged_user(probe: &str) -> TestResult<()> {
+        if permission_denial_is_enforced(probe)? {
+            Ok(())
+        } else {
+            Err(
+                "this law needs an unprivileged user: it provokes an open failure by \
+                 removing a file's permission bits, which do not deny a superuser, so \
+                 as root it cannot run. Run the suite as an unprivileged user."
+                    .into(),
+            )
+        }
+    }
+
     fn permission_denial_is_enforced(probe: &str) -> TestResult<bool> {
         let probe = TestDirectory::create(probe)?;
         let file = probe.path().join("probe");
@@ -114,7 +147,7 @@ mod failed_open {
     }
 
     /// Requires an observation failure whose source is the kernel's `EACCES`.
-    fn require_denied_observation(result: Result<StoreInitialization, Error>) -> TestResult<()> {
+    fn require_denied_observation<T>(result: Result<T, Error>) -> TestResult<()> {
         match result {
             Err(Error::Io {
                 phase: Phase::ObservePrefix,
@@ -131,9 +164,7 @@ mod failed_open {
             Err(other) => {
                 Err(format!("expected an ObservePrefix I/O failure, got {other:?}").into())
             }
-            Ok(_) => {
-                Err("expected an ObservePrefix I/O failure, but initialization admitted".into())
-            }
+            Ok(_) => Err("expected an ObservePrefix I/O failure, but the root was admitted".into()),
         }
     }
 
@@ -142,10 +173,7 @@ mod failed_open {
     #[test]
     fn a_failed_marker_open_during_link_verification_is_an_observation_failure_with_its_cause()
     -> TestResult<()> {
-        if !permission_denial_is_enforced("initialization-marker-link-open-probe")? {
-            // Skipped: this user (a superuser) can open a file with no permission bits.
-            return Ok(());
-        }
+        require_unprivileged_user("initialization-marker-link-open-probe")?;
         let sandbox = TestDirectory::create("initialization-marker-link-open-failure")?;
         link_marker(sandbox.path())?;
         let before = witness(sandbox.path())?;
@@ -169,10 +197,7 @@ mod failed_open {
     // any resumed phase, so a failure there is followed by no phase and no effect.
     #[test]
     fn a_failed_link_verification_under_writer_authority_runs_no_later_phase() -> TestResult<()> {
-        if !permission_denial_is_enforced("initialization-marker-link-locked-probe")? {
-            // Skipped: this user (a superuser) can open a file with no permission bits.
-            return Ok(());
-        }
+        require_unprivileged_user("initialization-marker-link-locked-probe")?;
         let sandbox = TestDirectory::create("initialization-marker-link-locked-failure")?;
         link_marker(sandbox.path())?;
         let root = sandbox.path().to_path_buf();
@@ -221,5 +246,21 @@ mod failed_open {
         );
         assert_eq!(found.permissions().mode() & 0o777, 0);
         Ok(())
+    }
+
+    // Size: medium. Oracle: the classifier is the step that must report the
+    // failure; a later re-verification reporting the same error is not it.
+    #[test]
+    fn the_classification_itself_returns_a_failed_marker_open() -> TestResult<()> {
+        require_unprivileged_user("initialization-marker-link-classifier-probe")?;
+        let sandbox = TestDirectory::create("initialization-marker-link-classifier")?;
+        link_marker(sandbox.path())?;
+        make_marker_unreadable(sandbox.path())?;
+        let root =
+            FilesystemDirectory::open_ambient_dir(sandbox.path(), cap_std::ambient_authority())?;
+
+        let observed: Result<Prefix, Error> = initialization_observation::observe(&root);
+
+        require_denied_observation(observed)
     }
 }
