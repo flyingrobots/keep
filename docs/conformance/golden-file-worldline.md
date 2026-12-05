@@ -125,6 +125,42 @@ not a skipped or passing test. Promotion to `required` needs separate
 executable evidence at the named milestone; it does not enlarge M1's proof
 boundary retroactively.
 
+### `capability-evidence.tsv`
+
+Each row names a capability, a repository file under `tests/`, and a test law
+in that file that evidences the capability. `cargo xtask conformance-check`
+refuses a row whose capability is not `required` in `capabilities.tsv`, and a
+row whose file does not define that law as a `#[test]` function. The check is
+text-level: it proves the law is spelled in the named file, not that it
+compiles, runs or asserts what its name says; the test suites prove that.
+Moving an evidenced capability back to `declared-future`, or deleting or
+renaming one of its laws, therefore fails the check. A `required` row without
+evidence rows remains admitted.
+
+`keep.verification.precise-refusal/v1` is `required` from #361 for exactly
+this evidence, through the public durable verification entry points over the
+Worldline store holding state A and state B:
+
+- before any mutation, both states verify at every supported blob depth;
+- a flipped payload byte in a selected segment refuses the whole store as
+  `Corrupt` for the published catalog, for every blob, including one whose own
+  chunks are intact, with the exact record checksum cause preserved; per-blob
+  attribution with partial catalog admission is deliberately not offered;
+- a correctly framed layout whose target contradicts its chunks is `Corrupt`
+  for that `BlobId` with the expected and observed `BlobId`s, and the other
+  state still verifies completely;
+- a removed selected segment is `Missing` naming that segment digest;
+- an unsupported depth is `Unsupported` with the exact supported set;
+- after each of those refusals the store's files are byte-identical;
+- `Ambiguous` is evidenced at the observation port, by
+  `collect_verification_view` over a scheduled fake source, because a
+  filesystem view that keeps moving can only be produced by racing a writer,
+  whose interleaving the public API cannot make deterministic.
+
+This does not claim that every durable structural field has a corruption
+mutation asserted through verification reports. That coverage belongs to the
+mutation ledgers and to #115.
+
 ## Partition plans
 
 Golden vectors use exact bytes, independent of input partitioning. The M1 Rust
