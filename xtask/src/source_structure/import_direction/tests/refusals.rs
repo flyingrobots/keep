@@ -14,13 +14,17 @@ fn refusal(overrides: &[(&str, &str)]) -> Option<ImportDirectionError> {
 
 #[test]
 fn a_crate_that_no_longer_declares_a_governed_module_is_refused() {
-    let root = "mod adapters;\nmod authenticated_read;\nmod pipeline;\nmod store;\n";
+    let root = "mod adapters;\nmod authenticated_read;\nmod pipeline;\nmod reference;\n";
     assert_eq!(
         refusal(&[("src/lib.rs", root)]),
-        Some(ImportDirectionError::GovernedModuleMissing {
-            module: "reference"
-        })
+        Some(ImportDirectionError::GovernedModuleMissing { module: "store" })
     );
+}
+
+#[test]
+fn a_crate_that_does_not_declare_the_reference_store_is_not_refused_for_it() {
+    let root = "mod adapters;\nmod authenticated_read;\nmod pipeline;\nmod store;\n";
+    assert_eq!(refusal(&[("src/lib.rs", root)]), None);
 }
 
 #[test]
@@ -35,13 +39,13 @@ fn a_crate_that_no_longer_declares_the_adapter_module_is_refused() {
 #[test]
 fn a_declared_module_without_a_file_is_refused_with_its_candidates() {
     assert_eq!(
-        refusal(&[("src/reference.rs", "mod absent;\n")]),
+        refusal(&[("src/pipeline.rs", "mod absent;\n")]),
         Some(ImportDirectionError::ModuleFile {
-            declared_in: "src/reference.rs".to_owned(),
-            module: ModulePath::from_segments(vec!["reference".to_owned(), "absent".to_owned()]),
+            declared_in: "src/pipeline.rs".to_owned(),
+            module: ModulePath::from_segments(vec!["pipeline".to_owned(), "absent".to_owned()]),
             candidates: vec![
-                "src/reference/absent.rs".to_owned(),
-                "src/reference/absent/mod.rs".to_owned()
+                "src/pipeline/absent.rs".to_owned(),
+                "src/pipeline/absent/mod.rs".to_owned()
             ],
         })
     );
@@ -50,18 +54,18 @@ fn a_declared_module_without_a_file_is_refused_with_its_candidates() {
 #[test]
 fn a_module_with_two_candidate_files_is_refused() {
     let refused = refusal(&[
-        ("src/reference.rs", "mod twice;\n"),
-        ("src/reference/twice.rs", ""),
-        ("src/reference/twice/mod.rs", ""),
+        ("src/pipeline.rs", "mod twice;\n"),
+        ("src/pipeline/twice.rs", ""),
+        ("src/pipeline/twice/mod.rs", ""),
     ]);
     assert_eq!(
         refused,
         Some(ImportDirectionError::ModuleFile {
-            declared_in: "src/reference.rs".to_owned(),
-            module: ModulePath::from_segments(vec!["reference".to_owned(), "twice".to_owned()]),
+            declared_in: "src/pipeline.rs".to_owned(),
+            module: ModulePath::from_segments(vec!["pipeline".to_owned(), "twice".to_owned()]),
             candidates: vec![
-                "src/reference/twice.rs".to_owned(),
-                "src/reference/twice/mod.rs".to_owned()
+                "src/pipeline/twice.rs".to_owned(),
+                "src/pipeline/twice/mod.rs".to_owned()
             ],
         })
     );
@@ -95,11 +99,11 @@ fn a_use_item_that_is_not_a_use_tree_is_refused() {
 
 #[test]
 fn a_governed_module_that_includes_unread_source_is_refused() {
-    let reference = "include!(\"generated.rs\");\n";
+    let pipeline = "include!(\"generated.rs\");\n";
     assert_eq!(
-        refusal(&[("src/reference.rs", reference)]),
+        refusal(&[("src/pipeline.rs", pipeline)]),
         Some(ImportDirectionError::IncludedSource {
-            file: "src/reference.rs".to_owned()
+            file: "src/pipeline.rs".to_owned()
         })
     );
 }
