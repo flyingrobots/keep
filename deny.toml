@@ -12,7 +12,10 @@ allow = [
   "Apache-2.0",
 ]
 exceptions = [
-  # `libfuzzer-sys` is admitted only by the separate fuzz workspace.
+  # `foldhash` reaches only `xtask`, through `yaml-rust2` -> `hashlink` -> `hashbrown`.
+  { allow = ["Zlib"], crate = "foldhash@0.2.0" },
+  # `libfuzzer-sys` is admitted only by the separate fuzz workspace; the workspace
+  # check reports this exception as not encountered, which is expected.
   { allow = ["Apache-2.0", "MIT", "NCSA"], crate = "libfuzzer-sys@0.4.13" },
   # `memchr` is activated by fuzz-only repository JSON validation.
   { allow = ["MIT"], crate = "memchr@2.8.3" },
