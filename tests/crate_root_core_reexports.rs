@@ -21,14 +21,28 @@ const CORE_OWNED: [(&str, &str); 2] = [
 ];
 
 /// The identifiers a `pub use adapters::` statement brings to the crate root.
-fn adapter_leaves(statement: &str) -> Option<Vec<&str>> {
+fn adapter_leaves(statement: &str) -> Option<Vec<String>> {
     let (_, leaves) = statement.split_once("pub use adapters::")?;
     Some(
         leaves
             .split(|character: char| !(character.is_alphanumeric() || character == '_'))
             .filter(|leaf| !leaf.is_empty())
+            .map(str::to_owned)
             .collect(),
     )
+}
+
+/// The leaves of every statement in `source` that re-exports from `adapters`.
+fn statements_from_adapters(source: &str) -> Vec<Vec<String>> {
+    source.split(';').filter_map(adapter_leaves).collect()
+}
+
+/// How many adapter re-export statements in `source` name `name`.
+fn routed_through_adapters(source: &str, name: &str) -> usize {
+    statements_from_adapters(source)
+        .iter()
+        .filter(|leaves| leaves.iter().any(|leaf| leaf == name))
+        .count()
 }
 
 // Size: small (reads two checked-in sources). Oracle: specified, issue #280:
@@ -40,7 +54,7 @@ fn adapter_leaves(statement: &str) -> Option<Vec<&str>> {
 fn the_crate_root_takes_no_core_owned_name_from_adapters() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let crate_root = fs::read_to_string(root.join("src/lib.rs"))?;
-    let statements: Vec<Vec<&str>> = crate_root.split(';').filter_map(adapter_leaves).collect();
+    let statements = statements_from_adapters(&crate_root);
     assert!(
         !statements.is_empty(),
         "found no `pub use adapters::` statement in src/lib.rs; the law has no witness"
@@ -55,10 +69,7 @@ fn the_crate_root_takes_no_core_owned_name_from_adapters() -> Result<(), Box<dyn
             source.contains(&format!("pub struct {name}")),
             "{definition} no longer defines `{name}`; update the law to its owner"
         );
-        let routed = statements
-            .iter()
-            .filter(|leaves| leaves.contains(&name))
-            .count();
+        let routed = routed_through_adapters(&crate_root, name);
         assert_eq!(
             routed,
             0,
@@ -68,6 +79,60 @@ fn the_crate_root_takes_no_core_owned_name_from_adapters() -> Result<(), Box<dyn
         );
     }
     Ok(())
+}
+
+// Size: small. Oracle: specified, the Rust path grammar: `crate::adapters::`
+// names the same module from the crate root as `adapters::`.
+#[test]
+fn a_route_spelled_from_the_crate_keyword_is_still_a_route() {
+    assert_eq!(
+        routed_through_adapters(
+            "pub use crate::adapters::SegmentDigest as Digest;",
+            "SegmentDigest"
+        ),
+        1,
+        "`pub use crate::adapters::` takes the name from adapters"
+    );
+}
+
+// Size: small. Oracle: specified, the Rust path grammar: at the crate root
+// `self::adapters::` names the same module as `adapters::`.
+#[test]
+fn a_route_spelled_from_the_self_keyword_is_still_a_route() {
+    assert_eq!(
+        routed_through_adapters(
+            "pub use self::adapters::{Other, SegmentDigest};",
+            "SegmentDigest"
+        ),
+        1,
+        "`pub use self::adapters::` takes the name from adapters"
+    );
+}
+
+// Size: small. Oracle: specified: a comment re-exports nothing.
+#[test]
+fn a_comment_that_mentions_the_old_route_is_not_a_route() {
+    let source = "// was: pub use adapters::SegmentDigest;\n\
+                  /// See `pub use adapters::{SegmentDigest}`.\n\
+                  pub use segment_digest::SegmentDigest; // not pub use adapters::SegmentDigest\n";
+    assert_eq!(
+        routed_through_adapters(source, "SegmentDigest"),
+        0,
+        "line, doc and trailing comments re-export nothing"
+    );
+}
+
+// Size: small. Oracle: specified: skipping a comment must not skip the
+// statement that follows it.
+#[test]
+fn a_route_after_a_comment_is_still_a_route() {
+    let source = "// The adapters surface; see the note above.\n\
+                  pub use adapters::{Other, SegmentDigest};\n";
+    assert_eq!(
+        routed_through_adapters(source, "SegmentDigest"),
+        1,
+        "the statement after a comment takes the name from adapters"
+    );
 }
 
 /// The type a by-reference accessor returns.
