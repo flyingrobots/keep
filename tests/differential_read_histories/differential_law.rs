@@ -5,6 +5,12 @@
 //! Neither view is the oracle. A disagreement is a finding about the pair:
 //! the report carries both observations, the first divergent step of the
 //! generated history by index, and a reduced history that still reproduces.
+//!
+//! Reduction starts from the first divergent step alone when that step
+//! diverges by itself, so the reduced history normally shows the same fault
+//! as the first divergence. It is a local minimum: when the first step needs
+//! earlier steps, or two faults are present, the reduced history may show a
+//! different divergence, and the report says so.
 
 use std::error::Error;
 use std::fmt;
@@ -54,6 +60,16 @@ impl fmt::Display for DivergenceReport {
                 "replayed, it AGREED: the divergence depends on more than the history"
             )?,
         }
+        writeln!(
+            formatter,
+            "the reduced history is a local minimum and may show a different divergence \
+             than the first divergent step"
+        )?;
+        writeln!(
+            formatter,
+            "neither view is the oracle; a durable view is populated by the test builder \
+             tests/support/populated_store.rs, which may itself be the cause"
+        )?;
         write!(
             formatter,
             "replay: cargo test --locked --test differential_read_histories \
@@ -91,9 +107,17 @@ where
         Ok(outcomes) => return Ok(outcomes),
         Err(first) => *first,
     };
-    let reduced = reduce(history, &mut |candidate| {
-        agreed_outcomes(candidate, left, right).is_err()
-    });
+    let mut diverges =
+        |candidate: &[ReadOperation]| agreed_outcomes(candidate, left, right).is_err();
+    // The first divergent step alone, when it diverges without its
+    // predecessors, keeps the reduction on the fault first reported.
+    let alone = [first.operation];
+    let start = if diverges(&alone) {
+        &alone[..]
+    } else {
+        history
+    };
+    let reduced = reduce(start, &mut diverges);
     let reduced_divergence = agreed_outcomes(&reduced, left, right)
         .err()
         .map(|divergence| *divergence);

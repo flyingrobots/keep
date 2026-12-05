@@ -10,13 +10,14 @@
 
 use std::error::Error;
 
-use keep::{ByteLength, ByteOffset, ByteRange};
+use keep::{BlobId, ByteLength, ByteOffset, ByteRange};
 
 use super::differential_law::{DivergenceReport, indistinguishable};
-use super::divergent_reads::{DivergentReads, SeededFault, digest_text};
+use super::divergent_reads::{DivergentReads, SeededFault, shares_a_digest};
 use super::history_generator::operations;
 use super::history_runner::observe;
 use super::observation::{Observation, OutcomeClass, Refusal};
+use super::observed_output::ObservedOutput;
 use super::output_sink::OutputSink;
 use super::read_operation::ReadOperation;
 use super::recorded_seeds::{FIRST_SEED, ReferenceCase, reference_case};
@@ -72,54 +73,84 @@ fn out_of_bounds(observed: &Observation) -> bool {
     observed.outcome() == OutcomeClass::RangeOutOfBounds
 }
 
+/// Whether a range read reaches the byte the fault withholds: the unfaulted
+/// output holds the whole range, or stops exactly one byte short of it.
+fn loses_final_byte(boundary: u64, operation: ReadOperation, observed: &Observation) -> bool {
+    let Some(requested) = operation.requested() else {
+        return false;
+    };
+    let accepted = observed
+        .output()
+        .map_or(0, |output| output.as_slice().len());
+    let whole = usize::try_from(requested.length().get()).unwrap_or(usize::MAX);
+    let reaches_it = match observed.outcome() {
+        OutcomeClass::RangeRead => true,
+        OutcomeClass::OutputStalled | OutcomeClass::OutputFailed => {
+            accepted.checked_add(1) == Some(whole)
+        }
+        _ => false,
+    };
+    requested.end().get() > boundary && !requested.is_empty() && reaches_it
+}
+
+/// The first interior chunk boundary of the multi-chunk subject.
+fn chunk_boundary(case: &ReferenceCase) -> Result<u64, Box<dyn Error>> {
+    case.subjects
+        .stored
+        .iter()
+        .find_map(|subject| subject.interior_boundaries.first().copied())
+        .ok_or_else(|| "no multi-chunk subject".into())
+}
+
+fn stored_blobs(case: &ReferenceCase) -> Vec<BlobId> {
+    case.reference
+        .stored
+        .iter()
+        .map(|identity| identity.target)
+        .collect()
+}
+
+/// The blob an operation names, when it names one.
+const fn named_blob(operation: ReadOperation) -> Option<BlobId> {
+    match operation {
+        ReadOperation::ContainsBlob { target }
+        | ReadOperation::Reconstruct { target, .. }
+        | ReadOperation::ReadRange { target, .. } => Some(target),
+        ReadOperation::ReconstructLayout { .. } | ReadOperation::ReadLayoutRange { .. } => None,
+    }
+}
+
+/// Whether the unfaulted store refuses a blob that has a stored digest.
+fn refuses_a_stored_digest(
+    stored: &[BlobId],
+    operation: ReadOperation,
+    observed: &Observation,
+) -> bool {
+    let refused = matches!(
+        observed.outcome(),
+        OutcomeClass::NotPresent | OutcomeClass::BlobAbsent
+    );
+    refused && named_blob(operation).is_some_and(|target| shares_a_digest(stored, target))
+}
+
 #[test]
 fn a_range_that_loses_its_final_byte_is_reported_at_the_first_affected_step_and_reduced_to_one_byte()
 -> TestResult {
     let case = reference_case(SEED)?;
-    let multi_chunk = case
-        .subjects
-        .stored
-        .iter()
-        .find(|subject| !subject.interior_boundaries.is_empty())
-        .ok_or("no multi-chunk subject")?;
-    let boundary = *multi_chunk
-        .interior_boundaries
-        .first()
-        .ok_or("no interior boundary")?;
+    let boundary = chunk_boundary(&case)?;
     let report = report(
         &case,
         SeededFault::DropsFinalByteOfRangesEndingPast(boundary),
     )?;
-    // The final byte reaches the output exactly when the unfaulted output
-    // holds the whole range, or stops one byte short of it.
     let affected = first_affected(&case, |operation, observed| {
-        operation.requested().is_some_and(|requested| {
-            let accepted = observed
-                .output()
-                .map_or(0, |output| output.as_slice().len());
-            let whole = usize::try_from(requested.length().get()).unwrap_or(usize::MAX);
-            requested.end().get() > boundary
-                && !requested.is_empty()
-                && match observed.outcome() {
-                    OutcomeClass::RangeRead => true,
-                    OutcomeClass::OutputStalled | OutcomeClass::OutputFailed => {
-                        accepted.checked_add(1) == Some(whole)
-                    }
-                    _ => false,
-                }
-        })
+        loses_final_byte(boundary, operation, observed)
     });
     assert_eq!(Some(report.first.index), affected, "{report}");
     let (operation, left, right) = sole_step(&report)?;
+    let smallest = ByteRange::new(ByteOffset::new(boundary), ByteLength::new(1))?;
     assert_eq!(
         (operation.requested(), operation.sink()),
-        (
-            Some(ByteRange::new(
-                ByteOffset::new(boundary),
-                ByteLength::new(1)
-            )?),
-            Some(OutputSink::Unbounded)
-        ),
+        (Some(smallest), Some(OutputSink::Unbounded)),
         "{report}"
     );
     // Only the bytes differ: the faulty receipt is the honest one.
@@ -163,32 +194,11 @@ fn an_out_of_bounds_range_refused_as_absence_is_reported_with_both_refusal_class
 #[test]
 fn a_blob_served_under_a_near_miss_identity_is_reported_against_the_refusal() -> TestResult {
     let case = reference_case(SEED)?;
-    let stored = case
-        .reference
-        .stored
-        .iter()
-        .map(|identity| identity.target)
-        .collect::<Vec<_>>();
+    let stored = stored_blobs(&case);
     let report = report(&case, SeededFault::MatchesBlobsByDigestAlone(&stored))?;
     let affected = first_affected(&case, |operation, observed| {
-        let named = match operation {
-            ReadOperation::ContainsBlob { target }
-            | ReadOperation::Reconstruct { target, .. }
-            | ReadOperation::ReadRange { target, .. } => Some(target),
-            ReadOperation::ReconstructLayout { .. } | ReadOperation::ReadLayoutRange { .. } => None,
-        };
-        let refused = matches!(
-            observed.outcome(),
-            OutcomeClass::NotPresent | OutcomeClass::BlobAbsent
-        );
-        refused
-            && named.is_some_and(|target| {
-                stored
-                    .iter()
-                    .any(|held| digest_text(*held) == digest_text(target))
-            })
+        refuses_a_stored_digest(&stored, operation, observed)
     });
-    assert!(affected.is_some(), "no near miss keeps a stored digest");
     assert_eq!(Some(report.first.index), affected, "{report}");
     let (_, left, right) = sole_step(&report)?;
     assert!(
@@ -197,8 +207,65 @@ fn a_blob_served_under_a_near_miss_identity_is_reported_against_the_refusal() ->
             OutcomeClass::NotPresent | OutcomeClass::BlobAbsent
         ) && matches!(
             right.outcome(),
-            OutcomeClass::Present | OutcomeClass::Reconstructed | OutcomeClass::RangeRead
+            OutcomeClass::Present
+                | OutcomeClass::Reconstructed
+                | OutcomeClass::RangeRead
+                | OutcomeClass::EmptyRangeRead
         ),
+        "{report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_membership_answer_that_alone_accepts_a_near_miss_is_reported_at_a_membership_step()
+-> TestResult {
+    let case = reference_case(SEED)?;
+    let stored = stored_blobs(&case);
+    let report = report(&case, SeededFault::AnswersPresentForStoredDigests(&stored))?;
+    // Reads are unfaulted, so only membership steps can show it.
+    let affected = first_affected(&case, |operation, observed| {
+        matches!(operation, ReadOperation::ContainsBlob { .. })
+            && refuses_a_stored_digest(&stored, operation, observed)
+    });
+    assert_eq!(Some(report.first.index), affected, "{report}");
+    let (operation, left, right) = sole_step(&report)?;
+    assert!(
+        matches!(operation, ReadOperation::ContainsBlob { .. }),
+        "{report}"
+    );
+    assert_eq!(
+        (left, right),
+        (
+            &Observation::Membership(false),
+            &Observation::Membership(true)
+        ),
+        "{report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_range_read_that_flushes_its_output_is_reported_by_the_flush_count() -> TestResult {
+    let case = reference_case(SEED)?;
+    let report = report(&case, SeededFault::FlushesRangeOutput)?;
+    let affected = first_affected(&case, |_, observed| {
+        matches!(
+            observed.outcome(),
+            OutcomeClass::RangeRead | OutcomeClass::EmptyRangeRead
+        )
+    });
+    assert_eq!(Some(report.first.index), affected, "{report}");
+    let (_, left, right) = sole_step(&report)?;
+    let flushes = |observed: &Observation| observed.output().map(ObservedOutput::flushes);
+    assert_eq!(
+        (flushes(left), flushes(right)),
+        (Some(0), Some(1)),
+        "{report}"
+    );
+    assert_eq!(
+        left.output().map(ObservedOutput::as_slice),
+        right.output().map(ObservedOutput::as_slice),
         "{report}"
     );
     Ok(())

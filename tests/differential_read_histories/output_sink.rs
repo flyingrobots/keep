@@ -5,9 +5,16 @@
 //! progress, or it returns an I/O error. What a sink accepted does not depend
 //! on how an adapter partitions its `write` calls: it takes bytes until its
 //! budget is spent, whatever the size of each call.
+//!
+//! Every sink counts its `flush` calls. One behaviour accepts every byte and
+//! fails each flush, so an adapter that flushes, which the read contract
+//! says it does not, is seen twice: in the count, and in whatever it does
+//! with the failure.
 
 use std::fmt;
 use std::io::{self, ErrorKind, Write};
+
+use super::observed_output::ObservedOutput;
 
 /// The failure kind an erroring sink reports. Not `Interrupted`, which the
 /// read cores retry.
@@ -16,27 +23,29 @@ pub(super) const SINK_FAILURE_KIND: ErrorKind = ErrorKind::StorageFull;
 /// How the output of one operation behaves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum OutputSink {
-    /// Accepts every byte.
+    /// Accepts every byte; a flush succeeds.
     Unbounded,
     /// Accepts this many bytes, then reports no progress.
     StallsAfter(u64),
     /// Accepts this many bytes, then returns [`SINK_FAILURE_KIND`].
     FailsAfter(u64),
+    /// Accepts every byte; a flush returns [`SINK_FAILURE_KIND`].
+    FailsFlush,
 }
 
 impl OutputSink {
     /// The number of bytes accepted before the sink stops, if it stops.
     pub(super) const fn budget(self) -> Option<u64> {
         match self {
-            Self::Unbounded => None,
+            Self::Unbounded | Self::FailsFlush => None,
             Self::StallsAfter(budget) | Self::FailsAfter(budget) => Some(budget),
         }
     }
 
-    /// The same behaviour with another budget; an unbounded sink is unchanged.
+    /// The same behaviour with another budget; a sink without one is unchanged.
     pub(super) const fn with_budget(self, budget: u64) -> Self {
         match self {
-            Self::Unbounded => Self::Unbounded,
+            Self::Unbounded | Self::FailsFlush => self,
             Self::StallsAfter(_) => Self::StallsAfter(budget),
             Self::FailsAfter(_) => Self::FailsAfter(budget),
         }
@@ -49,14 +58,17 @@ impl fmt::Display for OutputSink {
             Self::Unbounded => formatter.write_str("unbounded"),
             Self::StallsAfter(budget) => write!(formatter, "stalls-after:{budget}"),
             Self::FailsAfter(budget) => write!(formatter, "fails-after:{budget}"),
+            Self::FailsFlush => formatter.write_str("fails-flush"),
         }
     }
 }
 
-/// The live output of one operation: every byte the sink accepted, in order.
+/// The live output of one operation: every byte the sink accepted, in order,
+/// and the number of flushes it was asked for.
 pub(super) struct SinkWriter {
     sink: OutputSink,
     accepted: Vec<u8>,
+    flushes: usize,
 }
 
 impl SinkWriter {
@@ -65,12 +77,13 @@ impl SinkWriter {
         Self {
             sink,
             accepted: Vec::new(),
+            flushes: 0,
         }
     }
 
-    /// Every byte accepted so far.
-    pub(super) fn into_accepted(self) -> Vec<u8> {
-        self.accepted
+    /// What the operation did to this output.
+    pub(super) fn into_observed(self) -> ObservedOutput {
+        ObservedOutput::new(self.accepted, self.flushes)
     }
 
     fn remaining(&self) -> usize {
@@ -81,16 +94,21 @@ impl SinkWriter {
     }
 }
 
+fn refusal(action: &'static str) -> io::Error {
+    io::Error::new(SINK_FAILURE_KIND, action)
+}
+
 impl Write for SinkWriter {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         let count = self.remaining().min(buffer.len());
         if count == 0 && !buffer.is_empty() {
             return match self.sink {
-                OutputSink::FailsAfter(_) => Err(io::Error::new(
-                    SINK_FAILURE_KIND,
-                    "the generated sink refuses past its budget",
-                )),
-                OutputSink::Unbounded | OutputSink::StallsAfter(_) => Ok(0),
+                OutputSink::FailsAfter(_) => {
+                    Err(refusal("the generated sink refuses past its budget"))
+                }
+                OutputSink::Unbounded | OutputSink::StallsAfter(_) | OutputSink::FailsFlush => {
+                    Ok(0)
+                }
             };
         }
         let taken = buffer
@@ -101,6 +119,12 @@ impl Write for SinkWriter {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        Ok(())
+        self.flushes = self.flushes.saturating_add(1);
+        match self.sink {
+            OutputSink::FailsFlush => Err(refusal("the generated sink refuses every flush")),
+            OutputSink::Unbounded | OutputSink::StallsAfter(_) | OutputSink::FailsAfter(_) => {
+                Ok(())
+            }
+        }
     }
 }

@@ -10,8 +10,8 @@
 use std::error::Error;
 use std::fmt;
 
-use super::accepted_bytes::AcceptedBytes;
 use super::observation::{Observation, OutcomeClass, Refusal};
+use super::observed_output::ObservedOutput;
 use super::observed_reads::ObservedReads;
 use super::output_sink::{OutputSink, SinkWriter};
 use super::read_operation::ReadOperation;
@@ -21,7 +21,7 @@ pub(super) fn observe<R: ObservedReads>(view: &R, operation: ReadOperation) -> O
     match operation {
         ReadOperation::ContainsBlob { target } => match view.contains_blob(target) {
             Ok(answer) => Observation::Membership(answer),
-            Err(error) => unclassified(&error, Vec::new()),
+            Err(error) => unclassified(&error, ObservedOutput::new(Vec::new(), 0)),
         },
         ReadOperation::Reconstruct { target, sink } => {
             reconstruction::<R>(sink, |output| view.reconstruct(target, output))
@@ -50,11 +50,11 @@ fn reconstruction<R: ObservedReads>(
 ) -> Observation {
     let mut writer = SinkWriter::new(sink);
     let result = read(&mut writer);
-    let output = writer.into_accepted();
+    let output = writer.into_observed();
     match result {
         Ok(receipt) => Observation::Reconstructed {
             evidence: R::reconstruction_evidence(receipt),
-            output: AcceptedBytes::new(output),
+            output,
         },
         Err(error) => refused(R::reconstruction_refusal(&error), &error, output),
     }
@@ -66,38 +66,32 @@ fn range<R: ObservedReads>(
 ) -> Observation {
     let mut writer = SinkWriter::new(sink);
     let result = read(&mut writer);
-    let output = writer.into_accepted();
+    let output = writer.into_observed();
     match result {
         Ok(receipt) => Observation::RangeRead {
             evidence: R::range_evidence(receipt),
-            output: AcceptedBytes::new(output),
+            output,
         },
         Err(error) => refused(R::range_refusal(&error), &error, output),
     }
 }
 
-fn refused(refusal: Option<Refusal>, error: &dyn Error, output: Vec<u8>) -> Observation {
+fn refused(refusal: Option<Refusal>, error: &dyn Error, output: ObservedOutput) -> Observation {
     match refusal {
-        Some(refusal) => Observation::Refused {
-            refusal,
-            output: AcceptedBytes::new(output),
-        },
+        Some(refusal) => Observation::Refused { refusal, output },
         None => unclassified(error, output),
     }
 }
 
 /// Renders an error outside the vocabulary with its whole source chain.
-fn unclassified(error: &dyn Error, output: Vec<u8>) -> Observation {
+fn unclassified(error: &dyn Error, output: ObservedOutput) -> Observation {
     let mut detail = format!("{error:?}");
     let mut source = error.source();
     while let Some(cause) = source {
         detail = format!("{detail} <- {cause:?}");
         source = cause.source();
     }
-    Observation::Unclassified {
-        detail,
-        output: AcceptedBytes::new(output),
-    }
+    Observation::Unclassified { detail, output }
 }
 
 /// The first step of a history at which two views are distinguishable.

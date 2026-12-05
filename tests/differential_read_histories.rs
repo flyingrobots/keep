@@ -13,6 +13,8 @@
 //!
 //! - the membership answer of `contains_blob`;
 //! - every byte the output accepted, on success and on refusal;
+//! - how many times the read flushed the output: both adapters document
+//!   that a read does not flush the caller's writer;
 //! - whether the read returned a receipt or refused;
 //! - the receipt fields both adapters promise: target, exact layout
 //!   identity, requested range (range reads) and emitted length;
@@ -22,12 +24,24 @@
 //!   stalled or failed, with the layout, the accepted length and, for a
 //!   failure, the kind of the caller's own error.
 //!
-//! Before a history starts, the blob and layout identities the two adapters
-//! report for each content are required equal. After it, every stored
-//! content must still be present and reconstruct to its source bytes on
-//! both, and every absent one must still be absent.
+//! Every history asks each of the five methods about every stored content,
+//! every absent content, and both near-miss forms of every stored content
+//! (the same digest claiming a longer length; the same length under another
+//! digest), so a fault that touches one content or one method is not left
+//! to a draw.
 //!
-//! # What is not compared, and why
+//! Before a history starts, the identities in the reference store's commit
+//! receipts are required equal to the identities the durable test builder
+//! derives for the same contents. That check has no durable store on its
+//! right-hand side: no durable writer returns a commit receipt yet (#82).
+//! What the durable store itself reports is compared in the history. After
+//! it, every stored content must be present and reconstruct to its source
+//! bytes on both adapters, under a receipt naming those identities, and
+//! every absent one must be absent.
+//!
+//! # What is excluded, and why
+//!
+//! Not compared:
 //!
 //! - `DurableView` on durable receipts (catalog generation, catalog digest,
 //!   retention head): physical evidence of the pinned view with no in-memory
@@ -42,37 +56,62 @@
 //!   call sizes.
 //! - Time, allocation and I/O counts: not observed by a caller of the port.
 //!
-//! Nothing else is excluded. An error outside the shared vocabulary
-//! (corruption, a missing chunk, a view that cannot be re-admitted, any
-//! membership failure) is not skipped: it is reported as unclassified and
-//! fails the law, even when both adapters return it.
+//! Not generated, so not exercised:
+//!
+//! - A range whose end overflows: `ByteRange::new` refuses it at
+//!   construction, so it never reaches either store.
+//! - An identity that is not canonical text: parsing refuses it before a
+//!   store sees it. This includes a layout identity whose length is not a
+//!   whole number of entries, so the longer-length layout near miss claims
+//!   one more entry, not one more byte.
+//! - An output that is interrupted, accepts bytes in a fixed partition, or
+//!   reports more bytes than it was given: the per-adapter output laws cover
+//!   those; here an output accepts everything, stalls, fails a write, or
+//!   fails a flush.
+//! - Any error a history cannot provoke over an intact store (corruption, a
+//!   missing chunk, a view that cannot be re-admitted, a membership
+//!   failure). These are not skipped if they occur: an error outside the
+//!   shared classes is reported as unclassified and fails the law, even
+//!   when both adapters return it.
 //!
 //! # What this law cannot see
 //!
 //! - Writes. The durable adapter has no staging writer (#82), so the two
 //!   stores are populated by different means and only reads are
 //!   differential; write histories are #274. A divergence can come from the
-//!   durable builder in `tests/support/populated_store.rs`.
+//!   durable builder in `tests/support/populated_store.rs`, and the report
+//!   says so.
 //! - Durable behaviour with no in-memory equivalent: opening, fencing,
 //!   namespace admission, recovery, and content that is catalogued but not
 //!   retained. Each has its own contract.
 //! - A blob with more than one committed layout: one storage profile is
 //!   registered, so every content has exactly one.
 //! - A shared misreading. Both adapters use the same domain read cores and
-//!   the same identity derivation, so an error common to both passes here;
-//!   the specified examples and the per-adapter laws with independent
-//!   oracles guard that.
+//!   the same identity derivation, so an error common to both passes the
+//!   differential; the specified examples, the final-state assertions and
+//!   the per-adapter laws with independent oracles guard that.
+//!
+//! # What is sampled
+//!
+//! Identities are enumerated for whole reads into an unbounded output only.
+//! Which content a partial range, an out-of-bounds range or a bounded
+//! output is drawn against, and where inside it, is sampled by the seed;
+//! so is the digest digit of the further near misses. Of 384 steps, 144
+//! name an identity no adapter holds and end in an absence answer, and 26
+//! successful range reads are of empty ranges.
 //!
 //! # Sizes and bounds
 //!
 //! The generator, reducer and fault-detection laws are small. The agreement
-//! law and the specified examples are medium: each builds one durable store
-//! per seed in an owned scratch directory, on Linux and macOS only. No
-//! network, clock, sleep, thread or ambient randomness. Bounds: four
-//! recorded seeds; 384 steps per history; at most 256 KiB per content and
-//! under 2 MiB per content set; two outputs of one operation held at a
-//! time; at most 8192 operations replayed by one reduction. No time or
-//! memory ceiling is enforced by a runner.
+//! laws and the specified examples are medium: each builds one durable store
+//! in an owned scratch directory, on Linux and macOS only. No network,
+//! clock, sleep, thread or ambient randomness. The shared sandbox reads
+//! `KEEP_TEST_SCRATCH_ROOT` to place its directory and the process id to
+//! name it; neither enters generation or a verdict. Bounds: three recorded
+//! seeds; 384 steps per history; at most 256 KiB per content and under
+//! 2 MiB per content set; two outputs of one operation held at a time; at
+//! most 8192 operations replayed by one reduction. No time or memory
+//! ceiling is enforced by a runner.
 //!
 //! Delete when a published adapter conformance suite (#272) or the write
 //! histories of #274 subsume these laws.

@@ -13,7 +13,7 @@ use std::io::ErrorKind;
 
 use keep::{BlobId, BlobLength, ByteRange, LayoutId, RangeReadReceipt, ReconstructionReceipt};
 
-use super::accepted_bytes::AcceptedBytes;
+use super::observed_output::ObservedOutput;
 
 /// Why a read returned no receipt, in the vocabulary both adapters share.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -62,36 +62,36 @@ pub(super) enum Observation {
     Reconstructed {
         /// Target, exact layout and emitted length.
         evidence: ReconstructionReceipt,
-        /// The bytes the output accepted.
-        output: AcceptedBytes,
+        /// What the operation did to its output.
+        output: ObservedOutput,
     },
     /// An exact range read: the shared receipt fields and the output.
     RangeRead {
         /// Target, exact layout, requested range and emitted length.
         evidence: RangeReadReceipt,
-        /// The bytes the output accepted.
-        output: AcceptedBytes,
+        /// What the operation did to its output.
+        output: ObservedOutput,
     },
-    /// A classified refusal and whatever the output accepted before it.
+    /// A classified refusal and what the output saw before it.
     Refused {
         /// The shared refusal class with its contractual payload.
         refusal: Refusal,
-        /// The bytes the output accepted.
-        output: AcceptedBytes,
+        /// What the operation did to its output.
+        output: ObservedOutput,
     },
     /// An error outside the shared vocabulary. Always a finding.
     Unclassified {
         /// The adapter's own rendering, for the report only; never compared
         /// as a pass.
         detail: String,
-        /// The bytes the output accepted.
-        output: AcceptedBytes,
+        /// What the operation did to its output.
+        output: ObservedOutput,
     },
 }
 
 impl Observation {
     /// The output the operation's sink accepted, when the operation writes.
-    pub(super) const fn output(&self) -> Option<&AcceptedBytes> {
+    pub(super) const fn output(&self) -> Option<&ObservedOutput> {
         match self {
             Self::Membership(_) => None,
             Self::Reconstructed { output, .. }
@@ -107,6 +107,9 @@ impl Observation {
             Self::Membership(true) => OutcomeClass::Present,
             Self::Membership(false) => OutcomeClass::NotPresent,
             Self::Reconstructed { .. } => OutcomeClass::Reconstructed,
+            Self::RangeRead { evidence, .. } if evidence.requested().is_empty() => {
+                OutcomeClass::EmptyRangeRead
+            }
             Self::RangeRead { .. } => OutcomeClass::RangeRead,
             Self::Refused { refusal, .. } => match refusal {
                 Refusal::BlobAbsent { .. } => OutcomeClass::BlobAbsent,
@@ -129,8 +132,10 @@ pub(super) enum OutcomeClass {
     NotPresent,
     /// A complete reconstruction returned a receipt.
     Reconstructed,
-    /// A range read returned a receipt.
+    /// A range read of at least one byte returned a receipt.
     RangeRead,
+    /// A range read of no bytes returned a receipt.
+    EmptyRangeRead,
     /// Refused as an absent blob.
     BlobAbsent,
     /// Refused as an absent layout.
@@ -147,11 +152,12 @@ pub(super) enum OutcomeClass {
 
 impl OutcomeClass {
     /// Every class a passing history must witness at least once.
-    pub(super) const REQUIRED: [Self; 9] = [
+    pub(super) const REQUIRED: [Self; 10] = [
         Self::Present,
         Self::NotPresent,
         Self::Reconstructed,
         Self::RangeRead,
+        Self::EmptyRangeRead,
         Self::BlobAbsent,
         Self::LayoutAbsent,
         Self::RangeOutOfBounds,

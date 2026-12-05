@@ -9,13 +9,12 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
-use keep::ContentReads;
-
 use super::content_set::ContentSet;
 use super::differential_law::indistinguishable;
 use super::durable_population::{self, PopulatedDurable};
 use super::history_generator::{generate, operations};
 use super::observation::OutcomeClass;
+use super::observed_reads::ObservedReads;
 use super::recorded_seeds::{HISTORY_LENGTH, SEEDS};
 use super::reference_population::{self, PopulatedReference};
 use super::subjects::Subjects;
@@ -41,45 +40,59 @@ fn populated_pair(law: &str, seed: u64) -> Result<PopulatedPair, Box<dyn Error>>
     })
 }
 
-/// Requires the two adapters to name every content identically.
+/// Requires the reference store's commit receipts and the durable builder's
+/// derivation to name every content identically.
+///
+/// The durable side of this check is `populated_store::identify`, a test
+/// helper, not something the durable store reports: no durable writer
+/// returns a commit receipt yet (#82). What the durable store itself reports
+/// is compared in the history and in [`require_logical_state`].
 fn require_equal_identities(seed: u64, pair: &PopulatedPair) {
     assert_eq!(
         pair.reference.stored, pair.durable.stored,
-        "seed {seed:#018x}: the adapters name a stored content differently \
-         (left reference, right durable)"
+        "seed {seed:#018x}: a stored content is named differently \
+         (left: reference commit receipt, right: durable builder derivation)"
     );
     assert_eq!(
         pair.reference.absent, pair.durable.absent,
-        "seed {seed:#018x}: the adapters name an absent content differently \
-         (left reference, right durable)"
+        "seed {seed:#018x}: an absent content is named differently \
+         (left: reference commit receipt, right: durable builder derivation)"
     );
 }
 
-/// Requires each stored content present with its exact source bytes, and
-/// each absent content absent. Oracle: the generated source bytes.
-fn require_logical_state<R: ContentReads>(
+/// Requires each stored content present, reconstructed to its exact source
+/// bytes under the identities named before the history, and each absent
+/// content absent. Oracle: the generated source bytes.
+fn require_logical_state<R: ObservedReads>(
+    seed: u64,
     adapter: &str,
     view: &R,
     pair: &PopulatedPair,
 ) -> TestResult {
     for (content, identity) in pair.contents.stored().iter().zip(&pair.reference.stored) {
+        let name = content.name();
         assert!(
             view.contains_blob(identity.target)?,
-            "the {adapter} adapter no longer holds `{}`",
-            content.name()
+            "seed {seed:#018x}: the {adapter} adapter does not hold `{name}` after the history"
         );
         let mut output = Vec::new();
-        let _receipt = view.reconstruct(identity.target, &mut output)?;
+        let receipt = R::reconstruction_evidence(view.reconstruct(identity.target, &mut output)?);
         assert!(
             output == content.bytes(),
-            "the {adapter} adapter no longer reconstructs `{}` to its source bytes",
-            content.name()
+            "seed {seed:#018x}: the {adapter} adapter does not reconstruct `{name}` to its \
+             source bytes after the history"
+        );
+        assert_eq!(
+            (receipt.target(), receipt.layout_id()),
+            (identity.target, identity.layout_id),
+            "seed {seed:#018x}: the {adapter} adapter's receipt for `{name}` names other \
+             identities than the reference commit receipt"
         );
     }
     for (content, identity) in pair.contents.absent().iter().zip(&pair.reference.absent) {
         assert!(
             !view.contains_blob(identity.target)?,
-            "the {adapter} adapter now holds `{}`",
+            "seed {seed:#018x}: the {adapter} adapter holds `{}`, which was never stored",
             content.name()
         );
     }
@@ -119,8 +132,8 @@ fn require_agreement(seed: u64) -> TestResult {
         &pair.durable.snapshot,
     )?;
     require_every_outcome(seed, &outcomes);
-    require_logical_state("reference", &pair.reference.store, &pair)?;
-    require_logical_state("durable", &pair.durable.snapshot, &pair)?;
+    require_logical_state(seed, "reference", &pair.reference.store, &pair)?;
+    require_logical_state(seed, "durable", &pair.durable.snapshot, &pair)?;
     Ok(())
 }
 
@@ -132,18 +145,12 @@ fn the_history_of_the_first_seed_cannot_tell_the_two_adapters_apart() -> TestRes
 
 #[test]
 fn the_history_of_the_second_seed_cannot_tell_the_two_adapters_apart() -> TestResult {
-    let [_, seed, ..] = SEEDS;
+    let [_, seed, _] = SEEDS;
     require_agreement(seed)
 }
 
 #[test]
 fn the_history_of_the_third_seed_cannot_tell_the_two_adapters_apart() -> TestResult {
-    let [_, _, seed, _] = SEEDS;
-    require_agreement(seed)
-}
-
-#[test]
-fn the_history_of_the_fourth_seed_cannot_tell_the_two_adapters_apart() -> TestResult {
     let [.., seed] = SEEDS;
     require_agreement(seed)
 }

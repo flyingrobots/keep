@@ -2,8 +2,6 @@
 //! the generator, reducer and fault-detection laws on every platform, and
 //! the laws that need a durable store on the admitted filesystem platforms.
 
-#[path = "accepted_bytes.rs"]
-mod accepted_bytes;
 #[path = "content_set.rs"]
 mod content_set;
 #[path = "differential_law.rs"]
@@ -20,14 +18,20 @@ mod history_generator;
 mod history_reduction;
 #[path = "history_runner.rs"]
 mod history_runner;
+#[path = "identity_enumeration.rs"]
+mod identity_enumeration;
 #[path = "near_miss_identity.rs"]
 mod near_miss_identity;
 #[path = "observation.rs"]
 mod observation;
+#[path = "observed_output.rs"]
+mod observed_output;
 #[path = "observed_reads.rs"]
 mod observed_reads;
 #[path = "output_sink.rs"]
 mod output_sink;
+#[path = "range_draw.rs"]
+mod range_draw;
 #[path = "read_operation.rs"]
 mod read_operation;
 #[path = "recorded_seeds.rs"]
@@ -65,8 +69,14 @@ mod durable_sandbox;
 )]
 mod populated_store;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "specified_example_catalogue.rs"]
+mod specified_example_catalogue;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "specified_outcome.rs"]
 mod specified_outcome;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "specified_read_examples.rs"]
 mod specified_read_examples;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "specified_scene.rs"]
+mod specified_scene;

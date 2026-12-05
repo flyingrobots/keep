@@ -18,17 +18,12 @@ use super::subjects::Subjects;
 pub(super) const FIRST_SEED: u64 = 0x0000_0000_0000_0273;
 
 /// The seeds every generated law runs. Each names one content set and one
-/// history.
-pub(super) const SEEDS: [u64; 4] = [
-    FIRST_SEED,
-    0x6b65_6570_2d72_6561,
-    0x1f2e_3d4c_5b6a_7988,
-    0xdead_beef_0bad_cafe,
-];
+/// history. More seeds add variety inside the classes, not classes.
+pub(super) const SEEDS: [u64; 3] = [FIRST_SEED, 0x6b65_6570_2d72_6561, 0x1f2e_3d4c_5b6a_7988];
 
-/// The number of steps in every generated history: each of the 219 lawful
-/// class combinations once, then 165 more drawn from the 73 that name a
-/// stored identity.
+/// The number of steps in every generated history: the enumerated identity
+/// steps, each class combination once, and the remainder drawn from the
+/// combinations that complete a read of stored bytes.
 pub(super) const HISTORY_LENGTH: usize = 384;
 
 /// One seed's contents, reference store, subjects and history.

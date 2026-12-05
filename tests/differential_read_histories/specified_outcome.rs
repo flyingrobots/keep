@@ -3,11 +3,13 @@
 //! source bytes, and whether an observation meets it.
 //!
 //! A specification is checked field by field against an observation; it is
-//! never produced by running an adapter.
+//! never produced by running an adapter. Every specified output is unflushed:
+//! both adapters document that a read does not flush the caller's writer.
 
 use keep::ByteRange;
 
 use super::observation::{Observation, Refusal};
+use super::observed_output::ObservedOutput;
 use super::read_operation::ReadOperation;
 use super::subjects::ContentIdentity;
 
@@ -35,7 +37,7 @@ impl Specified<'_> {
                     && evidence.layout_id() == identity.layout_id
                     && u64::try_from(bytes.len())
                         .is_ok_and(|length| evidence.bytes_written().get() == length)
-                    && output.as_slice() == *bytes
+                    && holds(output, bytes)
             }
             (
                 Self::RangeRead(identity, requested, bytes),
@@ -45,10 +47,10 @@ impl Specified<'_> {
                     && evidence.layout_id() == identity.layout_id
                     && evidence.requested() == *requested
                     && evidence.bytes_written() == requested.length()
-                    && output.as_slice() == *bytes
+                    && holds(output, bytes)
             }
             (Self::Refused(expected, accepted), Observation::Refused { refusal, output }) => {
-                expected == refusal && output.as_slice() == *accepted
+                expected == refusal && holds(output, accepted)
             }
             _ => false,
         }
@@ -78,4 +80,9 @@ impl<'source> Example<'source> {
             specified,
         }
     }
+}
+
+/// Whether the output accepted exactly `bytes` and was never flushed.
+fn holds(output: &ObservedOutput, bytes: &[u8]) -> bool {
+    output.as_slice() == bytes && output.flushes() == 0
 }

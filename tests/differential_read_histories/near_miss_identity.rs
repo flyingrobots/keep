@@ -13,13 +13,21 @@ use std::str::FromStr;
 /// The digest is the last `:`-separated field: 64 lowercase hex digits.
 pub(super) const DIGEST_DIGITS: usize = 64;
 
+/// One more byte: the smallest longer claim a blob identity can make.
+pub(super) const BLOB_LENGTH_STEP: u64 = 1;
+/// One more layout entry: the text codec refuses a layout record length that
+/// is not a whole number of entries, so this is the smallest longer claim a
+/// layout identity can make and still reach an adapter.
+pub(super) const LAYOUT_LENGTH_STEP: u64 = 44;
+
 /// Which text coordinate differs from the stored identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum NearMiss {
     /// The digest hex digit at this zero-based position.
     DigestDigit(usize),
-    /// The decimal length coordinate, one larger; the digest is unchanged.
-    LengthPlusOne,
+    /// The decimal length coordinate, this much larger; the digest is
+    /// unchanged.
+    LongerBy(u64),
 }
 
 /// The identity whose canonical text differs from `stored` as `change` says.
@@ -37,11 +45,11 @@ where
     let (head, digest) = text.rsplit_once(':').ok_or("identity text has no digest")?;
     let changed = match change {
         NearMiss::DigestDigit(position) => format!("{head}:{}", other_digit(digest, position)?),
-        NearMiss::LengthPlusOne => {
+        NearMiss::LongerBy(excess) => {
             let (prefix, length) = head.rsplit_once(':').ok_or("identity text has no length")?;
             let longer = length
                 .parse::<u64>()?
-                .checked_add(1)
+                .checked_add(excess)
                 .ok_or("length overflow")?;
             format!("{prefix}:{longer}:{digest}")
         }

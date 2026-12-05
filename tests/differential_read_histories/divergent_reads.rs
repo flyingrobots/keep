@@ -3,8 +3,9 @@
 //!
 //! Each fault is one an adapter could plausibly have: a range that loses its
 //! final byte while its receipt still claims it, a refusal reported under
-//! the wrong class, an identity matched loosely, and an error the shared
-//! vocabulary does not name. Away from its fault a divergent view forwards
+//! the wrong class, an identity matched loosely by every method or by the
+//! membership answer alone, an output flushed although the contract says it
+//! is not, and an error the shared vocabulary does not name. Away from its fault a divergent view forwards
 //! to the reference store unchanged, so the steps a fault affects can be
 //! stated without consulting the view.
 
@@ -33,6 +34,12 @@ pub(super) enum SeededFault<'stored> {
     /// A range beyond its target is refused with an error outside the
     /// shared vocabulary.
     RefusesOutOfBoundsOutsideTheVocabulary,
+    /// Membership alone is answered true for a blob whose digest equals one
+    /// of these stored blobs', whatever length it claims; every read still
+    /// refuses it.
+    AnswersPresentForStoredDigests(&'stored [BlobId]),
+    /// A range read that returns a receipt flushes the caller's output.
+    FlushesRangeOutput,
 }
 
 /// The reference store with one seeded fault.
@@ -84,6 +91,10 @@ impl<'store> DivergentReads<'store> {
             }
             _ => read(output),
         };
+        if self.fault == SeededFault::FlushesRangeOutput && result.is_ok() {
+            // The fault is the call itself; its result is not the point.
+            let _flushed = output.flush();
+        }
         match (self.fault, result) {
             (
                 SeededFault::RefusesOutOfBoundsAsAbsence,
@@ -145,7 +156,13 @@ impl ContentReads for DivergentReads<'_> {
     type RangeError = RangeReadError;
 
     fn contains_blob(&self, target: BlobId) -> Result<bool, Infallible> {
-        Ok(self.store.contains_blob(self.resolved(target)))
+        let held = self.store.contains_blob(self.resolved(target));
+        Ok(match self.fault {
+            SeededFault::AnswersPresentForStoredDigests(stored) => {
+                held || shares_a_digest(stored, target)
+            }
+            _ => held,
+        })
     }
 
     fn reconstruct(
@@ -224,4 +241,11 @@ pub(super) fn digest_text(identity: BlobId) -> String {
     let text = identity.to_string();
     text.rsplit_once(':')
         .map_or_else(String::new, |(_, digest)| digest.to_owned())
+}
+
+/// Whether `target` has the digest of one of the `stored` blobs.
+pub(super) fn shares_a_digest(stored: &[BlobId], target: BlobId) -> bool {
+    stored
+        .iter()
+        .any(|held| digest_text(*held) == digest_text(target))
 }

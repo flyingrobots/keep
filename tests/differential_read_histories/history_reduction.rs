@@ -94,41 +94,55 @@ impl Reducer<'_> {
 
 /// Strictly simpler variants of one operation, simplest first.
 fn simpler(operation: ReadOperation) -> Vec<ReadOperation> {
-    let mut candidates = Vec::new();
-    if let Some(budget) = operation.sink().and_then(OutputSink::budget) {
-        candidates.push(operation.with_sink(OutputSink::Unbounded));
-        let sink = operation.sink().unwrap_or(OutputSink::Unbounded);
-        candidates.extend(
-            toward_zero(budget)
-                .into_iter()
-                .map(|smaller| operation.with_sink(sink.with_budget(smaller))),
-        );
-    }
-    if let Some(requested) = operation.requested() {
-        let (offset, length) = (requested.offset().get(), requested.length().get());
-        let shorter = toward_zero(length)
-            .into_iter()
-            .map(|length| (offset, length));
-        // The same end with a later start: drops a prefix the divergence may not need.
-        let later = toward_zero(length).into_iter().map(|kept| {
-            let dropped = length.saturating_sub(kept);
-            (offset.saturating_add(dropped), kept)
-        });
-        let lower = toward_zero(offset)
-            .into_iter()
-            .map(|offset| (offset, length));
-        candidates.extend(
-            shorter
-                .chain(later)
-                .chain(lower)
-                .filter_map(|(offset, length)| {
-                    ByteRange::new(ByteOffset::new(offset), ByteLength::new(length))
-                        .ok()
-                        .map(|range| operation.with_requested(range))
-                }),
-        );
-    }
+    let mut candidates = simpler_sinks(operation);
+    candidates.extend(simpler_ranges(operation));
     candidates
+}
+
+/// The unbounded sink, then the same sink with smaller budgets.
+fn simpler_sinks(operation: ReadOperation) -> Vec<ReadOperation> {
+    let Some(sink) = operation
+        .sink()
+        .filter(|sink| *sink != OutputSink::Unbounded)
+    else {
+        return Vec::new();
+    };
+    let mut candidates = vec![operation.with_sink(OutputSink::Unbounded)];
+    let budgets = sink.budget().map(toward_zero).unwrap_or_default();
+    candidates.extend(
+        budgets
+            .into_iter()
+            .map(|smaller| operation.with_sink(sink.with_budget(smaller))),
+    );
+    candidates
+}
+
+/// Shorter ranges, then the same end from a later start, then lower offsets.
+fn simpler_ranges(operation: ReadOperation) -> Vec<ReadOperation> {
+    let Some(requested) = operation.requested() else {
+        return Vec::new();
+    };
+    let (offset, length) = (requested.offset().get(), requested.length().get());
+    let shorter = toward_zero(length)
+        .into_iter()
+        .map(|length| (offset, length));
+    // The same end with a later start: drops a prefix the divergence may not need.
+    let later = toward_zero(length).into_iter().map(|kept| {
+        let dropped = length.saturating_sub(kept);
+        (offset.saturating_add(dropped), kept)
+    });
+    let lower = toward_zero(offset)
+        .into_iter()
+        .map(|offset| (offset, length));
+    shorter
+        .chain(later)
+        .chain(lower)
+        .filter_map(|(offset, length)| {
+            ByteRange::new(ByteOffset::new(offset), ByteLength::new(length))
+                .ok()
+                .map(|range| operation.with_requested(range))
+        })
+        .collect()
 }
 
 /// Values below `value`, ascending: zero, then `value` less each halving of

@@ -3,8 +3,8 @@
 //! lies, and how its output behaves.
 //!
 //! The classes exist so a history cannot be mostly one easy case. The
-//! generator visits every lawful combination at least once before it draws
-//! further shapes at random.
+//! generator visits every combination [`StepShape::every`] lists at least
+//! once.
 
 /// The port method a step calls.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -22,13 +22,19 @@ pub(super) enum OperationKind {
 }
 
 impl OperationKind {
-    const ALL: [Self; 5] = [
+    /// Every port method.
+    pub(super) const ALL: [Self; 5] = [
         Self::ContainsBlob,
         Self::Reconstruct,
         Self::ReconstructLayout,
         Self::ReadRange,
         Self::ReadLayoutRange,
     ];
+
+    /// Whether the method names a layout instead of a blob.
+    pub(super) const fn names_layout(self) -> bool {
+        matches!(self, Self::ReconstructLayout | Self::ReadLayoutRange)
+    }
 
     /// Whether the method takes a byte range.
     pub(super) const fn takes_range(self) -> bool {
@@ -103,10 +109,12 @@ pub(super) enum SinkClass {
     Stalls,
     /// Returns an I/O error past a budget.
     Fails,
+    /// Accepts everything and fails every flush.
+    FailsFlush,
 }
 
 impl SinkClass {
-    const ALL: [Self; 3] = [Self::Unbounded, Self::Stalls, Self::Fails];
+    const ALL: [Self; 4] = [Self::Unbounded, Self::Stalls, Self::Fails, Self::FailsFlush];
 }
 
 /// The classes one step is drawn from.
@@ -123,7 +131,12 @@ pub(super) struct StepShape {
 }
 
 impl StepShape {
-    /// Every lawful combination of classes, in a fixed order.
+    /// Every combination of classes a history visits, in a fixed order.
+    ///
+    /// A stored identity is crossed with every range class and every output
+    /// behaviour. An identity no adapter holds is refused before any byte is
+    /// written, so its output behaviour is varied only for whole reads; its
+    /// other range classes take the unbounded output.
     pub(super) fn every() -> Vec<Self> {
         OperationKind::ALL
             .into_iter()
@@ -139,12 +152,15 @@ impl StepShape {
         ranges_of(kind)
             .into_iter()
             .flat_map(|range| {
-                sinks_of(kind).into_iter().map(move |sink| Self {
-                    kind,
-                    identity,
-                    range,
-                    sink,
-                })
+                sinks_of(kind)
+                    .into_iter()
+                    .filter(move |sink| varies_output(identity, range, *sink))
+                    .map(move |sink| Self {
+                        kind,
+                        identity,
+                        range,
+                        sink,
+                    })
             })
             .collect()
     }
@@ -164,4 +180,15 @@ fn sinks_of(kind: OperationKind) -> Vec<Option<SinkClass>> {
     } else {
         SinkClass::ALL.into_iter().map(Some).collect()
     }
+}
+
+/// Whether `sink` is varied for this identity and range class.
+fn varies_output(
+    identity: IdentityClass,
+    range: Option<RangeClass>,
+    sink: Option<SinkClass>,
+) -> bool {
+    identity == IdentityClass::Stored
+        || matches!(sink, None | Some(SinkClass::Unbounded))
+        || matches!(range, None | Some(RangeClass::Whole))
 }
