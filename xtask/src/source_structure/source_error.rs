@@ -9,6 +9,8 @@ use std::string::FromUtf8Error;
 use crate::diagnostic::{escaped_controls, escaped_path};
 use crate::git_inventory::GitInventoryError;
 
+use super::import_direction::ImportDirectionError;
+
 pub(crate) enum SourceStructureError {
     /// Git's tracked file mode disagrees with the opened worktree object.
     ExecutionModeChanged {
@@ -20,6 +22,8 @@ pub(crate) enum SourceStructureError {
         worktree: &'static str,
     },
     GitInventory(GitInventoryError),
+    /// A core or port module names an adapter-owned item, or cannot be read.
+    ImportDirection(ImportDirectionError),
     /// `git ls-files --stage` returned a malformed, unmerged, or duplicate record.
     GitIndexRecord,
     GitPathEncoding {
@@ -64,6 +68,7 @@ impl fmt::Display for SourceStructureError {
                 )
             }
             Self::GitInventory(error) => write!(formatter, "{error}"),
+            Self::ImportDirection(error) => write!(formatter, "{error}"),
             Self::GitIndexRecord => {
                 formatter.write_str("git returned an invalid tracked file-mode record")
             }
@@ -114,6 +119,7 @@ impl Error for SourceStructureError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::GitInventory(error) => Some(error),
+            Self::ImportDirection(error) => Some(error),
             Self::GitPathEncoding { source, .. } => Some(source),
             Self::Inspect { source, .. } => Some(source),
             Self::ExecutionModeChanged { .. }
@@ -132,6 +138,12 @@ impl Error for SourceStructureError {
 impl From<GitInventoryError> for SourceStructureError {
     fn from(error: GitInventoryError) -> Self {
         Self::GitInventory(error)
+    }
+}
+
+impl From<ImportDirectionError> for SourceStructureError {
+    fn from(error: ImportDirectionError) -> Self {
+        Self::ImportDirection(error)
     }
 }
 
