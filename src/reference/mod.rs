@@ -9,6 +9,8 @@ mod chunk_source;
 mod chunk_staging;
 mod ingestion;
 mod ingestion_error;
+#[cfg(test)]
+mod pipeline_law_tests;
 mod port;
 #[cfg(test)]
 mod port_law_tests;

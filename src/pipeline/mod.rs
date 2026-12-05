@@ -13,14 +13,16 @@
 //! `TransferSource` streams the layout's chunks through a pull reader that
 //! authenticates each chunk as it is served, and the destination's own
 //! staging recomputes and checks the complete identity.
+//!
+//! This module is governed by the import-direction law and names no storage
+//! adapter, so its laws that need a store that really stages and commits
+//! live beside that store, in `src/reference/pipeline_law_tests.rs`.
 
 mod cancellation;
 mod copy;
 mod error;
 mod receipt;
 mod sink;
-#[cfg(test)]
-mod tests;
 mod transfer;
 mod transfer_stop;
 mod window;

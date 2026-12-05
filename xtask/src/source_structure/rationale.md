@@ -137,7 +137,7 @@ Known false positives, all in the refusing direction:
   never enumerated.
 
 The structure refusals reach every module outside `adapters`, not only the
-governed four, because the whole tree is read to resolve re-exports. Valid
+governed three, because the whole tree is read to resolve re-exports. Valid
 Rust that is refused today includes a `macro_rules!` body that contains a
 `use` item with a metavariable (`use $crate::x;`, `use $path;`), a macro body
 that contains `mod name;` for a file that does not exist, a

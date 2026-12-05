@@ -1,24 +1,26 @@
-//! Pipeline laws over the reference backend: read-to-write transfers every
-//! verified slice as the read core's own borrowed bytes; ranges transfer
-//! exactly;
-//! a window of one acknowledges every segment; a sink failure and a
-//! cancellation each yield no receipt; a write sink applies segments
-//! exactly once in order; copy-to-write moves a blob between stores while
-//! allocating less than a caller-owned copy loop.
+//! This module owns the laws of the governed `src/pipeline` module that need
+//! a store that really stages and commits. They live beside the reference
+//! store because a governed module may not name an adapter, and they reach
+//! the pipeline only through its public paths.
+//!
+//! Read-to-write transfers every verified slice as the read core's own
+//! borrowed bytes; ranges transfer exactly; a window of one acknowledges
+//! every segment; a sink failure and a cancellation each yield no receipt;
+//! copy-to-write moves a blob between stores while allocating less than a
+//! caller-owned copy loop. The write sink's ordering law needs no store and
+//! stays in `src/pipeline/sink/order_tests.rs`.
 
 use std::error::Error;
 use std::io::{self, Cursor, Write};
 
 use allocation_counter::measure;
 
-use super::{
-    CancellationFlag, CopyError, NeverCancelled, TransferBounds, TransferError, TransferSegment,
-    TransferSink, TransferSourceError, TransferWindow, WriteSink, WriteSinkError, copy_layout,
-    transfer_layout, transfer_layout_range, transfer_range,
-};
 use crate::{
-    ByteLength, ByteOffset, ByteRange, FastCdc, LayoutEntryLimit, PublishedBlob, ReferenceStore,
-    ReferenceStoreCapacity, StagingLimits,
+    ByteLength, ByteOffset, ByteRange, CancellationFlag, CopyError, FastCdc, LayoutEntryLimit,
+    NeverCancelled, PublishedBlob, ReferenceStore, ReferenceStoreCapacity, StagingLimits,
+    TransferBounds, TransferError, TransferSegment, TransferSink, TransferSourceError,
+    TransferWindow, WriteSink, WriteSinkError, copy_layout, transfer_layout, transfer_layout_range,
+    transfer_range,
 };
 
 const CAPACITY: usize = 8 * 1024 * 1024;
@@ -222,31 +224,6 @@ fn cancellation_stops_before_the_next_segment_and_never_becomes_success()
     assert!(partial.len() < bytes.len());
     assert_eq!(Some(partial.as_slice()), bytes.get(..partial.len()));
     Ok(())
-}
-
-#[test]
-fn a_write_sink_applies_segments_exactly_once_in_order() {
-    let mut sink = WriteSink::new(Vec::new());
-    let first = TransferSegment::new(0, 0, b"abc");
-    assert!(sink.apply(first).is_ok());
-    assert!(matches!(
-        sink.apply(first),
-        Err(WriteSinkError::OutOfOrder {
-            expected_index: 1,
-            observed_index: 0,
-            ..
-        })
-    ));
-    assert!(matches!(
-        sink.apply(TransferSegment::new(1, 0, b"d")),
-        Err(WriteSinkError::OutOfOrder {
-            expected_offset: 3,
-            observed_offset: 0,
-            ..
-        })
-    ));
-    assert!(sink.apply(TransferSegment::new(1, 3, b"d")).is_ok());
-    assert_eq!(sink.into_inner(), b"abcd");
 }
 
 #[test]
