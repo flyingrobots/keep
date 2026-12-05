@@ -274,3 +274,45 @@ fn the_unnamed_scope_diagnostic_states_the_record_the_file_and_the_name() {
          `xtask/src/source_structure/exception_register.rs`"
     );
 }
+
+/// The reviewer's cross-pairing, as an entry: record and ceiling untouched,
+/// the entry moved to a file and a name the record pairs with others.
+#[test]
+fn an_entry_that_pairs_a_file_and_a_name_its_record_names_on_different_lines_is_refused() {
+    let granted = record(
+        APPROVING_ADR,
+        "- `src/store/limits.rs` may name `RangeReadError`.\n\
+         - `src/store/reads.rs` may name `ReconstructionError`.\n",
+    );
+    let crossed = scoped("src/store/reads.rs", "RangeReadError");
+    assert_eq!(
+        crossed.admit(&granted),
+        refused(crossed, ExceptionRecordRefusal::DecisionRecordSplitsScope)
+    );
+}
+
+#[test]
+fn an_entry_whose_record_names_its_file_and_its_name_on_one_line_is_admitted() {
+    let granted = record(
+        APPROVING_ADR,
+        "- `src/store/limits.rs` may name `RangeReadError`.\n\
+         - `src/store/reads.rs` may name `ReconstructionError`.\n",
+    );
+    let paired = scoped("src/store/reads.rs", "ReconstructionError");
+    assert_eq!(paired.admit(&granted), Ok(()));
+}
+
+#[test]
+fn the_split_scope_diagnostic_says_the_record_must_name_both_on_one_line() {
+    let error = ExceptionRecordError {
+        exception: WELL_FORMED,
+        refusal: ExceptionRecordRefusal::DecisionRecordSplitsScope,
+    };
+    assert_eq!(
+        error.to_string(),
+        "architectural exception for `RangeReadError` in `src/store/port.rs` \
+         cites the decision record `docs/adr/0004-hexagonal-boundary-architecture.md`, \
+         which must name that file and that item in backticks on one line; edit the \
+         entry in `xtask/src/source_structure/exception_register.rs`"
+    );
+}

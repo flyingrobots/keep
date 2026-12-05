@@ -7,12 +7,14 @@
 //! rationale, its retirement issue or its decision record does not compile.
 //! A field that is present but blank, malformed or too wide is refused here
 //! with a typed `ExceptionRecordError`, and so is an entry whose decision
-//! record does not name the entry's file and name. The law performs no
+//! record does not name the entry's file and name on one line. The law performs no
 //! network access: it does not ask whether the retirement issue is open.
 //!
-//! The owner, the retirement issue and the record path stay string fields
-//! held to their form by `admit`. A newtype for each would need a checked
-//! constructor, and a `const` register entry cannot call one that refuses.
+//! The owner, the retirement issue and the record path stay plain string
+//! fields by choice, held to their form by `admit` when the ratchet runs.
+//! A `const fn` constructor could reject a malformed literal at compile
+//! time; I keep one law and one typed refusal for every field instead of
+//! splitting the checks between the compiler and the ratchet.
 
 use std::path::Path;
 
@@ -57,6 +59,7 @@ impl ArchitecturalException {
                 ScopeMention::RecordMissing => Some(ExceptionRecordRefusal::DecisionRecordMissing),
                 ScopeMention::FileOmitted => Some(ExceptionRecordRefusal::DecisionRecordOmitsFile),
                 ScopeMention::NameOmitted => Some(ExceptionRecordRefusal::DecisionRecordOmitsName),
+                ScopeMention::Split => Some(ExceptionRecordRefusal::DecisionRecordSplitsScope),
                 ScopeMention::Named => None,
             }
         });

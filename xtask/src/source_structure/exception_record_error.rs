@@ -34,6 +34,8 @@ pub(crate) enum ExceptionRecordRefusal {
     DecisionRecordOmitsFile,
     /// The cited record holds the file and not the scope's name in backticks.
     DecisionRecordOmitsName,
+    /// The cited record holds the file and the name, and never on one line.
+    DecisionRecordSplitsScope,
 }
 
 /// A record the law refuses, with the reason.
@@ -50,15 +52,8 @@ pub(crate) struct ExceptionRecordError {
 type Clause = (&'static str, Option<&'static str>, &'static str);
 
 impl ExceptionRecordError {
-    fn clause(&self) -> Clause {
+    const fn clause(&self) -> Clause {
         let exception = &self.exception;
-        let cited = |tail| {
-            (
-                " cites the decision record ",
-                Some(exception.approving_adr),
-                tail,
-            )
-        };
         match self.refusal {
             ExceptionRecordRefusal::ScopeNotOneFile => {
                 (" does not cover exactly one Rust source file", None, "")
@@ -77,18 +72,30 @@ impl ExceptionRecordError {
                 Some(exception.retirement_issue),
                 ", which is not written `owner/repo#N`",
             ),
-            ExceptionRecordRefusal::DecisionRecordMisplaced => {
-                cited(", which is not written `docs/adr/NNNN-slug.md`")
-            }
-            ExceptionRecordRefusal::DecisionRecordMissing => {
-                cited(", which the repository does not hold")
-            }
-            ExceptionRecordRefusal::DecisionRecordOmitsFile => {
-                cited(", which does not name that file in backticks")
-            }
-            ExceptionRecordRefusal::DecisionRecordOmitsName => {
-                cited(", which does not name that item in backticks")
-            }
+            about_the_record => (
+                " cites the decision record ",
+                Some(exception.approving_adr),
+                about_the_record.record_fault(),
+            ),
+        }
+    }
+}
+
+impl ExceptionRecordRefusal {
+    /// What is wrong with the cited record; empty for a refusal that is
+    /// not about the record, which `clause` words itself.
+    const fn record_fault(self) -> &'static str {
+        match self {
+            Self::DecisionRecordMisplaced => ", which is not written `docs/adr/NNNN-slug.md`",
+            Self::DecisionRecordMissing => ", which the repository does not hold",
+            Self::DecisionRecordOmitsFile => ", which does not name that file in backticks",
+            Self::DecisionRecordOmitsName => ", which does not name that item in backticks",
+            Self::DecisionRecordSplitsScope => "",
+            Self::ScopeNotOneFile
+            | Self::ScopeNotOneName
+            | Self::OwnerNotALogin
+            | Self::RationaleMissing
+            | Self::RetirementIssueMalformed => "",
         }
     }
 }

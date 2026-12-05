@@ -2,14 +2,19 @@
 //! read them.
 //!
 //! Oracle: the rule is stated in `rationale.md` beside this file: a record
-//! names a scope when its text holds the file path in backticks and the
-//! item name in backticks. Each expected value is written by hand.
+//! names a scope when one line of its text holds the file path in backticks
+//! and the item name in backticks. Each expected value is written by hand.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use super::super::architectural_exception::ExceptionScope;
+use super::super::source_error::SourceStructureError;
 use super::super::source_inventory::select;
-use super::{DecisionRecordError, DecisionRecords, ScopeMention, numbered_records, record_text};
+use super::{
+    DecisionRecordError, DecisionRecords, ScopeMention, as_record_refusal, numbered_records,
+    record_text,
+};
 use crate::git_inventory::GitPath;
 
 const RECORD: &str = "docs/adr/0004-hexagonal-boundary-architecture.md";
@@ -129,5 +134,58 @@ fn the_unreadable_record_diagnostics_name_the_record() {
     assert_eq!(
         encoding.to_string(),
         "decision record `docs/adr/0004-hexagonal-boundary-architecture.md` is not UTF-8"
+    );
+}
+
+/// The reviewer's cross-pairing: the record grants (`limits.rs`,
+/// `RangeReadError`) and (`reads.rs`, `ReconstructionError`). Neither line
+/// grants `RangeReadError` to `reads.rs`.
+#[test]
+fn a_file_from_one_line_and_a_name_from_another_are_not_a_named_scope() {
+    let records = one_record(
+        "- `src/store/limits.rs` may name `RangeReadError`.\n\
+         - `src/store/reads.rs` may name `ReconstructionError`.\n",
+    );
+    let crossed = ExceptionScope {
+        file: "src/store/reads.rs",
+        name: "RangeReadError",
+    };
+    assert_eq!(records.mention(RECORD, crossed), ScopeMention::Split);
+}
+
+#[test]
+fn a_file_and_a_name_on_one_line_among_other_lines_name_the_scope() {
+    let records = one_record(
+        "- `src/store/limits.rs` may name `ReconstructionError`.\n\
+         - `src/store/port.rs` may name `RangeReadError`.\n",
+    );
+    assert_eq!(records.mention(RECORD, SCOPE), ScopeMention::Named);
+}
+
+#[test]
+fn a_file_and_a_name_wrapped_onto_two_lines_do_not_name_the_scope() {
+    let records = one_record("The port in `src/store/port.rs` may name\n`RangeReadError`.\n");
+    assert_eq!(records.mention(RECORD, SCOPE), ScopeMention::Split);
+}
+
+/// Oracle: the refusal the source check gives any non-regular path, which
+/// calls it a source module, must be renamed for a decision record.
+#[test]
+fn a_decision_record_that_is_not_a_regular_file_is_refused_as_a_decision_record() {
+    let refusal = SourceStructureError::NonRegular(PathBuf::from(RECORD));
+    assert_eq!(
+        as_record_refusal(RECORD, refusal).to_string(),
+        "decision record `docs/adr/0004-hexagonal-boundary-architecture.md` \
+         is not a regular file"
+    );
+}
+
+#[test]
+fn a_failure_to_open_a_record_that_is_not_about_its_kind_is_passed_through() {
+    let refusal = SourceStructureError::SourceFileChanged(PathBuf::from(RECORD));
+    assert_eq!(
+        as_record_refusal(RECORD, refusal).to_string(),
+        "repository source changed during inspection: \
+         `docs/adr/0004-hexagonal-boundary-architecture.md`"
     );
 }

@@ -2,11 +2,18 @@
 //! inventoried paths are numbered records, their bounded text, and whether
 //! a record names the scope of an exception.
 //!
-//! A record names a scope when its text holds the file path in backticks
-//! and the item name in backticks, each exactly as the entry writes it.
+//! A record names a scope when one line of its text holds the file path in
+//! backticks and the item name in backticks, each exactly as the entry
+//! writes it. The pair is what is bound: a file named on one line and a name
+//! on another is not a pairing the record made.
 //! That is a textual binding and nothing more: it shows that a numbered
 //! record in the repository was written, or edited, to mention this file
 //! and this name. It does not show that a person accepted the record.
+
+#![allow(
+    dead_code,
+    reason = "the laws land red; the next commit implements them"
+)]
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -42,7 +49,10 @@ pub(crate) enum ScopeMention {
     FileOmitted,
     /// The record holds the file path and not the item name in backticks.
     NameOmitted,
-    /// The record holds both.
+    /// The record holds both, and no single line holds both. The file may
+    /// be paired with another name there, and the name with another file.
+    Split,
+    /// One line of the record holds both.
     Named,
 }
 
@@ -55,6 +65,12 @@ pub(crate) enum DecisionRecordError {
         path: String,
         /// The bound, in bytes.
         maximum: u64,
+    },
+    /// The record is a symbolic link or another object that is not a
+    /// regular file.
+    NonRegular {
+        /// Repository-relative path of the record.
+        path: String,
     },
     /// The record is not valid UTF-8.
     Encoding {
@@ -81,7 +97,8 @@ impl DecisionRecords {
     ) -> Result<Self, SourceStructureError> {
         let mut texts = BTreeMap::new();
         for (path, relative) in numbered_records(inventoried) {
-            let source = super::admit_regular(source_root, relative.as_path(), None)?;
+            let source = super::admit_regular(source_root, relative.as_path(), None)
+                .map_err(|error| as_record_refusal(path, error))?;
             let mut bytes = Vec::new();
             source
                 .file()
@@ -102,9 +119,11 @@ impl DecisionRecords {
         let Some(text) = self.texts.get(path) else {
             return ScopeMention::RecordMissing;
         };
-        if !text.contains(&format!("`{}`", scope.file)) {
+        let file = format!("`{}`", scope.file);
+        let name = format!("`{}`", scope.name);
+        if !text.contains(&file) {
             ScopeMention::FileOmitted
-        } else if !text.contains(&format!("`{}`", scope.name)) {
+        } else if !text.contains(&name) {
             ScopeMention::NameOmitted
         } else {
             ScopeMention::Named
@@ -120,6 +139,13 @@ pub(super) fn numbered_records(
         .iter()
         .filter_map(|relative| relative.as_path().to_str().map(|path| (path, relative)))
         .filter(|(path, _)| is_decision_record_path(path))
+}
+
+/// Names a non-regular object at `path` as the decision record it is; any
+/// other failure to open it is passed through.
+pub(super) fn as_record_refusal(path: &str, error: SourceStructureError) -> SourceStructureError {
+    let _ = path;
+    error
 }
 
 /// Admits the bytes read for the record at `path` as bounded UTF-8 text.
@@ -155,13 +181,15 @@ fn is_slug(slug: &str) -> bool {
 
 impl fmt::Display for DecisionRecordError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::TooLarge { path, .. } | Self::Encoding { path }) = self;
+        let (Self::TooLarge { path, .. } | Self::NonRegular { path } | Self::Encoding { path }) =
+            self;
         formatter.write_str("decision record `")?;
         escaped_controls(formatter, path)?;
         match self {
             Self::TooLarge { maximum, .. } => {
                 write!(formatter, "` exceeds the {maximum}-byte bound")
             }
+            Self::NonRegular { .. } => formatter.write_str("` is not a regular file"),
             Self::Encoding { .. } => formatter.write_str("` is not UTF-8"),
         }
     }
