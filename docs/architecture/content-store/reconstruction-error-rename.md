@@ -9,12 +9,19 @@ not design the name-set law (#288).
 
 ## Answer
 
-- **Is a rename API-compatible? No.** `ContentReads` is public and unsealed.
-  Renaming an associated type breaks every implementation outside the crate
-  and every caller outside the crate that spells the name, and stable Rust
-  1.96 has no alias, default or deprecation step that lets both spellings
-  compile during a transition. A compiled experiment confirms each point
-  ([Experiment](#experiment-what-rust-allows)).
+- **Is a rename in place API-compatible? No.** `ContentReads` is public and
+  unsealed. Renaming an associated type on the trait breaks every
+  implementation outside the crate and every caller outside the crate that
+  spells the name, and stable Rust 1.96 has no alias, default or deprecation
+  step that lets both spellings compile on one trait. A compiled experiment
+  confirms each point ([Experiment](#experiment-what-rust-allows)).
+- **One transition keeps unchanged outside code compiling, and it is not a
+  rename in place.** A second trait carries the new name in `src/store`, and
+  the trait named `ContentReads` moves, with the old name, to a module the
+  import-direction law does not govern. It was compiled in a model only. It
+  keeps two public traits, defines a port trait outside the port module, and
+  postpones the break rather than removing it
+  ([the two-trait relocation](#the-two-trait-relocation)).
 - **A separate statement, not the same one:** no code outside this
   repository is known to name the associated type. The one known outside
   consumer is pinned to a commit that predates the trait. That makes the
@@ -25,15 +32,19 @@ not design the name-set law (#288).
   can stumble on, `type ReconstructionError = ReconstructionError;`, has an
   exact twin one line above it for the receipt, which is not in question.
 - **The collision is a problem for a name-based check, not for a reader or
-  the compiler.** The existing resolver already tells the two apart.
+  the compiler.** The existing resolver tells the two apart in the real tree
+  and in the plain fixture. It is not exact: it falsely reports the same
+  projection in a file that also glob-imports the crate root
+  (`lawful-associated-type-projection-beside-glob`).
 - **Narrower alternative:** a structural rule. An identifier in an
   associated-item position is never a use of a module item. Under that rule
   the name-set law records `admits` for the lawful fixtures and `detects`
   for the binding to an adapter item; no allowlist names any file or type.
-- **Renaming the adapter type instead** is the more disruptive option: it has
-  102 naming lines against 8, and the one known outside consumer names it.
+- **Renaming the adapter type instead** is the more disruptive option: 95
+  lines of Rust name it against 8 for the associated type (102 against 11
+  when prose is counted), and the one known outside consumer names it.
 
-Two points need a decision and are listed under
+Three points need a decision and are listed under
 [Open questions](#open-questions).
 
 ## Facts
@@ -48,14 +59,34 @@ Two points need a decision and are listed under
 
 ### Every site that names the associated type
 
+Every search on this page names the commit, so it gives the same result at
+any later head, where this page itself contains the words searched for.
+
 ```bash
-git grep -n -E '(type |Self::|[A-Z]::|>::)ReconstructionError' -- '*.rs'
-git grep -n -E 'ContentReads[[:space:]]*<'
+git grep -n -E '(type |Self::|[A-Z]::|>::)ReconstructionError' b45142ae -- '*.rs'
+git grep -n -E 'ContentReads[[:space:]]*<' b45142ae
 ```
 
 The first search returns these eight lines and no others. The second, which
 looks for the binding form `ContentReads<ReconstructionError = ..>`, returns
 nothing.
+
+The first pattern is correct in its result but not in general: `[A-Z]::`
+matches a qualifier only by its last character, so it would miss a
+projection through a type parameter with a lower-case ending, such as
+`Store::ReconstructionError`. Two broader searches close that gap and find
+nothing more:
+
+```bash
+git grep -n -o -h -E '[A-Za-z_>]+::ReconstructionError' b45142ae -- '*.rs'
+git grep -n -E 'type[[:space:]]+ReconstructionError' b45142ae
+```
+
+The first prints every qualifier that precedes the name: `Self::` twice,
+`C::` once and `ContentReads>::` once, which are the four projections in the
+table, and `super::` four times, `reconstruction_error::` once and `keep::`
+once, which are module paths to the adapter type. The second prints the
+declaration and the three bindings.
 
 | Site | Kind |
 | --- | --- |
@@ -68,7 +99,8 @@ nothing.
 | `tests/refusal_payload/transfer_stop_laws.rs:46` | Binding, to `Infallible`, in an implementation outside the crate |
 | `tests/adapter_layout_identity/durable_laws.rs:49` | Projection `<R as ContentReads>::ReconstructionError`, outside the crate |
 
-The trait has three implementations (`git grep -n 'impl ContentReads'`):
+The trait has three implementations
+(`git grep -n 'impl ContentReads' b45142ae -- '*.rs'`):
 `src/reference/port.rs:30`, `src/adapters/durable/port.rs:14` and
 `tests/refusal_payload/transfer_stop_laws.rs:42`.
 
@@ -78,13 +110,16 @@ Three prose lines name the associated type:
 `conformance/architecture-zoo/v1/ORIGIN.md:132`.
 
 The associated type has no site in `xtask/`, `benchmark/`, `benches/`,
-`fuzz/` or doc tests. `git grep -n -w ReconstructionError` finds 111 lines in 41 files.
+`fuzz/` or doc tests. `git grep -n -w ReconstructionError b45142ae` finds 111
+lines in 41 files; 102 of the lines are in `*.rs` files.
 Eight are the lines above and three are the prose lines. The adapter type is
 named on 102 lines: 53 in `src`, 34 in `tests`, 2 in `benchmark`
 (`benchmark/src/scenario_error.rs:9` and `:36`), 7 in `xtask`, 5 in
 documentation and 1 in `CHANGELOG.md`. Two lines name both and are counted
 in both groups: `src/reference/port.rs:34` and
-`docs/architecture/layout-identity-derivation.md:446`. The 7 `xtask` lines
+`docs/architecture/layout-identity-derivation.md:446`. Like for like, the
+adapter type is named on 95 lines of Rust and 7 of prose, and the associated
+type on 8 lines of Rust and 3 of prose. The 7 `xtask` lines
 are entries and comments in
 `xtask/src/source_structure/import_direction/tests/exception_list.rs` and
 `xtask/src/source_structure/rationale.md:230`. `benches/` and `fuzz/` have
@@ -129,9 +164,11 @@ types and never spell the error: they box it into `TransferError::Read`
 
 Each upstream variant below was compiled as a library with
 `rustc 1.96.0 (ac68faa20 2026-05-25)`, edition 2024, and each consumer was
-then compiled against it. The listings are abridged to the lines that
+then compiled against it. The listings here are abridged to the lines that
 differ; every variant also defines the adapter enum and the method
-`fn reconstruct(&self) -> Result<(), Self::..>`.
+`fn reconstruct(&self) -> Result<(), Self::..>`. The
+[appendix](#appendix-experiment-sources) holds every source file in full and
+the commands, so each count and error code below can be re-run.
 
 The consumers:
 
@@ -177,21 +214,80 @@ What the table establishes:
   but a second associated type with no default is itself a break for every
   implementor.
 - The only transitions in which unchanged outside code keeps compiling add a
-  second trait. In both, the old trait still declares
-  `type ReconstructionError` in `src/store` until it is removed, so the
-  collision stays for the whole transition, and removing the old trait is
-  the same break, postponed.
+  second trait. The old trait still declares `type ReconstructionError`
+  until it is removed, and removing it is the same break, postponed.
+- Whether the collision stays during such a transition depends on where the
+  old trait is defined. The two rows above model both traits in one module.
+  If the old trait stays in `src/store`, the governed port module still
+  holds the name. If it moves out, it does not: the next section shows that
+  variant.
 
-The same experiment for the adapter enum:
+#### The two-trait relocation
+
+The independent review of this page compiled a variant the table above did
+not cover, and it was reproduced here with a second model
+(`shim2.rs` in the appendix):
+
+- the governed `store` module defines the new trait `ContentReadsNext`, with
+  `type ReconstructError`;
+- the governed `pipeline` module bounds its generic function on the new
+  trait;
+- an ungoverned module on the adapter side defines the trait named
+  `ContentReads`, with `type ReconstructionError`, and
+  `impl<T: ContentReads + ?Sized> ContentReadsNext for T`;
+- the crate root re-exports both traits.
+
+Observed with `rustc 1.96.0`:
+
+| Consumer, unchanged from before the transition | Result |
+| --- | --- |
+| Implements `ContentReads` with `type ReconstructionError = Infallible;` | compiles |
+| Spells `V::ReconstructionError`, `<V as ContentReads>::Receipt` and `ContentReads<ReconstructionError = Infallible>` | compiles |
+| Passes a legacy implementor, concrete or generic, to the pipeline function bounded on the new trait, and names the result through the old trait | compiles |
+
+The `store` and `pipeline` modules of the model contain the identifier
+`ReconstructionError` zero times. One cost appeared in the model: code that
+imports both traits and calls `reconstruct` on a concrete type fails with
+`E0034`, multiple applicable items in scope, because both traits declare a
+method of that name. A generic caller bounded on one trait compiles with
+both imported. Code written before the transition imports one trait and is
+not affected.
+
+What this variant is, stated as facts about it and not as a judgement:
+
+- It keeps two public traits for as long as outside implementors are to keep
+  compiling. Removing the legacy trait later is the same break as the
+  rename.
+- The public port trait `keep::ContentReads` would be defined outside
+  `src/store`. `AGENTS.md` says ports name semantic capabilities, adapters
+  own technologies and protocols, and core and port modules must not import
+  adapters. The variant obeys the import direction: the adapter-side module
+  imports the port and the port imports nothing from it. It does place a
+  trait that names a semantic capability in the adapter layer, which those
+  rules do not provide for, and `ContentReads` would become a name the
+  governed modules may not use.
+- It removes the collision only if the name-set law (#288) does not govern
+  the module that receives the legacy trait. `src/adapters` and
+  `src/reference` are ungoverned today
+  (`docs/architecture/content-store/rationale.md:73-76`).
+- It was shown in a model of a few lines. It was not applied to Keep, whose
+  trait has five associated types, five methods, two implementations inside
+  the crate and four public generic callers.
+
+The same experiment for the adapter enum, with the consumer `enum_user.rs`
+of the appendix, which names the type on ten occasions over nine lines:
 
 | Upstream change | User of the adapter enum |
 | --- | --- |
-| Enum renamed; `#[deprecated] pub type ReconstructionError = NewName;` | compiles, 10 deprecation warnings; variant paths, patterns and `impl From<ReconstructionError>` all resolve through the alias |
+| Enum renamed; `#[deprecated] pub type ReconstructionError = NewName;` | compiles, 10 deprecation warnings, one for each occasion; variant paths, patterns and `impl From<ReconstructionError>` all resolve through the alias |
 | Enum renamed; `#[deprecated] pub use NewName as ReconstructionError;` | compiles, no warning |
-| Enum renamed; old name removed | fails: `E0432`, `E0425`, `E0433` |
+| Enum renamed; old name removed | fails with 3 errors: `E0432` at the import, and `E0425` and `E0433` at the two fully qualified paths |
 
-A type has a compatible transition and an associated type does not. The
-transition keeps an item named `ReconstructionError` at the crate root that
+The counts follow the consumer: one with no fully qualified path and nine
+occasions gives 9 warnings and `E0432` alone, as the review observed.
+
+A type has a compatible transition in place and an associated type does not.
+The type's transition keeps an item named `ReconstructionError` at the crate root that
 resolves to an adapter type, so it also keeps the collision until the alias
 is removed.
 
@@ -216,8 +312,8 @@ is removed.
   The `name_set` column of all five is `not-yet-run`.
 - The governed directories are `src/store`, `src/pipeline` and
   `src/authenticated_read`. The files in them that contain the word are
-  exactly two (`git grep -l -w ReconstructionError -- src/store src/pipeline
-  src/authenticated_read`): `src/store/reads.rs` and
+  exactly two (`git grep -l -w ReconstructionError b45142ae -- src/store
+  src/pipeline src/authenticated_read`): `src/store/reads.rs` and
   `src/store/port_laws.rs`. A check that matches names alone reports those
   two files, which agrees with the two file-and-name pairs the issue cites.
 
@@ -228,10 +324,14 @@ The trait's five associated types are `ReconstructionReceipt`,
 (`src/store/reads.rs:21-29`). The other governed traits add `Error`,
 `Receipt` and `Staged` (`src/pipeline/sink.rs:52`, `src/store/staging.rs:26`,
 `:28`, `:47`, `:51`). Of those eight names, only `ReconstructionError` is
-also one of the 332 names in the `pub use adapters::{..}` items of
-`src/lib.rs`.
+also a name that `src/lib.rs` re-exports from `adapters`. That file has 12
+`pub use adapters::` items: 11 with a braced list and one without,
+`pub use adapters::StoreInitializationObserver;` (`src/lib.rs:89`). Together
+they name 332 items, all distinct, counted from the text of the 12 items
+with those under a `cfg` included.
 
-- **`RangeError` has no collision.** `git grep -n -w RangeError` finds no
+- **`RangeError` has no collision.** `git grep -n -w RangeError b45142ae`
+  finds no
   Rust item of that name: only the associated type's own seven lines, two
   illustrative snippets in `docs/Rust Standards.md` (`:924`, `:1311`) and
   one prose line. The adapter type for range reads is `RangeReadError`.
@@ -277,9 +377,10 @@ checker.
 
 ### Candidate answers and what each costs
 
-Every rename of the associated type edits the same eight code lines, breaks
-outside implementors and spellers as the experiment shows, and leaves the
-three prose lines describing a name that no longer exists.
+Every rename in place of the associated type (the second, third and fourth
+rows) edits the same eight code lines, breaks outside implementors and
+spellers as the experiment shows, and leaves the three prose lines
+describing a name that no longer exists.
 
 | Candidate | What it would mean | Cost beyond the eight lines |
 | --- | --- | --- |
@@ -287,7 +388,8 @@ three prose lines describing a name that no longer exists.
 | `ReconstructError` | Names the method instead of the operation's noun | Breaks the scheme: `ReconstructionReceipt` beside `ReconstructError`. Differs from the adapter type by three letters; `rustc` already offers it as "a similar name". No existing use |
 | `ReconstructionRefusal` | Claims every failure is an evidenced refusal | False: the methods return "the backend's evidenced refusal or operational failure" (`src/store/reads.rs:44`). No existing use |
 | `ReconstructionFailure` | Neutral between refusal and fault | Takes the name of a core type, `pub(crate) enum ReconstructionFailure` (`src/authenticated_read/reconstruction_failure.rs:8`), which no implementation binds it to. Moves the collision rather than removing it |
-| Rename the adapter enum, for example to `ReconstructionReadError` | Makes the adapter pair regular: `RangeReadError`, `ReconstructionReadError` | 102 lines in this repository name the enum, including 34 in `tests` and 2 in `benchmark`; three source files are named `reconstruction_error*.rs`; the known outside consumer names it on six lines. A deprecated alias keeps outside code compiling but keeps the colliding name |
+| Two-trait relocation: new trait with the new name in `src/store`, `ContentReads` moved to an ungoverned module, joined by a blanket implementation | The port has a new trait name as well as a new associated type name; `ContentReads` becomes a legacy surface | No outside code breaks while both traits exist. Two public traits kept indefinitely; a port trait defined outside `src/store`; effective only while the name-set law does not govern the receiving module; `E0034` for code that imports both traits and calls a method on a concrete type; removing the legacy trait later is still a break. Shown in a model, not applied to Keep |
+| Rename the adapter enum, for example to `ReconstructionReadError` | Makes the adapter pair regular: `RangeReadError`, `ReconstructionReadError` | 95 lines of Rust and 7 of prose in this repository name the enum, including 34 in `tests` and 2 in `benchmark`; three source files are named `reconstruction_error*.rs`; the known outside consumer names it on six lines. A deprecated alias keeps outside code compiling but keeps the colliding name |
 | Structural rule in the check | Nothing changes in the product | The name-set law must recognise associated-item positions; see below |
 
 ### The narrower alternative
@@ -306,11 +408,15 @@ use: `type ReadError = crate::adapters::read::ReadError;` stays a violation
 in a governed module. Under this rule the name-set law records, for the
 zoo's fixtures:
 
-| Fixture | Outcome the rule gives |
-| --- | --- |
-| `lawful-associated-type-projection` | `admits` |
-| `associated-type-bound-to-adapter-item` | `detects` |
-| `associated-type-projection-on-core-type` | `cannot-enforce`, as the resolver does: the adapter type is reached through a projection on a core type, and no name in the governed file is an adapter name |
+| Fixture | Resolver today | Outcome the rule gives |
+| --- | --- | --- |
+| `lawful-associated-type-projection` | `admits` | `admits`: the name occurs only as `type ReadError`, `Self::ReadError` and `R::ReadError` |
+| `lawful-associated-type-projection-beside-glob` | `falsely-reports` | `admits`, if the law counts a glob import of the crate root by the names the file then uses; the file uses `LayoutId` alone. That treatment of globs belongs to #288, not to this rule |
+| `associated-type-bound-to-adapter-item` | `detects` | `detects`: the right-hand side `crate::adapters::read::ReadError` is a module path |
+| `lawful-associated-type-is-not-a-module-item` | `admits` | `admits`: the file names `Out`, which is not an adapter item's name |
+| `associated-type-projection-on-core-type` | `cannot-enforce` | `cannot-enforce`: the adapter type is reached through a projection on a core type, and no name in the governed file is an adapter name |
+
+These outcomes are derived from the rule as written. None was observed.
 
 The issue asks whether the record would be `cannot-enforce`. In the zoo's
 vocabulary that word describes a violation passed in silence
@@ -333,8 +439,12 @@ name-set law can decide that at its intended size is a question for #288.
   workspace members. No registry or wider code search was run; the crate is
   unpublished, so a registry has nothing to find, but a private git
   dependency elsewhere would not have been seen.
-- The 332 adapter names were extracted from the `pub use adapters::{..}`
+- The 332 adapter names were extracted from the 12 `pub use adapters::`
   items of `src/lib.rs` by text, not from `rustdoc` output.
+- The two-trait relocation was compiled in two small models, the review's
+  and the one in the appendix. Neither has Keep's five associated types,
+  its receipts in public return types, or its two implementations inside
+  the crate.
 - The name-set law does not exist on `main`. Statements about what it would
   record are derived from the rule as written here and were not observed.
 - Derived `Debug` output, golden fixtures and message strings were not
@@ -353,11 +463,295 @@ name-set law can decide that at its intended size is a question for #288.
    type parameter from a module alias without growing toward the resolver,
    the choice is between a rename accepted as a deliberate break, a
    `falsely-reports` record that blocks the law, and retaining the resolver,
-   which already admits this case.
+   which admits the real tree and the plain fixture.
+3. **Is the two-trait relocation an acceptable shape for the port?** It is
+   the one route found that changes the name in `src/store` without breaking
+   outside code. It costs a second public trait with no planned end, and it
+   defines the trait named `ContentReads` in the adapter layer. Whether the
+   hexagonal rules admit a legacy port trait there, and whether a
+   compatibility surface is wanted at version `0.0.0`, are decisions this
+   page does not make.
 
 ## Next action
 
-The approach of #269 follows from question 1. If the break is refused, #269
-becomes "no rename; the name-set law carries the structural rule", and the
-rule's fixtures already exist in the zoo. If the break is accepted, #269
-renames the eight lines listed above and updates the three prose lines.
+The approach of #269 follows from questions 1 and 3. If the break is refused
+and the relocation is not wanted, #269 becomes "no rename; the name-set law
+carries the structural rule", and the rule's fixtures already exist in the
+zoo. If the break is accepted, #269 renames the eight lines listed above and
+updates the three prose lines. If the relocation is chosen, #269 is a larger
+card than a rename and needs its own scope.
+
+## Appendix: experiment sources
+
+The sources are printed in the page and not added as files, so this change
+adds no file for the source-structure check to classify. Save each listing under the name in its heading, in
+one empty directory.
+
+Commands, with `rustc 1.96.0` first on `PATH`. The first builds one upstream
+variant as `out/NAME/libupstream.rlib`; the second builds one consumer
+against it.
+
+```bash
+NAME=v0
+CONSUMER=implementor
+mkdir -p "out/${NAME}"
+rustc --edition 2024 --crate-type rlib --crate-name upstream "${NAME}.rs" --out-dir "out/${NAME}"
+rustc --edition 2024 --crate-type rlib --crate-name consumer "${CONSUMER}.rs" \
+  --extern "upstream=out/${NAME}/libupstream.rlib" --out-dir "out/${NAME}"
+```
+
+`v0` to `v8` were each built with `implementor`, `caller`,
+`inferred_caller` and `enum_user`. `shim2` was built with `shim2_user`,
+`shim2_both` and `shim2_concrete`.
+
+### Upstream variants
+
+`common_enum.rs`, included by `v0` to `v5`:
+
+```rust
+#[derive(Debug)]
+pub enum ReconstructionError { BlobMissing { requested: u8 } }
+impl std::fmt::Display for ReconstructionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("missing") }
+}
+impl std::error::Error for ReconstructionError {}
+```
+
+`v0.rs`, the baseline:
+
+```rust
+use std::error::Error;
+include!("common_enum.rs");
+pub trait ContentReads {
+    type ReconstructionError: Error + 'static;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructionError>;
+}
+```
+
+`v1.rs`, the rename in place:
+
+```rust
+use std::error::Error;
+include!("common_enum.rs");
+pub trait ContentReads {
+    type ReconstructError: Error + 'static;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructError>;
+}
+```
+
+`v2.rs`, both names with a default:
+
+```rust
+use std::error::Error;
+include!("common_enum.rs");
+pub trait ContentReads {
+    type ReconstructionError: Error + 'static;
+    type ReconstructError: Error + 'static = Self::ReconstructionError;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructionError>;
+}
+```
+
+`v3.rs`, both names, the old one deprecated:
+
+```rust
+use std::error::Error;
+include!("common_enum.rs");
+pub trait ContentReads {
+    #[deprecated(note = "use ReconstructError")]
+    type ReconstructionError: Error + 'static;
+    type ReconstructError: Error + 'static;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructError>;
+}
+```
+
+`v4.rs`, a new trait implemented for every implementor of the old one:
+
+```rust
+use std::error::Error;
+include!("common_enum.rs");
+pub trait ContentReads {
+    type ReconstructionError: Error + 'static;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructionError>;
+}
+pub trait ContentReadsNext {
+    type ReconstructError: Error + 'static;
+    fn reconstruct_next(&self) -> Result<(), Self::ReconstructError>;
+}
+impl<T: ContentReads + ?Sized> ContentReadsNext for T {
+    type ReconstructError = T::ReconstructionError;
+    fn reconstruct_next(&self) -> Result<(), Self::ReconstructError> { self.reconstruct() }
+}
+```
+
+`v5.rs`, the old trait implemented for every implementor of a new one:
+
+```rust
+use std::error::Error;
+include!("common_enum.rs");
+pub trait ContentReadsNext {
+    type ReconstructError: Error + 'static;
+    fn reconstruct_next(&self) -> Result<(), Self::ReconstructError>;
+}
+pub trait ContentReads {
+    type ReconstructionError: Error + 'static;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructionError>;
+}
+impl<T: ContentReadsNext + ?Sized> ContentReads for T {
+    type ReconstructionError = T::ReconstructError;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructionError> { self.reconstruct_next() }
+}
+```
+
+`v6.rs`, the adapter enum renamed with a deprecated type alias:
+
+```rust
+use std::error::Error;
+#[derive(Debug)]
+pub enum AuthenticatedReconstructionError { BlobMissing { requested: u8 } }
+impl std::fmt::Display for AuthenticatedReconstructionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("missing") }
+}
+impl Error for AuthenticatedReconstructionError {}
+#[deprecated(note = "renamed to AuthenticatedReconstructionError")]
+pub type ReconstructionError = AuthenticatedReconstructionError;
+pub trait ContentReads {
+    type ReconstructionError: Error + 'static;
+    fn reconstruct(&self) -> Result<(), Self::ReconstructionError>;
+}
+```
+
+`v7.rs` is `v6.rs` with the alias line replaced by
+`pub use AuthenticatedReconstructionError as ReconstructionError;`, under
+the same `#[deprecated]` attribute. `v8.rs` is `v6.rs` with the attribute
+and the alias line removed.
+
+`shim2.rs`, the two-trait relocation:
+
+```rust
+mod store {
+    use std::error::Error;
+    pub trait ContentReadsNext {
+        type Receipt: Copy;
+        type ReconstructError: Error + 'static;
+        fn reconstruct(&self) -> Result<Self::Receipt, Self::ReconstructError>;
+    }
+}
+mod pipeline {
+    use crate::store::ContentReadsNext;
+    use std::error::Error;
+    pub fn transfer<V: ContentReadsNext + ?Sized>(view: &V) -> Result<V::Receipt, Box<dyn Error>> {
+        Ok(view.reconstruct()?)
+    }
+}
+mod adapters {
+    use crate::store::ContentReadsNext;
+    use std::error::Error;
+    pub trait ContentReads {
+        type Receipt: Copy;
+        type ReconstructionError: Error + 'static;
+        fn reconstruct(&self) -> Result<Self::Receipt, Self::ReconstructionError>;
+    }
+    impl<T: ContentReads + ?Sized> ContentReadsNext for T {
+        type Receipt = T::Receipt;
+        type ReconstructError = T::ReconstructionError;
+        fn reconstruct(&self) -> Result<Self::Receipt, Self::ReconstructError> {
+            ContentReads::reconstruct(self)
+        }
+    }
+}
+pub use adapters::ContentReads;
+pub use pipeline::transfer;
+pub use store::ContentReadsNext;
+```
+
+### Consumers
+
+`implementor.rs`:
+
+```rust
+use std::convert::Infallible;
+use upstream::ContentReads;
+pub struct Local;
+impl ContentReads for Local {
+    type ReconstructionError = Infallible;
+    fn reconstruct(&self) -> Result<(), Infallible> { Ok(()) }
+}
+```
+
+`caller.rs`:
+
+```rust
+use std::convert::Infallible;
+use upstream::ContentReads;
+pub type Refusal<V> = <V as ContentReads>::ReconstructionError;
+pub fn short<V: ContentReads>(view: &V) -> Result<(), V::ReconstructionError> { view.reconstruct() }
+pub fn bound<V: ContentReads<ReconstructionError = Infallible>>(view: &V) { let _unused = view.reconstruct(); }
+pub fn inferred<V: ContentReads>(view: &V) -> bool { view.reconstruct().is_ok() }
+```
+
+`inferred_caller.rs`:
+
+```rust
+use upstream::ContentReads;
+pub fn inferred<V: ContentReads>(view: &V) -> bool { view.reconstruct().is_ok() }
+pub fn boxed<V: ContentReads>(view: &V) -> Result<(), Box<dyn std::error::Error>> { view.reconstruct()?; Ok(()) }
+```
+
+`enum_user.rs`:
+
+```rust
+use upstream::ReconstructionError;
+pub struct Wrapped(pub Box<ReconstructionError>);
+impl From<ReconstructionError> for Wrapped {
+    fn from(source: ReconstructionError) -> Self { Self(Box::new(source)) }
+}
+pub fn build() -> ReconstructionError { ReconstructionError::BlobMissing { requested: 1 } }
+pub fn is_missing(error: &ReconstructionError) -> bool {
+    matches!(error, ReconstructionError::BlobMissing { requested } if *requested == 1)
+}
+pub fn qualified(error: &upstream::ReconstructionError) -> bool {
+    matches!(error, upstream::ReconstructionError::BlobMissing { .. })
+}
+```
+
+`shim2_user.rs`, which compiles:
+
+```rust
+use std::convert::Infallible;
+use std::error::Error;
+use upstream::ContentReads;
+pub struct Local;
+impl ContentReads for Local {
+    type Receipt = u8;
+    type ReconstructionError = Infallible;
+    fn reconstruct(&self) -> Result<u8, Infallible> { Ok(1) }
+}
+pub fn spelled<V: ContentReads>(view: &V) -> Result<V::Receipt, V::ReconstructionError> { view.reconstruct() }
+pub fn bound<V: ContentReads<ReconstructionError = Infallible>>(view: &V) -> bool { view.reconstruct().is_ok() }
+pub fn through_pipeline<V: ContentReads>(view: &V) -> Result<<V as ContentReads>::Receipt, Box<dyn Error>> {
+    upstream::transfer(view)
+}
+pub fn concrete() -> Result<u8, Box<dyn Error>> { upstream::transfer(&Local) }
+```
+
+`shim2_both.rs`, which compiles with one unused-import warning:
+
+```rust
+use upstream::{ContentReads, ContentReadsNext};
+pub fn both_in_scope<V: ContentReads>(view: &V) -> bool { view.reconstruct().is_ok() }
+```
+
+`shim2_concrete.rs`, which fails with `E0034`:
+
+```rust
+use std::convert::Infallible;
+use upstream::{ContentReads, ContentReadsNext};
+pub struct Local;
+impl ContentReads for Local {
+    type Receipt = u8;
+    type ReconstructionError = Infallible;
+    fn reconstruct(&self) -> Result<u8, Infallible> { Ok(1) }
+}
+pub fn concrete_call(local: &Local) -> bool { local.reconstruct().is_ok() }
+pub fn new_name<V: ContentReadsNext>(view: &V) -> Result<V::Receipt, V::ReconstructError> { view.reconstruct() }
+```
