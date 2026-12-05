@@ -168,7 +168,7 @@ fn every_single_change_to_a_fixtures_record_disagrees_with_the_resolver()
     Ok(())
 }
 
-/// Independent of the manifest: the seven blind-spot fixtures are run and
+/// Independent of the manifest: the documented blind-spot fixtures are run and
 /// must pass with nothing reported and nothing refused.
 #[test]
 fn every_documented_blind_spot_fixture_passes_the_resolver_in_silence() -> Result<(), Box<dyn Error>>

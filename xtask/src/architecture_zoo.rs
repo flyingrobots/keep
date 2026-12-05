@@ -19,15 +19,21 @@ mod manifest_tests;
 mod observation_tests;
 mod tests;
 
-/// The fixtures for the blind spots `source_structure/rationale.md`
-/// documents for the resolver, in its order, then the inherent-method one
-/// the record for #255 adds. Named by hand: this list is an oracle.
-pub(crate) const BLIND_SPOT_FIXTURES: [&str; 7] = [
+/// A fixture for each blind spot `source_structure/rationale.md` documents
+/// for the resolver, in its order, then the inherent-method one the record
+/// for #255 adds. Named by hand: this list is an oracle.
+pub(crate) const BLIND_SPOT_FIXTURES: [&str; 13] = [
     "macro-type-from-ungoverned-module",
     "include-in-ungoverned-module",
     "reexport-named-like-child-module",
+    "reexport-named-like-top-level-module",
     "include-reexported-by-ungoverned-module",
     "alias-generic",
+    "alias-block-local-returned",
+    "alias-wrapping",
+    "value-const-of-adapter-type",
+    "value-static-of-adapter-type",
+    "value-function-returns-adapter-type",
     "cfg-attr-path-with-decoy",
     "inherent-method-implemented-by-adapter",
 ];

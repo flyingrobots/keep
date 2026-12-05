@@ -2,8 +2,8 @@
 //!
 //! Oracles: the fixture directories on disk; the ruling of 2026-12-05 for
 //! the ten required categories;
-//! `source_structure/rationale.md` and the record for #255 for the seven
-//! blind spots, whose fixtures are named here by hand.
+//! `source_structure/rationale.md` and the record for #255 for the
+//! documented blind spots, whose fixtures are named here by hand.
 
 use std::collections::BTreeSet;
 use std::error::Error;
