@@ -84,6 +84,7 @@ mod content_difference;
 mod fixture_defect;
 mod membership;
 mod observation;
+mod observation_message;
 mod range_law;
 mod read_law;
 mod reconstruction_law;
