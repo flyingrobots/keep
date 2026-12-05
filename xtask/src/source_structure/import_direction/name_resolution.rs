@@ -104,8 +104,7 @@ impl CrateModules {
     }
 
     fn is_adapter_owned(&self, canonical: &[String]) -> bool {
-        let _ = (self, canonical);
-        false
+        canonical.starts_with(self.adapter_module.segments())
     }
 
     fn canonical_written(

@@ -3,9 +3,23 @@
 //! The reference core, the content-store port, the pipeline and the shared
 //! read core must not name an adapter-owned item: neither a `crate::adapters`
 //! path nor any other name that resolves into that module, such as a
-//! crate-root re-export or a rename. Test modules are governed like any
-//! other, because the law evaluates no `cfg`. `import_direction/rationale.md`
-//! records the scope, the exception list and the blind spots.
+//! crate-root re-export, a rename, a glob or a `super::` path.
+//!
+//! Test modules are governed like any other. The law evaluates no `cfg`, so
+//! it cannot tell test code apart reliably, and a core test that needs an
+//! adapter type is the same inward-dependency debt as the code it tests.
+//!
+//! The law reads source text with its own lexer and `use`-tree resolver,
+//! because no Rust parser is in this crate's dependency graph. It fails
+//! closed on what it can recognise but not resolve: an unterminated literal,
+//! a `use` item that is not a use tree, a module without exactly one file,
+//! and `include!` in a governed module are typed refusals.
+//!
+//! Blind spots: an import produced by expanding a macro defined outside the
+//! governed module is invisible, as is anything `include!` splices into an
+//! ungoverned module that a governed one then names. A local item that
+//! shadows a glob-imported adapter name is reported as that adapter name.
+//! `rationale.md` beside this file records the decision.
 
 mod crate_modules;
 mod import_direction_error;
