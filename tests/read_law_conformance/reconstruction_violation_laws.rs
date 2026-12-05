@@ -9,9 +9,7 @@ use keep::read_laws::{
 };
 
 use super::law_outcome::{Reported, TestResult, reported, shape};
-use super::toy_adapter::{
-    CONTENT_LENGTH, FLIPPED_POSITION, Fault, ToyAdapter, ToyReceipt, ToyRefusal,
-};
+use super::toy_adapter::{CONTENT_LENGTH, FLIPPED_POSITION, Fault, ToyAdapter, ToyRefusal};
 
 const LAW: ReadLaw = ReadLaw::ReconstructsExactly;
 
@@ -144,14 +142,9 @@ fn one_flipped_exact_layout_byte_breaks_reconstructs_exactly() -> TestResult {
 #[test]
 fn unequal_receipts_break_reconstructs_exactly() -> TestResult {
     let broken = reported_for(Fault::ExactLayoutReceiptDiffers)?;
-    let automatic = ToyReceipt {
-        emitted: CONTENT_LENGTH,
-        exact_layout_stamp: 0,
-    };
-    let exact_layout = ToyReceipt {
-        emitted: CONTENT_LENGTH,
-        exact_layout_stamp: 1,
-    };
+    let honest = ToyAdapter::committing(Fault::None)?;
+    let automatic = honest.receipt(CONTENT_LENGTH, 0);
+    let exact_layout = honest.receipt(CONTENT_LENGTH, 1);
     assert!(
         matches!(
             &broken,

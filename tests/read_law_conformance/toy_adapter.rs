@@ -45,9 +45,13 @@ pub(super) enum Fault {
     AbsentWritesBeforeRefusing,
 }
 
-/// The toy adapter's receipt: how much it emitted and through which entry.
+/// The toy adapter's receipt: the identities it holds, how much it emitted
+/// and through which entry. Like the receipts of the adapters in the crate,
+/// its `Debug` output prints content identities.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ToyReceipt {
+    pub(super) target: BlobId,
+    pub(super) layout_id: LayoutId,
     pub(super) emitted: usize,
     pub(super) exact_layout_stamp: u8,
 }
@@ -118,48 +122,55 @@ impl ToyAdapter {
         &self.content
     }
 
+    /// The receipt this adapter returns for `emitted` bytes with `stamp`.
+    pub(super) const fn receipt(&self, emitted: usize, exact_layout_stamp: u8) -> ToyReceipt {
+        ToyReceipt {
+            target: self.target,
+            layout_id: self.layout_id,
+            emitted,
+            exact_layout_stamp,
+        }
+    }
+
     /// An identity this adapter does not hold.
     pub(super) fn absent_target() -> Result<BlobId, Box<dyn Error>> {
         Ok(BlobId::hash_bytes(b"content no toy adapter holds")?)
     }
 
-    fn emit(bytes: &[u8], output: &mut dyn Write) -> Result<ToyReceipt, ToyRefusal> {
+    fn emit(&self, bytes: &[u8], output: &mut dyn Write) -> Result<ToyReceipt, ToyRefusal> {
         output
             .write_all(bytes)
             .map_err(|source| ToyRefusal::Output(source.kind()))?;
-        Ok(ToyReceipt {
-            emitted: bytes.len(),
-            exact_layout_stamp: 0,
-        })
+        Ok(self.receipt(bytes.len(), 0))
     }
 
-    fn emit_flipped(bytes: &[u8], position: usize, output: &mut dyn Write) -> ToyServed {
+    fn emit_flipped(&self, bytes: &[u8], position: usize, output: &mut dyn Write) -> ToyServed {
         let mut flipped = bytes.to_vec();
         if let Some(byte) = flipped.get_mut(position) {
             *byte ^= 0x01;
         }
-        Self::emit(&flipped, output)
+        self.emit(&flipped, output)
     }
 
-    fn leak_then(refusal: ToyRefusal, output: &mut dyn Write) -> ToyServed {
-        Self::emit(&[0xff; LEAKED_BYTES], output)?;
+    fn leak_then(&self, refusal: ToyRefusal, output: &mut dyn Write) -> ToyServed {
+        self.emit(&[0xff; LEAKED_BYTES], output)?;
         Err(refusal)
     }
 
     fn serve_absent(&self, output: &mut dyn Write) -> ToyServed {
         match self.fault {
-            Fault::AbsentServed => Self::emit(&[], output),
+            Fault::AbsentServed => self.emit(&[], output),
             Fault::AbsentRefusedAsInjected => Err(ToyRefusal::Injected),
-            Fault::AbsentWritesBeforeRefusing => Self::leak_then(ToyRefusal::BlobAbsent, output),
+            Fault::AbsentWritesBeforeRefusing => self.leak_then(ToyRefusal::BlobAbsent, output),
             _ => Err(ToyRefusal::BlobAbsent),
         }
     }
 
     fn serve_past_end(&self, output: &mut dyn Write) -> ToyServed {
         match self.fault {
-            Fault::PastEndServed => Self::emit(&[], output),
+            Fault::PastEndServed => self.emit(&[], output),
             Fault::PastEndRefusedAsInjected => Err(ToyRefusal::Injected),
-            Fault::PastEndWritesBeforeRefusing => Self::leak_then(ToyRefusal::PastEnd, output),
+            Fault::PastEndWritesBeforeRefusing => self.leak_then(ToyRefusal::PastEnd, output),
             _ => Err(ToyRefusal::PastEnd),
         }
     }
@@ -167,11 +178,11 @@ impl ToyAdapter {
     fn serve_slice(&self, slice: &[u8], output: &mut dyn Write) -> ToyServed {
         match self.fault {
             Fault::RangeRefuses => Err(ToyRefusal::Injected),
-            Fault::RangeFlipsOneByte => Self::emit_flipped(slice, 0, output),
+            Fault::RangeFlipsOneByte => self.emit_flipped(slice, 0, output),
             Fault::RangeDropsLastByte => {
-                Self::emit(slice.split_last().map_or(slice, |l| l.1), output)
+                self.emit(slice.split_last().map_or(slice, |l| l.1), output)
             }
-            _ => Self::emit(slice, output),
+            _ => self.emit(slice, output),
         }
     }
 }
@@ -201,9 +212,9 @@ impl ContentReads for ToyAdapter {
         match self.fault {
             Fault::ReconstructionRefuses => Err(ToyRefusal::Injected),
             Fault::ReconstructionFlipsOneByte => {
-                Self::emit_flipped(&self.content, FLIPPED_POSITION, output)
+                self.emit_flipped(&self.content, FLIPPED_POSITION, output)
             }
-            _ => Self::emit(&self.content, output),
+            _ => self.emit(&self.content, output),
         }
     }
 
@@ -214,15 +225,15 @@ impl ContentReads for ToyAdapter {
         match self.fault {
             Fault::ExactLayoutRefuses => Err(ToyRefusal::Injected),
             Fault::ExactLayoutFlipsOneByte => {
-                Self::emit_flipped(&self.content, FLIPPED_POSITION, output)
+                self.emit_flipped(&self.content, FLIPPED_POSITION, output)
             }
             Fault::ExactLayoutReceiptDiffers => {
-                Self::emit(&self.content, output).map(|receipt| ToyReceipt {
+                self.emit(&self.content, output).map(|receipt| ToyReceipt {
                     exact_layout_stamp: 1,
                     ..receipt
                 })
             }
-            _ => Self::emit(&self.content, output),
+            _ => self.emit(&self.content, output),
         }
     }
 

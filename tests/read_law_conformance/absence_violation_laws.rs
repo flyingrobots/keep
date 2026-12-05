@@ -7,7 +7,7 @@
 use keep::read_laws::{Membership, ReadLaw, ReadLawObservation, absence_refuses};
 
 use super::law_outcome::{Reported, TestResult, reported};
-use super::toy_adapter::{Fault, LEAKED_BYTES, TOY_ORACLE, ToyAdapter, ToyReceipt, ToyRefusal};
+use super::toy_adapter::{Fault, LEAKED_BYTES, TOY_ORACLE, ToyAdapter, ToyRefusal};
 
 const LAW: ReadLaw = ReadLaw::AbsenceRefuses;
 
@@ -58,10 +58,7 @@ fn an_absent_blob_reported_present_breaks_absence_refuses() -> TestResult {
 fn a_served_absent_blob_breaks_absence_refuses() -> TestResult {
     let broken = reported_for(Fault::AbsentServed)?;
     let absent = ToyAdapter::absent_target()?;
-    let served = ToyReceipt {
-        emitted: 0,
-        exact_layout_stamp: 0,
-    };
+    let served = ToyAdapter::committing(Fault::None)?.receipt(0, 0);
     assert!(
         matches!(
             &broken,

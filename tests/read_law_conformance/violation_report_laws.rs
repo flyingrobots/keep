@@ -6,7 +6,9 @@
 
 use std::error::Error;
 
-use keep::read_laws::{READ_LAW_SUITE_VERSION, ReadLaw, ranges_exactly, reconstructs_exactly};
+use keep::read_laws::{
+    READ_LAW_SUITE_VERSION, ReadLaw, absence_refuses, ranges_exactly, reconstructs_exactly,
+};
 
 use super::law_outcome::{TestResult, range};
 use super::toy_adapter::{Fault, TOY_ORACLE, ToyAdapter, ToyRefusal};
@@ -67,5 +69,94 @@ fn a_violation_without_an_adapter_error_has_no_source() -> TestResult {
             true,
         ))
     );
+    Ok(())
+}
+
+/// The four spellings of the toy fixture's identities that a message must
+/// not contain: each identity as `Display` and as `Debug` print it.
+fn identity_spellings(toy: &ToyAdapter) -> [String; 4] {
+    [
+        toy.target().to_string(),
+        format!("{:?}", toy.target()),
+        toy.layout_id().to_string(),
+        format!("{:?}", toy.layout_id()),
+    ]
+}
+
+/// The message of the violation `outcome` reported, and how many of the
+/// fixture's identity spellings occur in it.
+fn message_and_identities<C: keep::ContentReads>(
+    outcome: &Result<(), keep::read_laws::ReadLawViolation<C>>,
+    toy: &ToyAdapter,
+) -> Option<(String, usize)> {
+    let message = outcome.as_ref().err()?.to_string();
+    let named = identity_spellings(toy)
+        .iter()
+        .filter(|spelling| message.contains(spelling.as_str()))
+        .count();
+    Some((message, named))
+}
+
+#[test]
+fn an_unequal_receipt_message_states_the_mismatch_and_names_no_identity() -> TestResult {
+    let toy = ToyAdapter::committing(Fault::ExactLayoutReceiptDiffers)?;
+    let outcome = reconstructs_exactly(&toy, toy.target(), toy.layout_id(), toy.content());
+    assert_eq!(
+        message_and_identities(&outcome, &toy),
+        Some((
+            "read law reconstructs_exactly of suite version 1 is broken: expected equal \
+             receipts from reconstruct and reconstruct_layout, observed unequal receipts"
+                .to_owned(),
+            0,
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_served_past_the_end_message_states_the_range_and_names_no_identity() -> TestResult {
+    let toy = ToyAdapter::committing(Fault::PastEndServed)?;
+    let outcome = ranges_exactly(
+        &toy,
+        &TOY_ORACLE,
+        toy.target(),
+        toy.content(),
+        &[range(2, 8)?],
+    );
+    assert_eq!(
+        message_and_identities(&outcome, &toy),
+        Some((
+            "read law ranges_exactly of suite version 1 is broken: expected a refusal of \
+             the range at offset 64 of length 1 past the end, observed a receipt"
+                .to_owned(),
+            0,
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_served_absent_blob_message_names_no_identity() -> TestResult {
+    let toy = ToyAdapter::committing(Fault::AbsentServed)?;
+    let outcome = absence_refuses(&toy, &TOY_ORACLE, ToyAdapter::absent_target()?);
+    assert_eq!(
+        message_and_identities(&outcome, &toy),
+        Some((
+            "read law absence_refuses of suite version 1 is broken: expected a refusal of \
+             the absent blob, observed a receipt"
+                .to_owned(),
+            0,
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn the_identity_spellings_these_laws_search_for_are_distinct_and_not_empty() -> TestResult {
+    let toy = ToyAdapter::committing(Fault::None)?;
+    let spellings = identity_spellings(&toy);
+    let distinct: std::collections::BTreeSet<&str> = spellings.iter().map(String::as_str).collect();
+    assert_eq!(distinct.len(), 4);
+    assert!(spellings.iter().all(|spelling| spelling.len() >= 64));
     Ok(())
 }

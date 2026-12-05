@@ -8,9 +8,7 @@ use keep::ByteRange;
 use keep::read_laws::{ReadLaw, ReadLawObservation, ranges_exactly};
 
 use super::law_outcome::{Reported, TestResult, range, reported, shape};
-use super::toy_adapter::{
-    CONTENT_LENGTH, Fault, LEAKED_BYTES, TOY_ORACLE, ToyAdapter, ToyReceipt, ToyRefusal,
-};
+use super::toy_adapter::{CONTENT_LENGTH, Fault, LEAKED_BYTES, TOY_ORACLE, ToyAdapter, ToyRefusal};
 
 const LAW: ReadLaw = ReadLaw::RangesExactly;
 /// The length of the one range these laws ask for.
@@ -89,10 +87,7 @@ fn a_range_one_byte_short_breaks_ranges_exactly() -> TestResult {
 fn a_served_range_past_the_end_breaks_ranges_exactly() -> TestResult {
     let broken = reported_for(Fault::PastEndServed)?;
     let probe = past_end()?;
-    let served = ToyReceipt {
-        emitted: 0,
-        exact_layout_stamp: 0,
-    };
+    let served = ToyAdapter::committing(Fault::None)?.receipt(0, 0);
     assert!(
         matches!(
             &broken,
