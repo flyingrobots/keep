@@ -1,6 +1,6 @@
 # ADR-0014: Verification Refusal Stage
 
-- Status: Accepted
+- Status: Proposed (accepted on merge)
 - Date: 2026-12-05
 - Owners: Keep verification, durable receipts, and conformance ledgers
 - Related issue:
@@ -55,35 +55,51 @@ Option A. A refusal carries a typed stage.
    the field for `Corrupt` and `Missing`, `Some(Binding)` for `Ambiguous`,
    and `None` for `Unsupported`, which is a refusal of the request, not of
    evidence.
-4. Adapters choose the stage from the typed decoder cause with an
-   exhaustive, crate-private classifier next to
-   `src/adapters/verification_failure_class.rs`, matching every variant
-   without wildcards, as that file already does for the failure class.
-   Adding a decoder variant must fail to compile until it is classified.
+4. Adapters choose the stage from the typed decoder cause with a
+   crate-private classifier next to
+   `src/adapters/verification_failure_class.rs`. It matches decoder enums
+   exhaustively without wildcards, so a new decoder variant fails to
+   compile until it is classified. Two existing paths are not variant
+   matches today and are named exceptions: `store_admission_class`
+   decides on `io::ErrorKind` behind a guard and ends in `_`, and the
+   `Missing` paths in `src/adapters/verification_ingress.rs` are chosen
+   from `NotFound` at run time. Those construction sites state their stage
+   literally (the table below fixes it), and #360 tests each one.
 
 ### Stage vocabulary
 
 | Stage | Meaning |
 | --- | --- |
-| `Framing` | Magic, version, lengths, bounds, flags, reserved bytes, canonical encoding, trailing bytes. Fails before any checksum is trusted. |
+| `Framing` | Magic, version, lengths, bounds, flags, reserved bytes, canonical encoding, trailing bytes, file kind and length. Fails before any checksum is trusted. |
 | `Checksum` | An integrity code over the encoded bytes disagrees with the bytes it covers. |
 | `Identity` | Canonical bytes admit, but the identity they claim or that a caller requested disagrees with the identity recomputed from them. |
-| `Binding` | A self-consistent record disagrees with the record that names it, or the view that should select one record selects none, several, or a conflicting one. |
+| `Binding` | A record or view that should select exactly one subject selects none, several, or a conflicting one; or a self-consistent record disagrees with the record that names it. Absence of a subject named directly by a publication or catalog is `Binding`. |
 | `Closure` | A self-consistent, correctly bound subject names a dependency that is absent or refused in the admitted view. |
 
-Per subject:
+The rule separating `Binding` from `Closure` for `Missing`: absence of the
+requested subject itself, or of what a head, catalog or namespace selects,
+is `Binding`; absence of a dependency reached by traversing an admitted
+subject (a chunk of a layout, an anchor of a root) is `Closure`.
 
-| Subject | `Framing` | `Checksum` | `Identity` | `Binding` | `Closure` |
-| --- | --- | --- | --- | --- | --- |
-| Segment | Header, seal, record header or record length malformed; trailing bytes | Seal or record checksum mismatch | Chunk record's recomputed `ChunkId` or payload length disagrees; duplicate record identity | Catalog's recorded identity or checksum for a segment record disagrees with the record | not used |
-| Catalog | Catalog bytes malformed | Catalog checksum mismatch | Catalog digest disagrees with the head's digest | Segment set missing, duplicated, unreferenced or not top-level | not used |
-| Publication head | Head bytes malformed | Head checksum mismatch | not used | Head selects a catalog that is absent or conflicting; `Ambiguous` | not used |
-| Retention record | Root bytes malformed | Root checksum mismatch | Root digest, namespace or generation disagrees with the request | Published namespace selects no root, or a conflicting one | An anchor is absent or refused in the catalog |
-| Layout | Layout bytes malformed | Layout checksum mismatch | `LayoutId` recomputation disagrees | not used | A referenced chunk is absent |
-| Blob | not used: framing failures are reported on the layout or segment | not used | Profile replay or logical hash disagrees with `BlobId` | Blob is absent from the catalog (`Missing`) | A chunk of the selected layout is absent |
+Per `VerificationSubject` variant (the six subjects named by #359 are
+covered by these rows: segment, catalog, publication head as
+`PublishedCatalog` and `PublishedView`, retention record, layout, blob):
 
-A cell marked "not used" means the adapter never constructs that pair; a
-test for #360 asserts this for each subject.
+| Subject | Stages and the refusals that produce them |
+| --- | --- |
+| `SegmentInput`, `Segment` | `Framing`: header, seal, record header or record length malformed, trailing record bytes, `CatalogRestartError::{NotRegular, Length}`. `Checksum`: seal or record checksum mismatch. `Identity`: `SegmentRecordAdmissionError::{ChunkIdentityMismatch, PayloadLengthMismatch}`, `SegmentReadError::DuplicateRecordIdentity`. `Binding`: `Missing` for a segment file not found, `CatalogAdmissionError::{MissingSegment, RecordIdentityMismatch, RecordChecksumMismatch}`. |
+| `Chunk` | `Closure`: `Missing` from closure `MissingMember`. |
+| `LayoutInput`, `Layout` | `Framing`: every `LayoutDecodeError` corrupt variant not listed below. `Checksum`: `ChecksumMismatch`. `Identity`: `LayoutIdentity`, `BlobId`. |
+| `PublishedCatalog`, `Catalog` | `Framing`: catalog or head bytes malformed, `CatalogRestartError::Snapshot`, store namespace or format-marker `InvalidData`. `Checksum`: head or catalog checksum mismatch. `Identity`: `CatalogDecodeError::DigestMismatch`, `CatalogRestartError::CatalogCoordinate`. `Binding`: `Missing{PublishedCatalog}`, `CatalogAdmissionError::{SegmentCountOutOfBounds, DuplicateSegment, UnreferencedSegment, LocationNotTopLevel}`, `SegmentCoordinate`. |
+| `PublishedView` | `Binding`: `Missing{PublishedView}` and every `Ambiguous`. |
+| `RetentionRootInput`, `RetentionRoot` | `Framing`: root bytes malformed. `Checksum`: root checksum mismatch. `Identity`: root digest, namespace or generation disagrees with the request. `Closure`: an anchor absent or refused in the catalog. |
+| `RetentionNamespace` | `Binding`: `Missing{RetentionNamespace}`, or the namespace selects a conflicting root. |
+| `Blob` | `Identity`: profile replay or logical hash disagrees with `BlobId`. `Binding`: `Missing{Blob}`, the blob absent from the catalog. |
+
+Stages not listed for a subject are never constructed for it; a test for
+issue #360 asserts this per subject. Where this table and a decoder variant
+disagree in #360, the variant's position in the stage vocabulary above
+governs and this table is corrected in the same change.
 
 ### Ledger mapping
 
