@@ -38,10 +38,6 @@ thread_local! {
 /// Adds one completely decoded top-level record of `host_length` bytes.
 ///
 /// Saturates instead of wrapping so an impossible total stays visibly wrong.
-#[expect(
-    dead_code,
-    reason = "the record decoder reports here once the scan-cost laws are observed RED"
-)]
 pub(super) fn record_decoded(host_length: usize) {
     let length = u64::try_from(host_length).unwrap_or(u64::MAX);
     let before = OBSERVED.get();

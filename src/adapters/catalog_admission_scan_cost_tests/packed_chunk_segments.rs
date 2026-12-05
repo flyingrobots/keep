@@ -30,7 +30,7 @@ const ENTRY_RECORD_OFFSET_FIELD: usize = 96;
 /// Returns `count` chunk payloads that differ in both content and length.
 pub(super) fn payloads(count: u8) -> Vec<Vec<u8>> {
     (0..count)
-        .map(|index| vec![index; usize::from(index) * 5 + 1])
+        .map(|index| vec![index; usize::from(index).saturating_mul(5).saturating_add(1)])
         .collect()
 }
 
