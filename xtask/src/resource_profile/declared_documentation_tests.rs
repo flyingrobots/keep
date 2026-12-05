@@ -18,6 +18,9 @@ pub(super) const TARGET: TestTarget = TestTarget {
     name: "xtask",
 };
 
+/// This file, as a drift refusal names it.
+const DECLARATION: &str = "xtask/src/resource_profile/declared_documentation_tests.rs";
+
 /// The libtest name prefix that scopes the declared set.
 pub(super) const SCOPE: &str = "documentation_integrity::";
 
@@ -26,6 +29,7 @@ pub(super) fn declared() -> Result<DeclaredSet, ResourceProfileError> {
     let small = SMALL.iter().map(|name| (name, ResourceClass::Small));
     let medium = MEDIUM.iter().map(|name| (name, ResourceClass::Medium));
     DeclaredSet::new(
+        DECLARATION,
         small
             .chain(medium)
             .map(|(name, class)| DeclaredTest::new(format!("{SCOPE}{name}"), class))
@@ -103,6 +107,37 @@ const SMALL: &[&str] = &[
     "workflow_contract::tests::node_setup::failure_tolerant_node_setup_does_not_satisfy_the_contract",
     "workflow_contract::tests::node_setup::guarded_node_setup_does_not_satisfy_the_contract",
     "workflow_contract::tests::non_string_run_values_are_refused",
+    "workflow_contract::tests::tool_install_mutations::action_pins_and_tool_inputs::dependency_policy_job_refuses_a_changed_install_action_pin",
+    "workflow_contract::tests::tool_install_mutations::action_pins_and_tool_inputs::dependency_policy_job_refuses_a_changed_install_fallback",
+    "workflow_contract::tests::tool_install_mutations::action_pins_and_tool_inputs::dependency_policy_job_refuses_an_unversioned_tool_input",
+    "workflow_contract::tests::tool_install_mutations::action_pins_and_tool_inputs::quality_job_refuses_a_changed_checkout_pin",
+    "workflow_contract::tests::tool_install_mutations::action_pins_and_tool_inputs::quality_job_refuses_a_changed_install_action_pin",
+    "workflow_contract::tests::tool_install_mutations::action_pins_and_tool_inputs::quality_job_refuses_a_changed_vector_tool_version",
+    "workflow_contract::tests::tool_install_mutations::action_pins_and_tool_inputs::quality_job_refuses_an_additional_install_action_input",
+    "workflow_contract::tests::tool_install_mutations::committed_workflow_satisfies_the_tool_install_contract",
+    "workflow_contract::tests::tool_install_mutations::install_steps::changed_package_install_command_is_refused",
+    "workflow_contract::tests::tool_install_mutations::install_steps::dependency_policy_job_refuses_a_missing_tool_install_step",
+    "workflow_contract::tests::tool_install_mutations::install_steps::dependency_policy_job_refuses_a_repeated_tool_install_step",
+    "workflow_contract::tests::tool_install_mutations::install_steps::guarded_tool_install_step_is_refused",
+    "workflow_contract::tests::tool_install_mutations::install_steps::missing_tool_install_step_is_refused",
+    "workflow_contract::tests::tool_install_mutations::install_steps::repeated_tool_install_step_is_refused",
+    "workflow_contract::tests::tool_install_mutations::install_steps::reviewed_install_command_refuses_a_custom_shell",
+    "workflow_contract::tests::tool_install_mutations::install_steps::reviewed_install_command_refuses_a_guard",
+    "workflow_contract::tests::tool_install_mutations::install_steps::reviewed_install_command_refuses_step_environment",
+    "workflow_contract::tests::tool_install_mutations::install_steps::tool_install_step_environment_is_refused",
+    "workflow_contract::tests::tool_install_mutations::install_steps::unreviewed_action_in_a_tool_install_job_is_refused",
+    "workflow_contract::tests::tool_install_mutations::install_steps::unreviewed_cargo_install_command_is_refused",
+    "workflow_contract::tests::tool_install_mutations::job_shape::absent_tool_install_job_is_refused",
+    "workflow_contract::tests::tool_install_mutations::job_shape::dependency_policy_job_refuses_an_unreviewed_runner",
+    "workflow_contract::tests::tool_install_mutations::job_shape::dependency_policy_job_refuses_failure_tolerance",
+    "workflow_contract::tests::tool_install_mutations::job_shape::dependency_policy_job_refuses_its_own_permission_grant",
+    "workflow_contract::tests::tool_install_mutations::job_shape::job_container_override_is_refused",
+    "workflow_contract::tests::tool_install_mutations::job_shape::job_environment_override_is_refused",
+    "workflow_contract::tests::tool_install_mutations::job_shape::quality_job_refuses_a_permission_mapping",
+    "workflow_contract::tests::tool_install_mutations::job_shape::quality_job_refuses_an_unreviewed_runner",
+    "workflow_contract::tests::tool_install_mutations::job_shape::quality_job_refuses_failure_tolerance",
+    "workflow_contract::tests::tool_install_mutations::job_shape::quality_job_refuses_its_own_permission_grant",
+    "workflow_contract::tests::tool_install_mutations::reviewed_tool_install_steps_are_admitted",
     "workflow_contract::tests::unreviewed_python_executables_are_refused",
 ];
 
