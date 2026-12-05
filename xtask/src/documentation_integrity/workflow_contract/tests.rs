@@ -5,6 +5,7 @@ use crate::repository_file::RepositoryRoot;
 mod action_steps;
 mod execution_context;
 mod node_setup;
+mod tool_install_mutations;
 
 const WORKFLOW: &str = r#"name: CI
 on:

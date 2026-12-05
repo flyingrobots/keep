@@ -21,6 +21,7 @@ pub struct StageDiscardDouble {
     present: Option<RecoveryStageEvidence>,
     operations: Vec<Operation>,
     fail_synchronizations: usize,
+    fail_removals: usize,
 }
 
 impl StageDiscardDouble {
@@ -30,6 +31,7 @@ impl StageDiscardDouble {
             present,
             operations: Vec::new(),
             fail_synchronizations: 0,
+            fail_removals: 0,
         }
     }
 
@@ -37,6 +39,13 @@ impl StageDiscardDouble {
     #[must_use]
     pub const fn fail_next_synchronization(mut self) -> Self {
         self.fail_synchronizations = 1;
+        self
+    }
+
+    /// Configures the next exact-evidence removal to fail exactly once.
+    #[must_use]
+    pub const fn fail_next_removal(mut self) -> Self {
+        self.fail_removals = 1;
         self
     }
 
@@ -57,6 +66,12 @@ impl RecoveryStageDiscardStorage for StageDiscardDouble {
         expected: RecoveryStageEvidence,
     ) -> Result<RecoveryStageDiscardOutcome, RecoveryStageDiscardStorageError> {
         self.operations.push(Operation::Remove(expected));
+        if self.fail_removals > 0 {
+            self.fail_removals = 0;
+            return Err(RecoveryStageDiscardStorageError::Storage {
+                source: io::Error::other("injected removal failure"),
+            });
+        }
         match self.present {
             None => Ok(RecoveryStageDiscardOutcome::AlreadyAbsent),
             Some(observed) if observed == expected => {

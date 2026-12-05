@@ -2,6 +2,8 @@
 
 #[path = "recovery_next_head_finalization/execution_laws.rs"]
 mod execution_laws;
+#[path = "recovery_next_head_finalization/observation_report_laws.rs"]
+mod observation_report_laws;
 #[path = "recovery_next_head_finalization/planning_laws.rs"]
 mod planning_laws;
 #[path = "recovery_next_head_finalization/storage_double.rs"]

@@ -17,6 +17,26 @@ pub(super) const FIXTURES: [&str; 3] = [
     "one-zero-bundle-segment.hex",
 ];
 
+/// Retained duplicate-record stages that end in an incomplete tail (#173).
+pub(super) const DUPLICATE_TAIL_COUNTEREXAMPLES: [(&str, &str); 3] = [
+    (
+        "recovery-duplicate-records-partial-record-header",
+        include_str!(
+            "../../../tests/fixtures/recovery/duplicate-records-partial-record-header.hex"
+        ),
+    ),
+    (
+        "recovery-duplicate-records-partial-record-payload",
+        include_str!(
+            "../../../tests/fixtures/recovery/duplicate-records-partial-record-payload.hex"
+        ),
+    ),
+    (
+        "recovery-duplicate-records-partial-seal",
+        include_str!("../../../tests/fixtures/recovery/duplicate-records-partial-seal.hex"),
+    ),
+];
+
 pub(super) fn seeds(files: &RepositoryFiles) -> Result<Vec<Seed>, FuzzSeedError> {
     let [empty_fixture, one_fixture, bundle_fixture] = FIXTURES;
     let empty = fixture(files, empty_fixture)?;
@@ -42,8 +62,14 @@ pub(super) fn seeds(files: &RepositoryFiles) -> Result<Vec<Seed>, FuzzSeedError>
         seed(3, "seal-empty", &empty)?,
         seed(3, "seal-one-zero", &one)?,
         seed(5, "recovery-complete-empty", &empty)?,
-        recovery_counterexample()?,
+        recovery_counterexample(
+            "recovery-unsupported-partial-seal-version",
+            include_str!("../../../tests/fixtures/recovery/unsupported-partial-seal-version.hex"),
+        )?,
     ];
+    for (name, encoded) in DUPLICATE_TAIL_COUNTEREXAMPLES {
+        seeds.push(recovery_counterexample(name, encoded)?);
+    }
     for (name, segment) in [
         ("complete-empty", empty.as_slice()),
         ("complete-one-zero", one.as_slice()),
@@ -54,12 +80,10 @@ pub(super) fn seeds(files: &RepositoryFiles) -> Result<Vec<Seed>, FuzzSeedError>
     Ok(seeds)
 }
 
-fn recovery_counterexample() -> Result<Seed, FuzzSeedError> {
-    let encoded =
-        include_str!("../../../tests/fixtures/recovery/unsupported-partial-seal-version.hex");
+fn recovery_counterexample(name: &'static str, encoded: &str) -> Result<Seed, FuzzSeedError> {
     let bytes = decode_lower_hex(encoded.trim(), MAX_SEED_BYTES, EmptyHex::Refuse)
         .map_err(|source| FuzzSeedError::violation(format!("recovery counterexample: {source}")))?;
-    seed(5, "recovery-unsupported-partial-seal-version", &bytes)
+    seed(5, name, &bytes)
 }
 
 fn seed(selector: u8, name: &'static str, bytes: &[u8]) -> Result<Seed, FuzzSeedError> {

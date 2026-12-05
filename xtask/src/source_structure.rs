@@ -1,6 +1,7 @@
 //! This module owns source inventory orchestration and the 500-line law.
 
 mod forbidden_filename;
+mod import_direction;
 mod python_source;
 mod repository_path;
 mod source_error;
@@ -41,10 +42,12 @@ pub(super) fn check(repository_root: &Path) -> Result<(), SourceStructureError> 
             })?;
     let paths = source_paths(&process_directory)?;
     verify_source_root(&source_root, repository_root)?;
+    let crate_sources = import_direction::crate_sources(&paths.modules);
     let violations = inventory_violations(&source_root, paths)?;
+    let import_direction = import_direction::check(&source_root, &crate_sources);
     verify_source_root(&source_root, repository_root)?;
     if violations.is_empty() {
-        Ok(())
+        import_direction
     } else {
         Err(SourceStructureError::Violations {
             maximum: SOURCE_MODULE_HARD_LIMIT_LINES,

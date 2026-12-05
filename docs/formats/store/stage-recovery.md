@@ -57,7 +57,7 @@ only regular files, and refuses entry replacement or length drift after
 reading. `classify_recovery_segment_stage` classifies complete caller-supplied
 stage bytes as a validated reusable prefix, a complete admitted segment, or an
 exact truncation only when every available segment- or record-header framing
-byte remains canonical. Recognized incomplete seals also validate available fixed version, flags, seal length, algorithm and reserved fields before returning truncation; failures preserve their precise seal cause through `RecoverySegmentStageError::Seal`. This does not prove future completion feasibility for every remaining coordinate. It preserves proven partial-framing and
+byte remains canonical. Recognized incomplete seals also validate available fixed version, flags, seal length, algorithm and reserved fields before returning truncation; failures preserve their precise seal cause through `RecoverySegmentStageError::Seal`. This does not prove future completion feasibility for every remaining coordinate. A truncation after the segment header is returned only when the complete records before it hold no duplicate identity; otherwise the classifier refuses with `SegmentReadError::DuplicateRecordIdentity`, so duplicate records never become discardable. Tail framing and record decoding are checked before identities, and their refusals take precedence. It preserves proven partial-framing and
 complete-looking corruption as typed refusals. Catalog- and
 next-head-stage classifiers apply the same available-fixed-framing rule before
 distinguishing exact truncation from complete canonical bytes. Every
@@ -265,6 +265,8 @@ reappeared exact stage, or the already completed pool entry with an absent
 stage. It repeats any required directory synchronization and returns a
 valid-orphan receipt only after the fixed staging name is durably absent.
 This action never creates or finalizes a publication head.
+
+A `RecoveryStageCompletionError::SynchronizePool` retains the selected pool, original I/O cause and `outcome`: `Linked` means this invocation linked the stage into the pool; `AlreadyPresent` means it admitted an existing entry. A `RecoveryStageCompletionError::SynchronizeStaging` retains the stage, original I/O cause and `outcome`: `Removed` means this invocation unlinked the stage; `AlreadyAbsent` means it admitted an absent name. Neither error is a receipt, neither rolls back the link or the removal, and both leave directory durability unconfirmed. A `LinkOrAdmit` or `RemoveStage` error is a different boundary: the capability itself returned an error, which does not prove that it had no effects. A retry must re-observe the stage and pool names and their exact evidence.
 
 Discard uses one fingerprint protocol and one name-selected namespace
 sequence. The recovery request binds the canonical stage name, observed byte
