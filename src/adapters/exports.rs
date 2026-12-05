@@ -75,6 +75,10 @@ pub use super::observed_segment_stage::ObservedSegmentStage;
 pub use super::opened_reusable_segment::OpenedReusableSegment;
 pub use super::publication_head_decode_error::PublicationHeadDecodeError;
 pub use super::recovery::*;
+pub use super::reference::{
+    IngestionAllocation, IngestionError, PublishError, PublishedBlob, ReferenceStagedContent,
+    ReferenceStore, ReferenceStoreCapacity, StagedBlob,
+};
 pub use super::retained_catalog_publication::{
     PreservedRetentionManifest, RetainedCatalogPublicationError, RetainedCatalogPublicationReceipt,
     RetainedCatalogPublicationStorage, RetainedClosureAdmission, RetentionEvidencePhase,
