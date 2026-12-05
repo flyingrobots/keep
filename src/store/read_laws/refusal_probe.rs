@@ -5,7 +5,8 @@ use crate::{BlobId, ByteRange};
 
 /// The read a law expected the adapter to refuse.
 ///
-/// Each law makes exactly one such read as its last step.
+/// `ranges_exactly` and `absence_refuses` each make one such read as their last
+/// step; `reconstructs_exactly` makes none.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RefusalProbe {

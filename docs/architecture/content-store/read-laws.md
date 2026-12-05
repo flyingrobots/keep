@@ -241,7 +241,7 @@ production blob.
 
 ## Evidence in this repository
 
-`tests/read_law_conformance.rs` uses only `keep::` public items. Cargo
+`tests/read_law_conformance.rs` calls only `keep::` public items; one law in it also reads this crate's doctest source as text, to hold the example above equal to it. Cargo
 builds it only with the `adapter-conformance` feature and otherwise skips
 it. It runs
 the laws against the `ReferenceStore`, against a `DurableSnapshot` on Linux
