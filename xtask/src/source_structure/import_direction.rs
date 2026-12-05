@@ -5,6 +5,14 @@
 //! path nor any other name that resolves into that module, such as a
 //! crate-root re-export, a rename, a glob or a `super::` path.
 //!
+//! The law is a tripwire, not a proof. I land it to catch an inward
+//! dependency that a contributor writes by accident: a plain, renamed,
+//! grouped or glob import, a `super::` or inline path, a re-export chain, in
+//! production or test code. It resolves names without namespaces, macro
+//! expansion or an item table, so it can be evaded deliberately. A guarantee
+//! would have to come from the compiler, for example by putting the core
+//! and port modules in their own crate.
+//!
 //! Test modules are governed like any other. The law evaluates no `cfg`, so
 //! it cannot tell test code apart reliably, and a core test that needs an
 //! adapter type is the same inward-dependency debt as the code it tests.
@@ -22,7 +30,9 @@
 //! Known blind spots, not claimed to be complete: an import produced by
 //! expanding a macro defined outside the governed module; anything
 //! `include!` splices into an ungoverned module; a type alias that is
-//! generic, local to a block, or wraps the adapter type in another type.
+//! generic, local to a block, or wraps the adapter type in another type; a
+//! re-export in an ungoverned module that shares its name with a child
+//! module there; `include` re-exported by an ungoverned module.
 //! Known false positives: an identifier that equals an adapter-owned name
 //! a glob could supply is reported even when a local shadows it, and a glob
 //! over an adapter item makes other files that name things through that

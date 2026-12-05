@@ -265,7 +265,7 @@ impl Scanner<'_> {
     }
 
     /// Records `type Name = path;` written directly in the module body as a
-    /// binding of `Name`, so an alias cannot rename an adapter item unseen.
+    /// binding of `Name`, so a plain alias of an adapter item is followed.
     /// Generic aliases and aliases of non-path types bind nothing.
     fn type_alias(&self, module: &mut ModuleSource) {
         let Some(name) = self.peek_name(0) else {

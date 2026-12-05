@@ -205,3 +205,18 @@ fn a_source_that_is_not_utf8_is_refused() {
         })
     );
 }
+
+/// The refusal fires for the macro and for any import named `include`, so
+/// its text must be true of both.
+#[test]
+fn the_include_refusal_message_is_true_of_the_macro_and_of_an_import() {
+    let error = ImportDirectionError::IncludedSource {
+        file: "src/store.rs".to_owned(),
+    };
+    assert_eq!(
+        error.to_string(),
+        "governed source `src/store.rs` invokes `include!` or imports an item named \
+         `include`; the law refuses both, because it cannot read spliced source or \
+         tell such an item from the macro"
+    );
+}

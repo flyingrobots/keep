@@ -33,6 +33,14 @@ boundary in ADR-0004: `src/reference`, `src/store`, `src/pipeline` and
 `src/authenticated_read` must not name an item owned by `src/adapters`.
 `import_direction.rs` owns the law and its governed-module list.
 
+The law is a tripwire, not a proof. I land it to catch an inward dependency
+that a contributor writes by accident: a plain, renamed, grouped or glob
+import, a `super::` or inline path, a re-export chain, in production or test
+code. It resolves names without namespaces, macro expansion or an item
+table, so it can be evaded deliberately, and I will not harden it against
+that. A guarantee would have to come from the compiler, for example by
+putting the core and port modules in their own crate.
+
 A search for the text `crate::adapters` was rejected, because the crate root
 re-exports adapter items and a governed module reaches them as `crate::Name`.
 The law instead follows `mod` declarations from `src/lib.rs`, the way the
@@ -45,8 +53,8 @@ Test modules are in scope. The law evaluates no `cfg`, so excluding test
 code would rest on a guess, and a core test that needs an adapter type shows
 the same inward-dependency debt as the code it tests.
 
-A module-level `type Name = path;` is read as a binding of `Name`, so an
-alias in any module outside `adapters` cannot rename an adapter item unseen.
+A module-level `type Name = path;` is read as a binding of `Name`, so a
+plain alias of an adapter item in any module outside `adapters` is followed.
 `extern crate self as name;` binds `name` in the module that declares it.
 A raw identifier denotes the same name as its plain spelling
 (`crate::r#Name` is `crate::Name`) and is never a keyword, so `r#use`
@@ -77,6 +85,17 @@ has been found, and is not claimed to be complete:
 - an import produced by expanding a macro that is defined outside the
   governed module is not seen, because macros are not expanded;
 - `include!` in an ungoverned module hides what that module re-exports;
+- a re-export in an ungoverned module that shares its name with a child
+  module there is not followed, because the resolver gives the module
+  precedence and has no value namespace: after
+  `pub(crate) mod helper {}` and
+  `pub(crate) use crate::adapters::verify_segment as helper;` in `src/blob`,
+  a governed `crate::blob::helper` passes, and so does a governed
+  `crate::gc` after `pub use adapters::verify_segment as gc;` in the crate
+  root;
+- `include` re-exported by an ungoverned module is not refused: after
+  `pub(crate) use core::include as inc;` in `src/blob`, a governed
+  `crate::blob::inc!("x.rs")` passes;
 - a type alias that is generic, sits inside a block, or wraps the adapter
   type in another type (`type A = Box<adapters::X>;`) binds nothing, and a
   `const`, `static` or function that returns an adapter value is not a name
@@ -107,12 +126,19 @@ and one module placed in two files by `cfg`
 `#[cfg(not(unix))] #[path = "other.rs"] mod imp;`), which returns
 `ModuleDeclaredTwice`. For the last, give the two modules different names
 and re-export the chosen one under `cfg`, or keep the pair inside
-`src/adapters`, where platform code belongs.
+`src/adapters`, where platform code belongs. A governed module that imports
+an ordinary item literally named `include`, such as a function, is refused
+too, because the law cannot tell it from the macro; rename the item.
 When one of these fires on valid code, do not weaken the law in passing:
 move the construct into `src/adapters` if it belongs there, or spell it so
 that the `use` or `mod` is not inside the macro body, or extend the scanner
 with a law for the new form in its own change. Refusals carry the file but
 no line number, because tokens carry no position.
+
+`import_direction/module_source.rs` is 329 lines, past the 300-line review
+threshold. Its natural split is to move `type_alias` and `crate_alias` into
+a module that owns alias bindings; the next change that touches the file
+should make it.
 
 The law has no fuzz target and no property test. I accepted this as a
 deviation from the repository rule that every parser and decoder is fuzzed;

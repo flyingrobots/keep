@@ -51,7 +51,8 @@ pub(crate) enum ImportDirectionError {
     ModuleDeclaredTwice {
         module: ModulePath,
     },
-    /// A governed module splices in source with `include!`, which is never read.
+    /// A governed module invokes `include!`, whose source is never read, or
+    /// imports an item named `include`, which cannot be told from the macro.
     IncludedSource {
         file: String,
     },
@@ -104,7 +105,11 @@ impl fmt::Display for ImportDirectionError {
             }
             Self::IncludedSource { file } => {
                 quoted(formatter, "governed source ", file)?;
-                formatter.write_str(" uses `include!`, whose imports the law cannot read")
+                formatter.write_str(
+                    " invokes `include!` or imports an item named `include`; the law \
+                     refuses both, because it cannot read spliced source or tell such \
+                     an item from the macro",
+                )
             }
             Self::GovernedModuleMissing { module } => write!(
                 formatter,
