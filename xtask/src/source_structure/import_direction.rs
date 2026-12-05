@@ -48,7 +48,6 @@
 
 mod crate_modules;
 mod import_direction_error;
-mod import_exception;
 mod module_path;
 mod module_source;
 mod name_resolution;
@@ -62,12 +61,13 @@ use std::io::Read;
 
 use crate::repository_file::RepositoryRoot;
 
+use super::architectural_exception::ArchitecturalException;
+use super::exception_register::ARCHITECTURAL_EXCEPTIONS;
 use super::repository_path::RepositoryPath;
 use super::source_error::SourceStructureError;
 use crate_modules::{CrateModules, Module};
 use import_direction_error::AdapterImport;
 pub(crate) use import_direction_error::ImportDirectionError;
-use import_exception::{IMPORT_EXCEPTIONS, ImportException};
 use module_path::ModulePath;
 use name_resolution::{
     GlobNames, RESOLUTION_DEPTH_LIMIT, RESOLUTION_LOOKUP_BUDGET, ResolutionRefusal,
@@ -111,7 +111,7 @@ pub(super) fn check(
         sources.insert(relative.as_str().to_owned(), text);
     }
     let observed = observed_adapter_imports(&sources)?;
-    admit(&observed, &IMPORT_EXCEPTIONS)?;
+    admit(&observed, ARCHITECTURAL_EXCEPTIONS)?;
     Ok(())
 }
 
@@ -250,24 +250,24 @@ fn adapter_names(
 /// Holds the observed imports to the exception list, in both directions.
 pub(super) fn admit(
     observed: &BTreeSet<AdapterImport>,
-    exceptions: &[ImportException],
+    exceptions: &[ArchitecturalException],
 ) -> Result<(), ImportDirectionError> {
     let listed = |import: &AdapterImport| {
-        exceptions
-            .iter()
-            .any(|exception| exception.file == import.file && exception.name == import.name)
+        exceptions.iter().any(|exception| {
+            exception.scope.file == import.file && exception.scope.name == import.name
+        })
     };
-    let occurs = |exception: &ImportException| {
-        observed
-            .iter()
-            .any(|import| exception.file == import.file && exception.name == import.name)
+    let occurs = |exception: &ArchitecturalException| {
+        observed.iter().any(|import| {
+            exception.scope.file == import.file && exception.scope.name == import.name
+        })
     };
     let unlisted: Vec<AdapterImport> = observed
         .iter()
         .filter(|import| !listed(import))
         .cloned()
         .collect();
-    let stale: Vec<ImportException> = exceptions
+    let stale: Vec<ArchitecturalException> = exceptions
         .iter()
         .filter(|exception| !occurs(exception))
         .copied()

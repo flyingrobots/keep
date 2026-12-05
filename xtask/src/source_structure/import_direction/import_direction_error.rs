@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::diagnostic::escaped_controls;
 
-use super::import_exception::ImportException;
+use super::super::architectural_exception::ArchitecturalException;
 use super::module_path::ModulePath;
 use super::module_source::ModuleSourceError;
 use super::rust_token::RustTokenError;
@@ -100,7 +100,7 @@ pub(crate) enum ImportDirectionError {
         /// Observed imports that no exception lists.
         unlisted: Vec<AdapterImport>,
         /// Exceptions whose import no longer occurs.
-        stale: Vec<ImportException>,
+        stale: Vec<ArchitecturalException>,
     },
 }
 
@@ -223,7 +223,7 @@ fn module_file(
 fn exceptions_disagree(
     formatter: &mut fmt::Formatter<'_>,
     unlisted: &[AdapterImport],
-    stale: &[ImportException],
+    stale: &[ArchitecturalException],
 ) -> fmt::Result {
     formatter.write_str("core and port modules must not name adapter-owned items")?;
     for import in unlisted {
@@ -231,8 +231,8 @@ fn exceptions_disagree(
         quoted(formatter, " names adapter-owned ", &import.name)?;
     }
     for exception in stale {
-        quoted(formatter, "; stale exception: ", exception.file)?;
-        quoted(formatter, " no longer names ", exception.name)?;
+        quoted(formatter, "; stale exception: ", exception.scope.file)?;
+        quoted(formatter, " no longer names ", exception.scope.name)?;
         write!(formatter, " (owner {})", exception.owner)?;
     }
     Ok(())
