@@ -83,7 +83,7 @@ impl MemoryCeiling {
         };
         let limit = Rlimit {
             current: Some(ceiling.bytes()),
-            maximum: None,
+            maximum: Some(ceiling.bytes()),
         };
         setrlimit(Resource::As, limit).map_err(|source| ResourceProfileError::CeilingRefused {
             ceiling,
