@@ -222,7 +222,11 @@ fn a_law_in_a_module_its_test_crate_registers_by_path_is_admitted() -> Result<()
 fn a_law_in_a_module_its_test_crate_registers_by_name_is_admitted() -> Result<(), GoldenError> {
     let tree = Tree::new("evidence-registered-name", NESTED_ROW)?;
     tree.write("tests/example/nested_laws.rs", LAWS)?;
-    tree.write("tests/example.rs", "mod nested_laws;\n")?;
+    tree.write(
+        "tests/example.rs",
+        "#[path = \"example/suite.rs\"]\nmod suite;\n",
+    )?;
+    tree.write("tests/example/suite.rs", "pub(crate) mod nested_laws;\n")?;
     assert!(
         tree.check().is_ok(),
         "a plainly declared law module must admit"

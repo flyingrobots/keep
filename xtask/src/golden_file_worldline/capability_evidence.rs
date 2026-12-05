@@ -3,7 +3,9 @@
 //! `capability-evidence.tsv` names, for a capability, each test law that
 //! evidences it and the repository file that defines the law. The check is
 //! text-level: it proves a `#[test]` function of that name is spelled in that
-//! file, not that the law compiles, runs, or asserts what its name says. Every
+//! file and that the file is a module its test crate declares, so removing
+//! the law or its `mod` line fails the check. It does not evaluate `cfg`,
+//! compile the law, or prove the law asserts what its name says. Every
 //! `required` capability must name at least one law.
 
 use std::collections::BTreeSet;
@@ -111,13 +113,31 @@ fn check_law(
         path: law_file.into(),
         source,
     })?;
-    if defines_test(&text, law) {
-        Ok(())
-    } else {
-        Err(GoldenError::violation(format!(
+    if !defines_test(&text, law) {
+        return Err(GoldenError::violation(format!(
             "{capability}: {law_file} defines no #[test] fn {law}"
-        )))
+        )));
     }
+    check_registration(repository, capability, law_file, law)
+}
+
+fn check_registration(
+    repository: &Corpus,
+    capability: &str,
+    law_file: &str,
+    law: &str,
+) -> Result<(), GoldenError> {
+    let root = law_registration::crate_root(law_file).ok_or_else(|| {
+        GoldenError::violation(format!(
+            "{capability}: law file {law_file} has no test crate"
+        ))
+    })?;
+    if law_registration::is_registered(repository, &root, law_file)? {
+        return Ok(());
+    }
+    Err(GoldenError::violation(format!(
+        "{capability}: {law_file} is not a module of test crate {root}, so {law} is never compiled"
+    )))
 }
 
 /// True when a line `fn <law>(`, after indentation, follows a `#[test]` line.
@@ -144,6 +164,9 @@ fn is_snake_case_identifier(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
+
+#[path = "capability_evidence/law_registration.rs"]
+mod law_registration;
 
 #[cfg(test)]
 #[path = "capability_evidence/tests.rs"]
