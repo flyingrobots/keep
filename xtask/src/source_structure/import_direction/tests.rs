@@ -6,7 +6,9 @@
 
 mod evasions;
 mod exception_list;
+mod module_placement;
 mod refusals;
+mod resolution_bounds;
 
 use std::collections::{BTreeMap, BTreeSet};
 

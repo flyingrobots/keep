@@ -79,3 +79,27 @@ fn groups_nested_past_the_depth_limit_are_refused() {
     let tree = format!("{}a{}", "{".repeat(17), "}".repeat(17));
     assert_eq!(leaves(&tree), Err(UseTreeError::TooDeep));
 }
+
+#[test]
+fn each_leaf_of_a_top_level_group_keeps_its_own_anchor() {
+    let anchors: Vec<(String, PathAnchor)> =
+        imports(&tokens("{::std::fmt, crate::a::B, ::keep::{C, D}}").unwrap_or_default())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|import| (import.path.segments.join("::"), import.path.anchor))
+            .collect();
+    assert_eq!(
+        anchors,
+        [
+            ("std::fmt".to_owned(), PathAnchor::ExternPrelude),
+            ("crate::a::B".to_owned(), PathAnchor::Scope),
+            ("keep::C".to_owned(), PathAnchor::ExternPrelude),
+            ("keep::D".to_owned(), PathAnchor::ExternPrelude),
+        ]
+    );
+}
+
+#[test]
+fn a_leading_separator_after_a_path_prefix_is_refused() {
+    assert_eq!(leaves("crate::{::a}"), Err(UseTreeError::Malformed));
+}

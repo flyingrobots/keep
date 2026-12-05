@@ -95,3 +95,11 @@ fn a_character_literal_broken_by_a_newline_is_refused() {
         })
     );
 }
+
+#[test]
+fn a_raw_lifetime_is_one_opaque_token_and_never_a_keyword() {
+    assert_eq!(
+        identifiers("fn f<'r#use>(x: &'r#use str) { 'r'; 'r#mod: loop {} }"),
+        ["fn", "f", "x", "str", "loop"]
+    );
+}
