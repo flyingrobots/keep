@@ -162,7 +162,7 @@ and gaps; a policy declaration is not an implemented gate.
 * Explain invariants, errors, allocation, blocking, I/O, verification, complexity, and durability implications.
 * Comments explain why, ordering, invariants, and recovery—not syntax.
 * Important public examples must compile as doctests.
-* Decisions affecting identity, format, durability, recovery, concurrency, GC, encryption, or public compatibility require a written decision record: a colocated rationale.md next to the concept for a decision scoped to one page, or a slugged ADR under docs/adr/ (never a bare number) for one that cuts across subsystems.
+* Decisions affecting identity, format, durability, recovery, concurrency, GC, encryption, or public compatibility require a written decision record: a colocated rationale.md next to the concept for a decision scoped to one page, or a numbered ADR with a descriptive slug under docs/adr/, NNNN-descriptive-slug.md, for one that cuts across subsystems. Take NNNN from the existing ADR sequence, not from a GitHub issue number; never a bare number, never a slug with no number.
 
 ## Pull Requests
 
