@@ -47,6 +47,11 @@ fn one_seed_names_exactly_one_content_set_and_history() -> TestResult {
 #[test]
 fn every_seed_visits_every_class_combination() -> TestResult {
     let every = StepShape::every().into_iter().collect::<BTreeSet<_>>();
+    assert_eq!(
+        every.len(),
+        219,
+        "the documented number of class combinations"
+    );
     for seed in SEEDS {
         let case = reference_case(seed)?;
         let visited = case
