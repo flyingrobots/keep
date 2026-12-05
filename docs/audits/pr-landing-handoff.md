@@ -1,5 +1,9 @@
 # Keep PR landing handoff — 2026-10-04
 
+> Superseded. PR #107 was closed unmerged on 2026-10-20 and its keepable work
+> landed separately. This page is kept as the record of that day and
+> its instructions no longer apply.
+
 The user has stopped for the day. The merge goal is PAUSED. Resume implementation only when the user asks to continue. This handoff records the state after publishing the disposition RED checkpoint; it is not a merge approval or a claim that the outstanding PRs are complete.
 
 ## Resume prompt

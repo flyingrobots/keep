@@ -10,6 +10,33 @@ The first-pass roadmap at commit
 `scope.tsv` records every original task, its original line, and its first-pass
 state. Originally unchecked tasks and feature-level checkboxes are excluded.
 
+## Status on 2026-12-04: a partial record, closed for new verdicts
+
+This directory is landed as a dated record. It is not a finished audit, and
+merging it certifies nothing beyond the verdicts it contains.
+
+- **Recorded:** 37 of the 64 tasks that stayed checked after the first pass
+  have a criterion verdict here. Each verdict holds only at the main revision
+  it names, all from early October 2026.
+- **Not audited, still checked (27):** T-13.2, T-13.3, T-13.4, T-15.1, T-15.2,
+  T-16.1, T-16.2, T-16.3, T-16.4, T-16.5, T-17.0, T-18.0, T-18.3, T-21.3,
+  T-22.1, T-22.1a, T-22.2, T-25.1, T-37.1, T-37.2, T-37.3, T-37.4, T-37.5,
+  T-37.6, T-38.1, T-38.2, and T-38.3. T-13.2 has two recorded findings and no
+  verdict.
+- **Not accounted, reopened (19):** T-01.2, T-14.1, T-17.1, T-17.2, T-17.3,
+  T-18.1, T-18.2, T-19.1, T-20.1, T-21.1, T-21.2, T-22.3, T-22.4, T-22.5,
+  T-23.1, T-24.1, T-24.2, T-24.3, and T-25.2.
+
+Main has changed under these verdicts. ADR-0010 moved Keep to one storage
+format and removed version 1 and migration, and the roadmap was replaced with
+one whose statuses were reconciled to main. A verdict that cites a version-1
+or migration path describes code that no longer exists. Treat each verdict as
+history, and recheck it against current main before relying on it.
+
+Issue #131 stays open and owns the 46 tasks above. The
+`pr-landing-evidence/107-integration` receipts beside this directory belong to
+PR #107, which was closed unmerged; its salvaged parts landed separately.
+
 The [foundation verdicts](foundations.md),
 [identity-layer and chunking verdicts](identity-layers-and-chunking.md), and
 [flat-layout verdicts](flat-layout.md), and
