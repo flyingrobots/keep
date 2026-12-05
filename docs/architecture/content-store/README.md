@@ -87,6 +87,84 @@ function taking a `DurableReconstructionReceipt`.
   anything is visible, the exact entry-limit refusal, and expected-identity
   mismatch.
 
+## The differential read law
+
+`tests/differential_read_histories.rs` applies one generated history of
+read operations, through `ContentReads` alone, to a `ReferenceStore` and to
+a `DurableSnapshot` that hold the same generated contents, and requires
+that a caller cannot tell the two apart at any step. Neither adapter is the
+oracle. A disagreement is a finding about the pair: the law reports both
+observations, the first divergent step by index, and a reduced history that
+still reproduces it. Do not make the law pass by excluding the observation
+that differs.
+
+Compared at every step:
+
+- the membership answer;
+- every byte the output accepted, on success and on refusal;
+- the receipt fields both adapters promise: target, exact layout identity,
+  requested range and emitted length;
+- the refusal, as a typed class with its payload: absent blob, absent
+  layout, range out of bounds (with the range and the target length), and
+  an output that stalled or failed (with the layout, the accepted length
+  and the kind of the caller's error).
+
+Before the history, the blob and layout identities the two adapters report
+for each content are required equal. After it, every stored content must
+still reconstruct to its source bytes on both, and every absent one must
+still be absent.
+
+Not compared, with the reason:
+
+| Excluded | Reason |
+| --- | --- |
+| `DurableView` on durable receipts | Evidence of the pinned catalog and retention head; it has no in-memory equivalent, and the durable read laws own it. |
+| Error types, their `Display` text and `source()` shape | The durable adapter boxes the domain errors by design; the class and payload are what a caller acts on. |
+| The message and inner value of an output error | They belong to the caller's writer; only the kind is compared. |
+| How an adapter partitions its `write` calls | The contract is the accepted prefix, which the generated outputs measure independently of call sizes. |
+| Time, allocation and I/O counts | Not observable through the port. |
+
+Nothing else is excluded. An error outside the shared classes (corruption,
+a missing chunk, a view that cannot be re-admitted, any membership failure)
+fails the law as unclassified, even when both adapters return it.
+
+The history is a function of a constant seed. Four seeds run; each
+generates five stored contents (empty, one byte, one chunk, multi-chunk,
+and a prefix of the multi-chunk content that shares its first chunk) and
+four real contents left out of both adapters. A history is 384 steps: each
+of the 219 lawful combinations of method, identity class (stored, absent,
+one text coordinate away from stored), range class (empty at the start,
+inside, at the end and past the end; interior; chunk-straddling; suffix;
+whole; ending or starting past the end; at the largest coordinate) and
+output behaviour (unbounded, stalling, failing), then 165 more that name a
+stored identity. The generator is in-repository code; no property-testing
+dependency is admitted.
+
+What the law cannot see:
+
+- Writes. No durable writer implements `ContentStaging`
+  ([#82](https://github.com/flyingrobots/keep/issues/82)), so the durable
+  store is built by `tests/support/populated_store.rs` from public
+  production entry points and only reads are differential. A divergence can
+  therefore come from that builder. Write histories are
+  [#274](https://github.com/flyingrobots/keep/issues/274).
+- Durable behaviour with no in-memory equivalent: opening, fencing,
+  namespace admission, recovery, and content that is catalogued but not
+  retained. Each is assessed through its own contract.
+- A blob with more than one committed layout: one storage profile is
+  registered, so every content has exactly one.
+- A misreading both adapters share. They use the same domain read cores
+  and the same identity derivation. `specified_read_examples.rs` in the
+  same target states sixteen outcomes from the contract and the source
+  bytes and requires them of both adapters; the per-adapter laws with
+  independent oracles remain necessary.
+
+The fault-detection laws in the same target show the comparison can fail:
+the reference store with one seeded fault (a range that loses its final
+byte under an unchanged receipt, an out-of-bounds range refused as absence,
+a blob matched by digest alone, an error outside the shared classes) is
+reported at the first step the fault affects and reduced to one step.
+
 ## Provenance
 
 This port was first written on the closed PR #107 branch
