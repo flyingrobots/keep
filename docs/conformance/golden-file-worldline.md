@@ -134,8 +134,8 @@ row whose file does not define that law as a `#[test]` function. The check is
 text-level: it proves the law is spelled in the named file, not that it
 compiles, runs or asserts what its name says; the test suites prove that.
 Moving an evidenced capability back to `declared-future`, or deleting or
-renaming one of its laws, therefore fails the check. A `required` row without
-evidence rows remains admitted.
+renaming one of its laws, therefore fails the check. A `required` capability
+with no evidence row is refused, so every `required` row names at least one law.
 
 `keep.verification.precise-refusal/v1` is `required` from #361 for exactly
 this evidence, through the public durable verification entry points over the
@@ -152,8 +152,11 @@ Worldline store holding state A and state B:
 - a removed selected segment is `Missing` naming that segment digest;
 - an unsupported depth is `Unsupported` with the exact supported set;
 - after each of those refusals the store's files are byte-identical;
-- `Ambiguous` is evidenced at the observation port, by
-  `collect_verification_view` over a scheduled fake source, because a
+- a Worldline view that moves between the store holding state A and the store
+  holding states A and B is `Ambiguous` with exactly those two observed
+  catalog and retention coordinates, decoded from the stores' own `HEAD` and
+  `retention/HEAD` bytes, and both stores stay byte-identical. The schedule is
+  replayed through `collect_verification_view` at the observation port: a
   filesystem view that keeps moving can only be produced by racing a writer,
   whose interleaving the public API cannot make deterministic.
 

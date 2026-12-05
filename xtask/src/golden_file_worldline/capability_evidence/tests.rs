@@ -179,3 +179,22 @@ fn the_repository_evidence_names_only_existing_laws() -> Result<(), GoldenError>
     let corpus = Corpus::open(repository.join("conformance/golden-file-worldline/v1"))?;
     check(&corpus, &Corpus::open(repository)?)
 }
+
+#[test]
+fn a_required_capability_without_evidence_rows_is_refused() -> Result<(), GoldenError> {
+    let tree = Tree::new(
+        "evidence-required-unevidenced",
+        "keep.example.required/v1\ttests/example_laws.rs\tan_existing_law\n",
+    )?;
+    tree.write(
+        "corpus/capabilities.tsv",
+        &format!("{CAPABILITIES}keep.example.unevidenced/v1\trequired\tM1\t3\tan unproved claim\n"),
+    )?;
+    assert_eq!(
+        violation(tree.check()),
+        Some(String::from(
+            "keep.example.unevidenced/v1: required capability has no evidence rows"
+        ))
+    );
+    Ok(())
+}

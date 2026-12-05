@@ -3,7 +3,8 @@
 //! `capability-evidence.tsv` names, for a capability, each test law that
 //! evidences it and the repository file that defines the law. The check is
 //! text-level: it proves a `#[test]` function of that name is spelled in that
-//! file, not that the law compiles, runs, or asserts what its name says.
+//! file, not that the law compiles, runs, or asserts what its name says. Every
+//! `required` capability must name at least one law.
 
 use std::collections::BTreeSet;
 
@@ -54,7 +55,18 @@ pub(super) fn check(corpus: &Corpus, repository: &Corpus) -> Result<(), GoldenEr
         }
         check_law(repository, capability, law_file, law)?;
     }
-    Ok(())
+    let evidenced: BTreeSet<&str> = seen
+        .iter()
+        .map(|(capability, _, _)| capability.as_str())
+        .collect();
+    let unevidenced = required
+        .iter()
+        .find(|capability| !evidenced.contains(capability.as_str()));
+    unevidenced.map_or(Ok(()), |capability| {
+        Err(GoldenError::violation(format!(
+            "{capability}: required capability has no evidence rows"
+        )))
+    })
 }
 
 fn required_capabilities(corpus: &Corpus) -> Result<BTreeSet<String>, GoldenError> {
