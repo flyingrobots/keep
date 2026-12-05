@@ -1,8 +1,14 @@
 //! Linux filesystem platform-profile laws.
 
-use super::{admit_linux_properties, linux_directory_coordinate};
+use std::io;
+
+use super::{
+    COORDINATE_FIELDS, admit_linux_properties, linux_directory_coordinate,
+    require_coordinate_fields,
+};
 use crate::adapters::filesystem_platform_profile::PROTOCOL_DIRECTORIES;
-use rustix::fs::{NFS_SUPER_MAGIC, StatVfsMountFlags};
+use crate::adapters::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
+use rustix::fs::{NFS_SUPER_MAGIC, StatVfsMountFlags, StatxFlags};
 
 const EXT4_SUPER_MAGIC: rustix::fs::FsWord = 0x0000_ef53;
 const EXT4_CASEFOLD_FLAG: u32 = 0x4000_0000;
@@ -18,21 +24,41 @@ fn the_read_only_mount_flag_constant_is_st_rdonly() {
 #[test]
 fn only_writable_case_sensitive_ext4_is_admitted() {
     assert!(admit_linux_properties(EXT4_SUPER_MAGIC, StatVfsMountFlags::empty(), 0).is_ok());
-    assert_unsupported(&admit_linux_properties(
-        EXT4_SUPER_MAGIC,
-        StatVfsMountFlags::empty(),
-        EXT4_CASEFOLD_FLAG,
-    ));
-    assert_unsupported(&admit_linux_properties(
-        EXT4_SUPER_MAGIC,
-        StatVfsMountFlags::RDONLY,
-        0,
-    ));
-    assert_unsupported(&admit_linux_properties(
-        NFS_SUPER_MAGIC,
-        StatVfsMountFlags::empty(),
-        0,
-    ));
+    assert_refused(
+        admit_linux_properties(
+            EXT4_SUPER_MAGIC,
+            StatVfsMountFlags::empty(),
+            EXT4_CASEFOLD_FLAG,
+        ),
+        Refusal::CaseFoldingDirectory {
+            inode_flags: EXT4_CASEFOLD_FLAG,
+        },
+    );
+    assert_refused(
+        admit_linux_properties(EXT4_SUPER_MAGIC, StatVfsMountFlags::RDONLY, 0),
+        Refusal::ReadOnlyMount,
+    );
+    assert_refused(
+        admit_linux_properties(NFS_SUPER_MAGIC, StatVfsMountFlags::empty(), 0),
+        Refusal::Ext4Required {
+            expected: i128::from(EXT4_SUPER_MAGIC),
+            observed: i128::from(NFS_SUPER_MAGIC),
+        },
+    );
+}
+
+#[test]
+fn a_statx_answer_without_the_mount_identity_refuses_with_both_masks() {
+    let observed = StatxFlags::BASIC_STATS.bits();
+
+    assert!(require_coordinate_fields(COORDINATE_FIELDS.bits()).is_ok());
+    assert_refused(
+        require_coordinate_fields(observed),
+        Refusal::CoordinateUnobserved {
+            required: COORDINATE_FIELDS.bits(),
+            observed,
+        },
+    );
 }
 
 #[test]
@@ -42,14 +68,19 @@ fn directory_coordinate_uses_linux_device_and_mount() {
     assert_eq!(identity.mount(), 41);
 }
 
-fn assert_unsupported(result: &std::io::Result<()>) {
-    assert!(matches!(
-        result,
-        Err(error)
-            if error.kind() == std::io::ErrorKind::Unsupported
-                && error.to_string()
-                    == "store namespace does not satisfy one local writable case-sensitive ext4 profile"
-    ));
+/// Oracle: a caller recovers the exact refusal and its evidence by downcasting
+/// the `io::Error` payload, never by reading its message.
+fn assert_refused(result: io::Result<()>, expected: Refusal) {
+    let observed = result.err().map(|error| {
+        (
+            error.kind(),
+            error
+                .get_ref()
+                .and_then(|payload| payload.downcast_ref::<Refusal>())
+                .copied(),
+        )
+    });
+    assert_eq!(observed, Some((io::ErrorKind::Unsupported, Some(expected))));
 }
 
 #[test]

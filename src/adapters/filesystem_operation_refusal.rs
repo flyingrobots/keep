@@ -1,5 +1,6 @@
 //! This module owns semantic refusals of local filesystem operations:
-//! pinned-entry identity, recovery-inventory bounds, and protocol names.
+//! pinned-entry identity, directory kind, recovery-inventory and namespace
+//! bounds, recovery-stage length, and protocol names.
 //!
 //! Each refusal travels as the payload of the `io::Error` its storage port
 //! returns, so callers recover it with `io::Error::get_ref` and
@@ -63,6 +64,25 @@ pub enum FilesystemOperationRefusal {
     RawNamesUnsupported,
     /// An internal protocol directory name has no first component.
     EmptyProtocolName,
+    /// A name opened for directory synchronization is not a directory.
+    SyncTargetNotDirectory {
+        /// Kind observed on the handle opened without following a symbolic link.
+        observed: FilesystemEntryKind,
+    },
+    /// A protocol entry name is not exactly one normal path component.
+    EntryNameNotOneComponent,
+    /// Counting the entries of a store namespace would overflow.
+    NamespaceEntryCountOverflow {
+        /// The count that could not be incremented.
+        observed: usize,
+    },
+    /// A recovery stage ended before its expected length was read.
+    RecoveryStageTruncated {
+        /// Length the stage was admitted with.
+        expected: u64,
+        /// Bytes read before the stage ended.
+        observed: u64,
+    },
 }
 
 impl fmt::Display for FilesystemOperationRefusal {
@@ -76,6 +96,12 @@ impl fmt::Display for FilesystemOperationRefusal {
             Self::InventoryCapacityOverflow { .. } => "recovery name capacity overflowed",
             Self::RawNamesUnsupported => "raw recovery entry names require a Unix platform",
             Self::EmptyProtocolName => "protocol directory name is empty",
+            Self::SyncTargetNotDirectory { .. } => "sync-capable target is not a directory",
+            Self::EntryNameNotOneComponent => "protocol entry must be one normal component",
+            Self::NamespaceEntryCountOverflow { .. } => "namespace entry count overflow",
+            Self::RecoveryStageTruncated { .. } => {
+                "recovery stage ended before the expected boundary"
+            }
         })
     }
 }

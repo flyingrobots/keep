@@ -49,17 +49,13 @@ struct LinuxDirectoryProperties {
 }
 
 fn linux_directory_properties(file: &std::fs::File) -> io::Result<LinuxDirectoryProperties> {
-    use rustix::fs::{AtFlags, StatxFlags, fstatfs, fstatvfs, ioctl_getflags, statx};
+    use rustix::fs::{AtFlags, fstatfs, fstatvfs, ioctl_getflags, statx};
 
     let filesystem = fstatfs(file)?;
     let mount = fstatvfs(file)?;
     let inode_flags = ioctl_getflags(file)?;
-    let required = StatxFlags::BASIC_STATS | StatxFlags::MNT_ID;
-    let status = statx(file, ".", AtFlags::empty(), required)?;
-    let observed = StatxFlags::from_bits_retain(status.stx_mask);
-    if !observed.contains(required) {
-        return Err(unsupported_linux_profile());
-    }
+    let status = statx(file, ".", AtFlags::empty(), COORDINATE_FIELDS)?;
+    require_coordinate_fields(status.stx_mask)?;
     Ok(LinuxDirectoryProperties {
         filesystem_type: filesystem.f_type,
         mount_flags: mount.f_flag,
@@ -68,6 +64,20 @@ fn linux_directory_properties(file: &std::fs::File) -> io::Result<LinuxDirectory
         device_minor: status.stx_dev_minor,
         mount_id: status.stx_mnt_id,
     })
+}
+
+/// The `statx` fields a directory coordinate is built from.
+const COORDINATE_FIELDS: rustix::fs::StatxFlags =
+    rustix::fs::StatxFlags::BASIC_STATS.union(rustix::fs::StatxFlags::MNT_ID);
+
+/// Refuses a `statx` answer that left a coordinate field unfilled.
+fn require_coordinate_fields(observed_mask: u32) -> io::Result<()> {
+    let observed = rustix::fs::StatxFlags::from_bits_retain(observed_mask);
+    if observed.contains(COORDINATE_FIELDS) {
+        Ok(())
+    } else {
+        Err(unsupported_linux_profile())
+    }
 }
 
 fn linux_directory_coordinate(

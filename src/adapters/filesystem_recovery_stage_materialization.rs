@@ -158,6 +158,7 @@ mod tests {
     use cap_std::fs::OpenOptions;
 
     use super::*;
+    use crate::adapters::FilesystemOperationRefusal as Refusal;
     use crate::adapters::filesystem_test_sandbox::TestDirectory;
 
     #[test]
@@ -202,6 +203,42 @@ mod tests {
                 source,
             } if expected.get() == 5 && source.kind() == std::io::ErrorKind::UnexpectedEof
         ));
+        drop(file);
+        sandbox.remove()?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_stage_shorter_than_admitted_refuses_with_both_lengths() -> Result<(), Box<dyn Error>> {
+        let sandbox = TestDirectory::create("stage-materialization-truncated")?;
+        let path = sandbox.path().join("stage.bin");
+        fs::write(&path, b"abc")?;
+        let mut file = open_for_tests(&path)?;
+        let refused = super::read_and_position(
+            &mut file,
+            RecoveryStage::Segment,
+            RecoveryStageLength::from_validated(5),
+        );
+        let Err(FilesystemRecoveryStageError::Materialize { source, .. }) = refused else {
+            return Err("a truncated stage did not refuse at materialization".into());
+        };
+
+        assert_eq!(
+            (
+                source.kind(),
+                source
+                    .get_ref()
+                    .and_then(|payload| payload.downcast_ref::<Refusal>())
+                    .copied()
+            ),
+            (
+                io::ErrorKind::UnexpectedEof,
+                Some(Refusal::RecoveryStageTruncated {
+                    expected: 5,
+                    observed: 3
+                })
+            )
+        );
         drop(file);
         sandbox.remove()?;
         Ok(())

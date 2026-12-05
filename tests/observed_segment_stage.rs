@@ -10,6 +10,8 @@
 mod byte_equivalence;
 #[path = "observed_segment_stage/durability_failure.rs"]
 mod durability_failure;
+#[path = "observed_segment_stage/observation_refusal.rs"]
+mod observation_refusal;
 #[path = "segment_filesystem_stage/sandbox.rs"]
 pub mod sandbox;
 mod support;
