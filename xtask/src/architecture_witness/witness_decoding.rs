@@ -80,7 +80,7 @@ fn admit(value: JsonValue) -> Result<ArchitectureWitness, WitnessDecodeError> {
             items(members.array("known_limitations")?, limitation)?,
         )?,
     };
-    Ok(ArchitectureWitness::new(
+    Ok(ArchitectureWitness::admit(
         checked_commit,
         &checker_version,
         policy,
@@ -133,6 +133,8 @@ fn exception(value: JsonValue) -> Result<ExceptionEntry, WitnessDecodeError> {
         &members.string("file")?,
         &members.string("name")?,
         &members.string("owner")?,
+        &members.string("retirement_issue")?,
+        &members.string("approving_adr")?,
     )?)
 }
 

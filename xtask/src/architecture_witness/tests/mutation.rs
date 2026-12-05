@@ -1,6 +1,47 @@
 //! This module owns single-field mutation of a golden fixture.
 
-use super::super::{ArchitectureWitness, WitnessDecodeError};
+use crate::protocol_admission::RelativePathError;
+
+use super::super::{
+    ArchitectureWitness, JsonKind, TextRefusal, WitnessDecodeError, WitnessError, WitnessField,
+    WitnessObject,
+};
+
+/// The refusal of a text field.
+pub(super) const fn text(field: WitnessField, refusal: TextRefusal) -> WitnessDecodeError {
+    WitnessDecodeError::Invalid(WitnessError::Text { field, refusal })
+}
+
+/// The refusal of a path field.
+pub(super) const fn path(field: WitnessField, refusal: RelativePathError) -> WitnessDecodeError {
+    WitnessDecodeError::Invalid(WitnessError::Path { field, refusal })
+}
+
+/// The refusal of a member of the wrong kind.
+pub(super) const fn wrong_kind(
+    object: WitnessObject,
+    member: &'static str,
+    expected: JsonKind,
+) -> WitnessDecodeError {
+    WitnessDecodeError::WrongKind {
+        object,
+        member: Some(member),
+        expected,
+    }
+}
+
+/// The refusal of an absent member.
+pub(super) const fn missing(object: WitnessObject, name: &'static str) -> WitnessDecodeError {
+    WitnessDecodeError::MissingMember { object, name }
+}
+
+/// The refusal of a member the version does not define.
+pub(super) fn unknown(object: WitnessObject, name: &str) -> WitnessDecodeError {
+    WitnessDecodeError::UnknownMember {
+        object,
+        name: name.to_owned(),
+    }
+}
 
 /// A replacement of bytes that occur exactly once in a fixture.
 pub(super) struct Swap {

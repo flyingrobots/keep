@@ -17,7 +17,9 @@ use xtask::architecture_witness::{
 use super::super::crate_modules::MODULE_LOAD_BUDGET;
 use super::super::name_resolution::{RESOLUTION_DEPTH_LIMIT, RESOLUTION_LOOKUP_BUDGET};
 use super::super::use_tree::EXPANDED_SEGMENT_LIMIT;
-use super::super::{ADAPTER_MODULE, CRATE_SOURCE_PREFIX, GOVERNED_MODULES, SOURCE_BYTE_LIMIT};
+use super::super::{
+    ADAPTER_MODULE, CRATE_ROOT_FILE, CRATE_SOURCE_PREFIX, GOVERNED_MODULES, SOURCE_BYTE_LIMIT,
+};
 use crate::source_structure::exception_ratchet::EXCEPTION_CEILING;
 use crate::source_structure::exception_register::ARCHITECTURAL_EXCEPTIONS;
 
@@ -37,12 +39,15 @@ fn resolver_policy() -> Result<ArchitecturePolicy, Box<dyn Error>> {
             entry.scope.file,
             entry.scope.name,
             entry.owner,
+            entry.retirement_issue,
+            entry.approving_adr,
         )?);
     }
     Ok(ArchitecturePolicy::new(PolicyParts {
         mechanism: MECHANISM,
         rule_version: RULE_VERSION,
         source_prefix: CRATE_SOURCE_PREFIX,
+        crate_root_file: CRATE_ROOT_FILE,
         adapter_module: ADAPTER_MODULE,
         governed_modules: &GOVERNED_MODULES,
         exceptions,

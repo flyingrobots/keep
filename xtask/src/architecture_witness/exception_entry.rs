@@ -1,50 +1,88 @@
-//! This module owns one entry of the import-direction exception register.
+//! This module owns one entry of the architectural exception register as a
+//! witness and a policy carry it.
 
 use super::witness_error::{WitnessError, WitnessField};
 use super::witness_text;
 
-/// An adapter-owned name a governed file is allowed to name, and its owner.
+/// One file allowed to write one adapter-owned name, with who answers for
+/// it, what retires it and which decision record approves it.
 ///
-/// The same shape serves the register a policy holds and the entries a
-/// check used. Entries order by file, then name, then owner, as UTF-8
-/// bytes. That is the order of the `exceptions_used` array.
+/// The fields and their names are the register's. The register's free-text
+/// rationale is not carried: the decision record the entry cites is the
+/// durable statement of why. This type bounds each field; the register's
+/// own law holds the owner to a login, the issue to `owner/repo#N` and the
+/// record to a path under `docs/adr/`.
+///
+/// Entries order by file, then name, then the remaining fields, as UTF-8
+/// bytes. A register and a witness hold at most one entry for one file and
+/// name, so file and name alone decide the order of any admitted list.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ExceptionEntry {
     file: String,
     name: String,
     owner: String,
+    retirement_issue: String,
+    approving_adr: String,
 }
 
 impl ExceptionEntry {
-    /// Admits the importing file, the name it writes and the owning issue.
+    /// Admits the scope's file and name, the owner, the retirement issue
+    /// and the approving decision record.
     ///
     /// # Errors
     ///
-    /// Returns [`WitnessError`] when the file is not a bounded
-    /// repository-relative path or the name or owner is not bounded text.
-    pub fn new(file: &str, name: &str, owner: &str) -> Result<Self, WitnessError> {
+    /// Returns [`WitnessError`] when the file or the decision record is not
+    /// a bounded repository-relative path, or another field is not bounded
+    /// text.
+    pub fn new(
+        file: &str,
+        name: &str,
+        owner: &str,
+        retirement_issue: &str,
+        approving_adr: &str,
+    ) -> Result<Self, WitnessError> {
         Ok(Self {
             file: witness_text::source_path(WitnessField::ExceptionFile, file)?,
             name: witness_text::name(WitnessField::ExceptionName, name)?,
             owner: witness_text::name(WitnessField::ExceptionOwner, owner)?,
+            retirement_issue: witness_text::name(
+                WitnessField::ExceptionRetirementIssue,
+                retirement_issue,
+            )?,
+            approving_adr: witness_text::source_path(
+                WitnessField::ExceptionApprovingAdr,
+                approving_adr,
+            )?,
         })
     }
 
-    /// Repository-relative path of the importing file.
+    /// Repository-relative path of the one file the exception covers.
     #[must_use]
     pub fn file(&self) -> &str {
         &self.file
     }
 
-    /// The adapter-owned name as the file writes it.
+    /// The one adapter-owned name the file may write.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The issue that retires the exception.
+    /// The GitHub login of the maintainer who answers for the exception.
     #[must_use]
     pub fn owner(&self) -> &str {
         &self.owner
+    }
+
+    /// The issue that removes the exception, written `owner/repo#N`.
+    #[must_use]
+    pub fn retirement_issue(&self) -> &str {
+        &self.retirement_issue
+    }
+
+    /// Repository-relative path of the decision record that approves it.
+    #[must_use]
+    pub fn approving_adr(&self) -> &str {
+        &self.approving_adr
     }
 }

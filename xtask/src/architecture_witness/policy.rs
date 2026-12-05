@@ -43,6 +43,8 @@ pub struct PolicyParts<'parts> {
     pub rule_version: u32,
     /// The directory prefix of the sources the law reads.
     pub source_prefix: &'parts str,
+    /// The file whose `mod` declarations root the module tree the law reads.
+    pub crate_root_file: &'parts str,
     /// The top-level module whose items no governed module may name.
     pub adapter_module: &'parts str,
     /// The top-level modules held to the law, in any order.
@@ -81,6 +83,8 @@ impl ArchitecturePolicy {
         }
         let source_prefix =
             witness_text::name(WitnessField::PolicySourcePrefix, parts.source_prefix)?;
+        let _crate_root_file =
+            witness_text::source_path(WitnessField::PolicyCrateRootFile, parts.crate_root_file)?;
         let adapter_module =
             witness_text::identifier(WitnessField::PolicyAdapterModule, parts.adapter_module)?;
         let mechanism = witness_text::name(WitnessField::Mechanism, parts.mechanism)?;
@@ -94,12 +98,7 @@ impl ArchitecturePolicy {
             preimage.text(module)?;
         }
         preimage.unsigned_32(parts.exception_ceiling);
-        preimage.count(parts.exceptions.len())?;
-        for entry in &parts.exceptions {
-            preimage.text(entry.file())?;
-            preimage.text(entry.name())?;
-            preimage.text(entry.owner())?;
-        }
+        preimage.register(&parts.exceptions)?;
         preimage.bounds(parts.bounds);
         let digest = PolicyDigest::from_bytes(*blake3::hash(&preimage.0).as_bytes());
         Ok(Self {
@@ -167,6 +166,18 @@ impl Preimage {
     fn text(&mut self, text: &str) -> Result<(), PolicyError> {
         self.count(text.len())?;
         self.0.extend_from_slice(text.as_bytes());
+        Ok(())
+    }
+
+    /// Writes the register: a count, then each entry's five fields, in the
+    /// set's ascending order.
+    fn register(&mut self, entries: &BTreeSet<ExceptionEntry>) -> Result<(), PolicyError> {
+        self.count(entries.len())?;
+        for entry in entries {
+            self.text(entry.file())?;
+            self.text(entry.name())?;
+            self.text(entry.owner())?;
+        }
         Ok(())
     }
 

@@ -118,8 +118,15 @@ impl Generator {
             let violation = Violation::new(&self.path()?, &self.name()?)?;
             findings.violations.insert(violation);
         }
-        for _ in 0..self.below(3) {
-            let entry = ExceptionEntry::new(&self.path()?, &self.name()?, &self.name()?)?;
+        // Each entry's file starts with its index, so no two share a scope.
+        for index in 0..self.below(3) {
+            let entry = ExceptionEntry::new(
+                &format!("e{index}/{}", self.path()?),
+                &self.name()?,
+                &self.name()?,
+                &self.name()?,
+                &self.path()?,
+            )?;
             findings.exceptions_used.insert(entry);
         }
         for _ in 0..self.below(3) {
@@ -134,16 +141,19 @@ impl Generator {
     }
 
     fn witness(&mut self) -> Result<ArchitectureWitness, Box<dyn Error>> {
+        let findings = self.findings()?;
         let policy = ArchitecturePolicy::new(PolicyParts {
             governed_modules: self.pick(&GOVERNED)?,
             rule_version: u32::try_from(self.next() >> 32)?,
+            exceptions: findings.exceptions_used.clone(),
+            exception_ceiling: u32::try_from(findings.exceptions_used.len())?,
             ..main_parts()
         })?;
         Ok(ArchitectureWitness::new(
             self.commit()?,
             &self.name()?,
-            policy.claim().clone(),
-            self.findings()?,
+            &policy,
+            findings,
         )?)
     }
 }

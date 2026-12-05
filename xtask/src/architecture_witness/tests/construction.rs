@@ -54,7 +54,13 @@ fn a_violation_name_over_its_bound_is_refused() {
 #[test]
 fn an_exception_path_with_a_current_directory_segment_is_refused() {
     assert_eq!(
-        ExceptionEntry::new("src/./store.rs", "Catalog", "#1"),
+        ExceptionEntry::new(
+            "src/./store.rs",
+            "Catalog",
+            "o",
+            "o/r#1",
+            "docs/adr/0001-a.md"
+        ),
         Err(WitnessError::Path {
             field: WitnessField::ExceptionFile,
             refusal: RelativePathError::DotSegment
@@ -126,7 +132,7 @@ fn witness_near_the_bound(
     Ok(ArchitectureWitness::new(
         CheckedCommit::new(FIXTURE_COMMIT, TreeState::Clean)?,
         &"7".repeat(version_length),
-        policy.claim().clone(),
+        &policy,
         WitnessFindings {
             violations,
             ..WitnessFindings::default()

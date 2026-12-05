@@ -6,6 +6,8 @@ use super::WITNESS_MAXIMUM_BYTES;
 use super::checked_commit::CheckedCommit;
 use super::exception_entry::ExceptionEntry;
 use super::known_limitation::KnownLimitation;
+#[cfg(feature = "repository-tasks")]
+use super::policy::ArchitecturePolicy;
 use super::policy_claim::PolicyClaim;
 use super::violation::Violation;
 use super::witness_encoding;
@@ -30,6 +32,11 @@ pub struct WitnessFindings {
 ///
 /// A witness exists only for a check that ran to a verdict. A check that
 /// refused its input has no witness in this version.
+///
+/// A witness is built from a policy, which computes the digest, or decoded
+/// from bytes, which only carry one. A decoded witness's policy claim cannot
+/// be used to build another witness: the one public constructor takes the
+/// policy itself.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[must_use]
 pub struct ArchitectureWitness {
@@ -40,16 +47,36 @@ pub struct ArchitectureWitness {
 }
 
 impl ArchitectureWitness {
-    /// Admits a witness whose canonical encoding fits the record's bound.
+    /// Admits a witness of a check held to `policy`.
     ///
     /// Allocates the encoding once to measure it.
     ///
     /// # Errors
     ///
-    /// Returns [`WitnessError::Text`] when the checker version is not
-    /// bounded text and [`WitnessError::EncodedTooLarge`] when the encoding
-    /// would exceed [`WITNESS_MAXIMUM_BYTES`].
+    /// Returns [`WitnessError::ExceptionNotInRegister`] when an exception
+    /// used is not an entry of the policy's register, and every refusal of
+    /// a decoded witness: [`WitnessError::Text`] for a checker version that
+    /// is not bounded text, [`WitnessError::ExceptionScopeRepeated`] for two
+    /// exceptions with one file and name, and
+    /// [`WitnessError::EncodedTooLarge`] for an encoding over
+    /// [`WITNESS_MAXIMUM_BYTES`].
+    #[cfg(feature = "repository-tasks")]
     pub fn new(
+        checked_commit: CheckedCommit,
+        checker_version: &str,
+        policy: &ArchitecturePolicy,
+        findings: WitnessFindings,
+    ) -> Result<Self, WitnessError> {
+        Self::admit(
+            checked_commit,
+            checker_version,
+            policy.claim().clone(),
+            findings,
+        )
+    }
+
+    /// Admits a witness whose policy claim is computed or decoded.
+    pub(super) fn admit(
         checked_commit: CheckedCommit,
         checker_version: &str,
         policy: PolicyClaim,
@@ -89,6 +116,9 @@ impl ArchitectureWitness {
     }
 
     /// The mechanism, rule version, governed modules and policy digest.
+    ///
+    /// For a decoded witness the digest is a claim the decoder did not
+    /// verify.
     pub const fn policy(&self) -> &PolicyClaim {
         &self.policy
     }

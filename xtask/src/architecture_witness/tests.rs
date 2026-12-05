@@ -7,12 +7,17 @@
 
 mod canonical_json_refusals;
 mod construction;
-mod corruption;
+mod control_escapes;
+mod finding_corruption;
 mod golden;
+mod member_corruption;
 mod mutation;
 mod policy_digest;
+mod policy_input_mutation;
+mod register_agreement;
 mod schema_agreement;
 mod stability;
+mod text_alphabet;
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -30,6 +35,8 @@ const VIOLATION: &[u8] =
     include_bytes!("../../../conformance/architecture-witness/v1/violation.witness.json");
 const EXCEPTION: &[u8] =
     include_bytes!("../../../conformance/architecture-witness/v1/exception.witness.json");
+const ESCAPED: &[u8] =
+    include_bytes!("../../../conformance/architecture-witness/v1/escaped.witness.json");
 const ZOO_MANIFEST: &str = include_str!("../../../conformance/architecture-zoo/v1/manifest.tsv");
 /// The commit every fixture names: `origin/main` when the record was defined.
 const FIXTURE_COMMIT: &str = "99f8084eda4512cf0bcab6a95faffc339dd5cfe2";
@@ -40,6 +47,7 @@ const fn main_parts() -> PolicyParts<'static> {
         mechanism: "keep.import-direction.resolver",
         rule_version: 1,
         source_prefix: "src/",
+        crate_root_file: "src/lib.rs",
         adapter_module: "adapters",
         governed_modules: &["authenticated_read", "pipeline", "store"],
         exceptions: BTreeSet::new(),
@@ -59,7 +67,9 @@ fn fixture_exception() -> Result<ExceptionEntry, Box<dyn Error>> {
     Ok(ExceptionEntry::new(
         "src/store/reference_port_tests.rs",
         "ReferenceStore",
-        "#255",
+        "flyingrobots",
+        "flyingrobots/keep#255",
+        "docs/adr/0004-hexagonal-boundary-architecture.md",
     )?)
 }
 
@@ -95,53 +105,67 @@ fn zoo_limitations() -> Result<BTreeSet<KnownLimitation>, Box<dyn Error>> {
     Ok(limitations)
 }
 
-/// A resolver witness over the fixture commit with the zoo's limitations.
-fn resolver_witness(
+/// A witness over the fixture commit, held to the policy `parts` state.
+fn witness(
     tree: TreeState,
+    checker_version: &str,
     parts: PolicyParts<'_>,
-    violations: BTreeSet<Violation>,
-    exceptions_used: BTreeSet<ExceptionEntry>,
+    findings: WitnessFindings,
 ) -> Result<ArchitectureWitness, Box<dyn Error>> {
-    let policy = ArchitecturePolicy::new(parts)?;
     Ok(ArchitectureWitness::new(
         CheckedCommit::new(FIXTURE_COMMIT, tree)?,
-        "0.0.0",
-        policy.claim().clone(),
-        WitnessFindings {
-            violations,
-            exceptions_used,
-            known_limitations: zoo_limitations()?,
-        },
+        checker_version,
+        &ArchitecturePolicy::new(parts)?,
+        findings,
     )?)
 }
 
 fn clean_witness() -> Result<ArchitectureWitness, Box<dyn Error>> {
-    resolver_witness(
-        TreeState::Clean,
-        main_parts(),
-        BTreeSet::new(),
-        BTreeSet::new(),
-    )
+    let findings = WitnessFindings {
+        known_limitations: zoo_limitations()?,
+        ..WitnessFindings::default()
+    };
+    witness(TreeState::Clean, "0.0.0", main_parts(), findings)
 }
 
 fn violation_witness() -> Result<ArchitectureWitness, Box<dyn Error>> {
-    let violations = BTreeSet::from([
-        Violation::new("src/store/na\u{ef}ve_index.rs", "SegmentHeader")?,
-        Violation::new("src/pipeline/sink.rs", "*")?,
-    ]);
-    resolver_witness(
-        TreeState::Modified,
-        main_parts(),
-        violations,
-        BTreeSet::new(),
-    )
+    let findings = WitnessFindings {
+        violations: BTreeSet::from([
+            Violation::new("src/store/na\u{ef}ve_index.rs", "SegmentHeader")?,
+            Violation::new("src/pipeline/sink.rs", "*")?,
+        ]),
+        known_limitations: zoo_limitations()?,
+        ..WitnessFindings::default()
+    };
+    witness(TreeState::Modified, "0.0.0", main_parts(), findings)
 }
 
 fn exception_witness() -> Result<ArchitectureWitness, Box<dyn Error>> {
-    resolver_witness(
+    let findings = WitnessFindings {
+        exceptions_used: BTreeSet::from([fixture_exception()?]),
+        known_limitations: zoo_limitations()?,
+        ..WitnessFindings::default()
+    };
+    witness(TreeState::Clean, "0.0.0", exception_parts()?, findings)
+}
+
+/// The witness whose strings need escapes and whose two last names sort one
+/// way as UTF-8 bytes and the other way as UTF-16 code units: U+FF5E is
+/// `EF BD 9E` and `FF5E`, U+1F600 is `F0 9F 98 80` and `D83D DE00`. The
+/// record's array order is by UTF-8 bytes, so U+FF5E comes first.
+fn escaped_witness() -> Result<ArchitectureWitness, Box<dyn Error>> {
+    let findings = WitnessFindings {
+        violations: BTreeSet::from([
+            Violation::new("src/store/order.rs", "\u{1f600}")?,
+            Violation::new("src/store/order.rs", "\u{ff5e}")?,
+            Violation::new("src/store/na\u{ef}ve.rs", "a\"b\\c")?,
+        ]),
+        ..WitnessFindings::default()
+    };
+    witness(
         TreeState::Clean,
-        exception_parts()?,
-        BTreeSet::new(),
-        BTreeSet::from([fixture_exception()?]),
+        "0.0.0+\"local\"\\build",
+        main_parts(),
+        findings,
     )
 }

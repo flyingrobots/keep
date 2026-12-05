@@ -20,6 +20,10 @@ pub enum WitnessField {
     ExceptionName,
     /// `exceptions_used[].owner`.
     ExceptionOwner,
+    /// `exceptions_used[].retirement_issue`.
+    ExceptionRetirementIssue,
+    /// `exceptions_used[].approving_adr`.
+    ExceptionApprovingAdr,
     /// `governed_modules`.
     GovernedModules,
     /// `known_limitations`.
@@ -34,6 +38,8 @@ pub enum WitnessField {
     PolicyDigest,
     /// The policy's adapter module name, which only the preimage carries.
     PolicyAdapterModule,
+    /// The policy's crate root file, which only the preimage carries.
+    PolicyCrateRootFile,
     /// The policy's source prefix, which only the preimage carries.
     PolicySourcePrefix,
     /// `violations`.
@@ -56,7 +62,8 @@ pub enum TextRefusal {
         /// The observed length in bytes.
         observed: usize,
     },
-    /// The value contains a control character, U+0000 to U+001F or U+007F.
+    /// The value contains a control character: one of U+0000 to U+001F or
+    /// U+007F to U+009F. The set is the format's own and is written out.
     ControlCharacter,
     /// The value is not an ASCII Rust identifier.
     NotIdentifier,
@@ -95,6 +102,20 @@ pub enum WitnessError {
         /// The length the encoding would have.
         observed: usize,
     },
+    /// Two entries cover one file and name.
+    ExceptionScopeRepeated {
+        /// The file both entries cover.
+        file: String,
+        /// The name both entries cover.
+        name: String,
+    },
+    /// A witness says a check used an entry its policy's register lacks.
+    ExceptionNotInRegister {
+        /// The file the entry covers.
+        file: String,
+        /// The name the entry covers.
+        name: String,
+    },
 }
 
 impl fmt::Display for WitnessError {
@@ -113,6 +134,14 @@ impl fmt::Display for WitnessError {
                 formatter,
                 "witness encoding of {observed} bytes exceeds {maximum} bytes"
             ),
+            Self::ExceptionScopeRepeated { file, name } => write!(
+                formatter,
+                "two exception entries cover {name:?} in {file:?}"
+            ),
+            Self::ExceptionNotInRegister { file, name } => write!(
+                formatter,
+                "the exception for {name:?} in {file:?} is not in the policy's register"
+            ),
         }
     }
 }
@@ -121,7 +150,7 @@ impl Error for WitnessError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Path { refusal, .. } => Some(refusal),
-            Self::Text { .. } | Self::GovernedModulesEmpty | Self::EncodedTooLarge { .. } => None,
+            _ => None,
         }
     }
 }

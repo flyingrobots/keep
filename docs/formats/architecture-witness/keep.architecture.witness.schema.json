@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://flyingrobots.dev/keep/schemas/keep.architecture.witness/1.0.0",
   "title": "Keep Architecture Witness",
-  "description": "What one run of Keep's import-direction check examined: the checked commit, the policy it was held to, the mechanism that held it, and what that mechanism found. The record is the line's value; its bytes follow the canonical JSON profile keep.architecture.witness.json/v1.",
+  "description": "What one run of Keep's import-direction check examined: the checked commit, the policy it was held to, the mechanism that held it, and what that mechanism found. The record is the line's value; its bytes follow the canonical JSON profile keep.architecture.witness.json/v1. Every maxLength here counts characters, as JSON Schema defines it, while the Keep decoder bounds the same fields in UTF-8 bytes; the decoder governs, so a string of non-ASCII characters can satisfy this schema and still be refused. This schema is documentation: the format page and the decoder define the record.",
   "type": "object",
   "required": ["event", "t", "seq", "run", "value", "_schema"],
   "properties": {
@@ -51,15 +51,17 @@
           "maxLength": 255
         },
         "exceptions_used": {
-          "description": "Register entries that admitted a name the check observed, ascending by file, name, then owner as UTF-8 bytes, with no repeats.",
+          "description": "Entries of the architectural exception register that admitted a name the check observed, ascending by file, then name, as UTF-8 bytes, with at most one entry for one file and name. The members are the register's fields under the register's names; the register's rationale is not carried.",
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["file", "name", "owner"],
+            "required": ["approving_adr", "file", "name", "owner", "retirement_issue"],
             "properties": {
+              "approving_adr": { "type": "string", "minLength": 1, "maxLength": 1024 },
               "file": { "type": "string", "minLength": 1, "maxLength": 1024 },
               "name": { "type": "string", "minLength": 1, "maxLength": 255 },
-              "owner": { "type": "string", "minLength": 1, "maxLength": 255 }
+              "owner": { "type": "string", "minLength": 1, "maxLength": 255 },
+              "retirement_issue": { "type": "string", "minLength": 1, "maxLength": 255 }
             }
           }
         },

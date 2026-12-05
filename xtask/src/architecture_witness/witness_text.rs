@@ -9,7 +9,17 @@ pub(super) const PATH_MAXIMUM_BYTES: usize = 1_024;
 /// The longest name, identifier or version a witness carries, in bytes.
 pub(super) const NAME_MAXIMUM_BYTES: usize = 255;
 
-/// Admits non-empty text of at most `maximum` bytes with no control character.
+/// Whether no witness text may hold `character`: U+0000 to U+001F and
+/// U+007F to U+009F.
+///
+/// The set is written out. It is the format's and does not follow a
+/// library's or a Unicode version's definition of a control character.
+const fn is_refused_control(character: char) -> bool {
+    matches!(character, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}')
+}
+
+/// Admits non-empty text of at most `maximum` bytes with no refused control
+/// character.
 pub(super) fn bounded(
     field: WitnessField,
     value: &str,
@@ -22,7 +32,7 @@ pub(super) fn bounded(
             maximum,
             observed: value.len(),
         }
-    } else if value.chars().any(char::is_control) {
+    } else if value.chars().any(is_refused_control) {
         TextRefusal::ControlCharacter
     } else {
         return Ok(value.to_owned());
