@@ -44,6 +44,8 @@ oracles for issues #16 and #17.
 - `transitions.tsv` assigns one stable crash-point identifier to every
   segment, catalog, head, and stage-discard transition and records its pre-state, interrupted-state
   classification, post-state, and recovery posture.
+- `mutations.tsv` is the field-mutation ledger described in
+  [Mutation ledger](#mutation-ledger).
 - `ORIGIN.md` records construction and review provenance.
 
 Hexadecimal fixture files contain one lowercase hexadecimal encoding of the
@@ -85,6 +87,104 @@ the fixed-width records from the normative tables and recomputes every
 domain-separated digest. Production segment codecs consume these bytes.
 Future catalog and publication-head codecs must do the same; no production
 codec may replace or regenerate the corpus silently.
+
+## Mutation ledger
+
+`mutations.tsv` is the field-mutation ledger, schema
+`keep.segment-store-mutations/v1`. Each row names one byte mutation of one
+durable record in a frozen fixture and the exact typed refusal that mutation
+must produce. The table is the oracle: `tests/segment_store_mutations.rs`
+applies every row through `AdmittedSegment::decode`, and
+`tests/segment_header/mutation_laws.rs` applies every `segment-header` row
+through `SegmentHeader::decode`. Neither law derives an expected value from
+production code, and each fails, naming the row's `case`, when a mutation is
+admitted or refused differently. Both laws also count the executed rows
+against the raw data lines, so a row the parser drops fails the law.
+
+The ledger currently covers one record kind, the segment header. Rows for the
+sealed segment, catalog, publication head, format marker, retention records
+and GC retirement records are separate tasks (#350 to #355). The ledger is not
+yet admitted by `cargo xtask conformance-check` (#356).
+
+### Layout
+
+The ledger follows the layout corpus's `mutations.tsv`
+(`conformance/layout/v1`): a schema line, a column line, then one
+tab-separated row per mutation with the same `offset`, `span_length`,
+`parameter`, `operation` and `checksum_posture` meanings. It adds `record`,
+because one segment-store fixture holds several durable records, and names its
+base by fixture file in `base_fixture`. Each later record kind adds rows to
+this one file and one `record` value, rather than a file per record, so one
+parser, one sort rule and one duplicate check cover the whole corpus. The test
+harness keeps one file per concern under `tests/segment_store_mutations/`:
+the ledger parser (`mutation_ledger.rs`, `mutation_ledger_row.rs`), the
+mutation recipes (`mutation_recipe.rs`) and the outcome renderer
+(`segment_header_outcome.rs`).
+
+### Columns
+
+<!-- markdownlint-disable MD013 -->
+
+| Column | Meaning |
+| --- | --- |
+| `case` | Stable unique row name, prefixed by its record. |
+| `record` | The durable record mutated. Only `segment-header` (bytes 0 to 63) exists. |
+| `base_fixture` | The frozen fixture file in this directory: `empty-segment.hex` or `one-zero-segment.hex`. |
+| `operation` | `replace-v1` replaces the span with `parameter`; `xor-v1` XORs the span with `parameter`. |
+| `offset` | Canonical decimal byte offset of the span in the fixture. |
+| `span_length` | Canonical decimal span width; it equals the decoded `parameter` width and the span stays inside `record`. |
+| `parameter` | Lowercase hexadecimal operand. |
+| `checksum_posture` | See below. |
+| `expected_outcome` | The exact refusal, rendered as below. |
+| `stage` | The decoder's documented check stage, see below. |
+| `requirement` | The requirement the row evidences. |
+
+<!-- markdownlint-enable MD013 -->
+
+Rows are sorted by `case` within `record` (bytewise), and `case` never
+repeats. The harness's parser refuses a duplicate `case`, an unsorted row, an
+unknown value in a closed column, a noncanonical integer, a parameter whose
+width differs from `span_length`, and a span outside its record, each with a
+typed error.
+
+`expected_outcome` is `<record>.<variant>(<field>=<value>,...)`: the
+`SegmentHeaderError` variant in kebab case with every field in declaration
+order, integers in canonical decimal and byte arrays in lowercase hexadecimal.
+Through `AdmittedSegment::decode` the same text names the enclosing
+`SegmentReadError::Header` refusal. The renderer matches every variant and
+binds every field, so a new variant or field does not compile until the
+ledger can name it.
+
+### Checksum postures
+
+- `preserve-v1` leaves every checksum and digest byte unchanged, so the
+  mutated segment carries a stale segment digest and seal checksum.
+- `recompute-v1` recomputes the segment digest and seal checksum over the
+  mutated bytes with the independent test oracle
+  (`tests/segment/format_oracle.rs`), keeping the fixture's record count, so
+  the field check, not the seal, decides the result.
+
+The segment header has no checksum of its own; the seal binds it. The decoder
+admits the header before the seal, so a header row produces the same refusal
+under either posture. The `flags-low-bit` pair holds that fact, and the
+`flags-high-bit-resealed` row is a mutation that only the header check can
+refuse.
+
+### Stages
+
+`stage` names the decoder's documented check stage at which the refusal
+occurs, using the four values the archived #107 ledger used:
+
+- `framing`: fixed-width structure, magic, version, flags, lengths, bounds,
+  algorithms and reserved bytes;
+- `checksum`: a record checksum, segment digest or seal checksum disagrees;
+- `identity`: a logical identity disagrees with the bytes it names; and
+- `binding`: a cross-record binding, such as a catalog entry against its
+  record or a head against its catalog, disagrees.
+
+Every segment-header row is `framing`. How a verification refusal names its
+failed stage is undecided (#359); that decision maps these values onto its
+vocabulary, and any change to them is a new schema version.
 
 ## Transition protocol
 
