@@ -8,7 +8,11 @@
 
 use std::error::Error;
 
-use keep::{RecoveryStage, execute_recovery_stage_completion};
+use keep::{
+    RecoveryStage, RecoveryStageCompletionError, RecoveryStageCompletionPool,
+    RecoveryStageCompletionStorageError, RecoveryStageDiscardOutcome,
+    RecoveryStageDiscardStorageError, RecoveryStagePoolOutcome, execute_recovery_stage_completion,
+};
 
 use super::storage_double::StageCompletionDouble;
 use super::{SEGMENT_HEX, completion_request, fixture};
@@ -25,6 +29,17 @@ fn staging_sync_failure_reports_the_removal_this_invocation_performed() -> Resul
         .err()
         .ok_or("injected staging synchronization failure was ignored")?;
 
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageCompletionError::SynchronizeStaging {
+                stage: RecoveryStage::Segment,
+                outcome: RecoveryStageDiscardOutcome::Removed,
+                ..
+            }
+        ),
+        "typed removal outcome must survive the failed sync, got {error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "failed to synchronize staging after current.seg Removed (durability unconfirmed): \
@@ -45,6 +60,17 @@ fn staging_sync_failure_on_an_absent_retry_claims_no_removal() -> Result<(), Box
         .err()
         .ok_or("injected staging synchronization failure was ignored")?;
 
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageCompletionError::SynchronizeStaging {
+                stage: RecoveryStage::Segment,
+                outcome: RecoveryStageDiscardOutcome::AlreadyAbsent,
+                ..
+            }
+        ),
+        "typed absent-retry outcome must survive the failed sync, got {error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "failed to synchronize staging after current.seg AlreadyAbsent (durability unconfirmed): \
@@ -65,6 +91,17 @@ fn pool_sync_failure_reports_the_link_this_invocation_performed() -> Result<(), 
         .err()
         .ok_or("injected pool synchronization failure was ignored")?;
 
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageCompletionError::SynchronizePool {
+                pool: RecoveryStageCompletionPool::Segments,
+                outcome: RecoveryStagePoolOutcome::Linked,
+                ..
+            }
+        ),
+        "typed link outcome must survive the failed sync, got {error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "failed to synchronize the segments pool after Linked (durability unconfirmed): \
@@ -85,6 +122,17 @@ fn pool_sync_failure_on_a_pooled_retry_claims_no_link() -> Result<(), Box<dyn Er
         .err()
         .ok_or("injected pool synchronization failure was ignored")?;
 
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageCompletionError::SynchronizePool {
+                pool: RecoveryStageCompletionPool::Segments,
+                outcome: RecoveryStagePoolOutcome::AlreadyPresent,
+                ..
+            }
+        ),
+        "typed admission outcome must survive the failed sync, got {error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "failed to synchronize the segments pool after AlreadyPresent (durability unconfirmed): \
@@ -105,6 +153,15 @@ fn stage_removal_error_claims_neither_a_removal_nor_its_absence() -> Result<(), 
         .err()
         .ok_or("injected stage removal failure was ignored")?;
 
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageCompletionError::RemoveStage {
+                source: RecoveryStageDiscardStorageError::Storage { .. },
+            }
+        ),
+        "the removal-capability failure must stay typed, got {error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "completed stage removal stopped (effects unconfirmed): \
@@ -124,6 +181,19 @@ fn link_or_admission_error_claims_neither_a_link_nor_its_absence() -> Result<(),
         .err()
         .ok_or("a request with neither stage nor pool entry was completed")?;
 
+    assert!(
+        matches!(
+            &error,
+            RecoveryStageCompletionError::LinkOrAdmit { target, source }
+                if *target == request.target()
+                    && matches!(
+                        source.as_ref(),
+                        RecoveryStageCompletionStorageError::Missing { request: missing }
+                            if *missing == request
+                    )
+        ),
+        "the link-capability refusal must stay typed, got {error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "segments recovery target link or admission stopped (effects unconfirmed): \

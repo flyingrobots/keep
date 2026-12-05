@@ -9,7 +9,8 @@ use super::{RecoveryStage, RecoveryStageDiscardOutcome, RecoveryStageDiscardStor
 /// Why explicit truncated-stage discard did not return a durable receipt.
 #[derive(Debug)]
 pub enum RecoveryStageDiscardError {
-    /// Exact-evidence removal or absence admission failed.
+    /// Exact-evidence removal or absence admission returned an error.
+    /// This makes no claim that the capability had, or did not have, effects.
     Remove {
         /// Exact storage refusal.
         source: RecoveryStageDiscardStorageError,
@@ -29,7 +30,10 @@ pub enum RecoveryStageDiscardError {
 impl fmt::Display for RecoveryStageDiscardError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Remove { source } => write!(formatter, "stage discard was refused: {source}"),
+            Self::Remove { source } => write!(
+                formatter,
+                "stage discard stopped at removal (effects unconfirmed): {source}"
+            ),
             Self::Synchronize {
                 stage,
                 outcome,

@@ -50,8 +50,11 @@ fn retry_after_pool_sync_failure_reverifies_before_stage_removal() -> Result<(),
 
     assert!(matches!(
         error,
-        RecoveryStageCompletionError::SynchronizePool { pool, .. }
-            if pool == request.pool()
+        RecoveryStageCompletionError::SynchronizePool {
+            pool,
+            outcome: RecoveryStagePoolOutcome::Linked,
+            ..
+        } if pool == request.pool()
     ));
     assert_eq!(storage.pool(), Some(request));
     assert_eq!(storage.stage(), Some(request.evidence()));
@@ -84,6 +87,7 @@ fn retry_after_stage_removal_reestablishes_staging_durability() -> Result<(), Bo
         error,
         RecoveryStageCompletionError::SynchronizeStaging {
             stage: RecoveryStage::Segment,
+            outcome: RecoveryStageDiscardOutcome::Removed,
             ..
         }
     ));
