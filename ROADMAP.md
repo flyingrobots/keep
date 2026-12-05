@@ -147,7 +147,7 @@ names; use those in code, tests, and commits.
 
 - [ ] [F-39 Compression representation codec](#f-39-compression-representation-codec) — Proposed
 - [ ] [F-40 Additional chunking profiles and hierarchical layouts](#f-40-additional-chunking-profiles-and-hierarchical-layouts) — Proposed
-- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted, its ledger row owed
+- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted
 - [ ] [F-42 Operator surfaces](#f-42-operator-surfaces) — Proposed (CLI and MCP adapters)
 - [ ] [F-43 Public release and API stability](#f-43-public-release-and-api-stability) — Proposed
 - [ ] [F-44 Multi-writer, replication, and remote tiers](#f-44-multi-writer-replication-and-remote-tiers) — Out of scope
@@ -2406,20 +2406,15 @@ plan or needs bounded plan streaming.
 ### F-41 Platform adapters beyond Linux ext4
 
 **Status:** In progress. `recovery.md` defers Windows "until an adapter and
-crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1,
-whose ledger row is still owed); the crash matrix does not simulate power loss.
+crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1); the crash matrix does not simulate power loss.
 
-- [ ] T-41.1 macOS APFS production admission — admission shipped in #216,
+- [x] T-41.1 macOS APFS production admission — admission shipped in #216,
   and the single-format store paths (#198) run on it: default and
   case-sensitive APFS admit, with evidence in the
   [platform adapter evidence record](docs/testing-evidence/filesystem-platform-adapters.md)
   and the `Native macOS storage` CI job, which runs the complete
-  process-death crash matrix natively. Still owed: no requirement ledger
-  names macOS. The original criterion asked for a macOS row under
-  `KEEP-RECOVERY-003`, which #198 retired; the
-  [retirement ledger](docs/formats/store/retired-identifiers.md) moves that
-  profile obligation to single-format admission, where no live row cites
-  macOS evidence yet.
+  process-death crash matrix natively. The ledger row is [`KEEP-PLATFORM-001`](docs/formats/store/requirements.md#platform-admission), which carries the platform obligation of `KEEP-RECOVERY-003` (retired by #198; see the
+  [retirement ledger](docs/formats/store/retired-identifiers.md)) and states what hosted macOS does not run.
   - **Requirements:** a platform profile that probes APFS for the same
     capabilities (atomic no-clobber link, atomic same-filesystem
     replacement, durable `fsync` semantics including `F_FULLFSYNC`,
