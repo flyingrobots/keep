@@ -48,7 +48,7 @@ fn quality_job_refuses_the_unpinned_install_action_for_b3sum() {
 }
 
 #[test]
-fn quality_job_refuses_a_drifted_install_action_pin() {
+fn quality_job_refuses_any_install_action() {
     let workflow = mutate_quality(
         QUALITY_INSTALL_STEP,
         &format!("{QUALITY_INSTALL_STEP}      - uses: {DRIFTED_INSTALL_ACTION}\n"),
