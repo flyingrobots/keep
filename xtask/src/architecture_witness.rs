@@ -30,7 +30,9 @@ mod witness_encoding;
 mod witness_error;
 mod witness_text;
 
-#[cfg(test)]
+// The laws build policies and read the schema, which need the repository
+// tasks; the decoder alone is exercised by `tests/architecture_witness_fuzz.rs`.
+#[cfg(all(test, feature = "repository-tasks"))]
 mod tests;
 
 pub use canonical_json_error::CanonicalJsonError;

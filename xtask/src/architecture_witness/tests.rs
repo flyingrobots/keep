@@ -35,7 +35,7 @@ const ZOO_MANIFEST: &str = include_str!("../../../conformance/architecture-zoo/v
 const FIXTURE_COMMIT: &str = "99f8084eda4512cf0bcab6a95faffc339dd5cfe2";
 
 /// The policy on `main`, written out by hand from the ruling's inputs.
-fn main_parts() -> PolicyParts<'static> {
+const fn main_parts() -> PolicyParts<'static> {
     PolicyParts {
         mechanism: "keep.import-direction.resolver",
         rule_version: 1,
