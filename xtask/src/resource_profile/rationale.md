@@ -47,7 +47,7 @@ A test is medium when it writes scratch files or runs a local child process, and
 
 - Network restriction, and small-class denial of filesystem, process and thread use, are not enforced. flyingrobots/keep#238 owns that decision.
 - No memory ceiling exists on macOS.
-- A descendant that leaves its process group, or that closes its inherited output streams and outlives a passing test, is not terminated.
+- A descendant that leaves its process group, or that closes its inherited output streams and outlives a passing test, is not terminated. A descendant that keeps an inherited stream open holds the launch until the deadline, which then kills the group. Killing the group after a passing test was rejected for now: by then the group leader is reaped, so its identifier is no longer provably the same group. Closing this needs the kill to happen before the reap, inside `bounded_process`.
 - The ceilings are generous round numbers, not derived from a measured peak. `docs/testing/enforcement.md` states the evidence for them.
 - Only the debug test executable is profiled.
 - The launcher starts the stage by the path of the running `xtask` executable. If another build replaces that file during a run, the stage is the replacement. Do not rebuild `xtask` into the same target directory while the profile runs.
