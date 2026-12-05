@@ -4,16 +4,18 @@
 
 #[path = "retention_store_v2_protocol_contract/closure_contract_laws.rs"]
 mod closure_contract_laws;
-#[path = "retention_store_v2_protocol_contract/migration_contract_laws.rs"]
-mod migration_contract_laws;
+#[path = "retention_store_v2_protocol_contract/initialization_contract_laws.rs"]
+mod initialization_contract_laws;
 #[path = "retention_store_v2_protocol_contract/parser_fuzz_laws.rs"]
 mod parser_fuzz_laws;
+#[path = "retention_store_v2_protocol_contract/transition_laws.rs"]
+mod transition_laws;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const FORMAT_ROOT: &str = "docs/formats/segment-store-v2";
+const FORMAT_ROOT: &str = "docs/formats/store";
 const DOCUMENT_REVIEW_LIMIT_LINES: usize = 300;
 
 fn repository_root() -> Result<PathBuf, io::Error> {
@@ -38,7 +40,7 @@ fn version_two_is_one_routed_protocol() -> Result<(), Box<dyn std::error::Error>
     let overview = normalized(&read(&format!("{FORMAT_ROOT}/README.md"))?);
 
     assert!(
-        format_index.contains("segment-store-v2/README.md"),
+        format_index.contains("store/README.md"),
         "format index does not route to segment-store v2"
     );
     assert!(
@@ -50,13 +52,12 @@ fn version_two_is_one_routed_protocol() -> Result<(), Box<dyn std::error::Error>
         "successor to `keep.segment-store/v1`",
         "[Retention records](retention.md)",
         "[Retention publication](retention-publication.md)",
+        "[Retention publication recovery](retention-recovery.md)",
         "[Closure verification](closure.md)",
         "[Closure corruption boundary](closure-corruption.md)",
         "[GC and disposition records](gc.md)",
-        "[Migration and recovery](recovery.md)",
-        "[Migration protocol and recovery](migration-recovery.md)",
-        "[Migration crash points](migration-crash.md)",
-        "[Migration inventory](migration-inventory.md)",
+        "[Format, namespace, and portability](recovery.md)",
+        "[Direct initialization](initialization.md)",
         "[Requirements and evidence](requirements.md)",
         "[Format rationale](rationale.md)",
     ] {
@@ -137,46 +138,19 @@ fn gc_records_are_bounded_before_their_implementation() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn requirement_ledger_names_planned_and_executable_evidence()
--> Result<(), Box<dyn std::error::Error>> {
-    let requirements = normalized(&read(&format!("{FORMAT_ROOT}/requirements.md"))?);
-
-    for required in [
-        "`KEEP-RETENTION-001`",
-        "`KEEP-RETENTION-010`",
-        "`KEEP-MIGRATION-001`",
-        "`KEEP-MIGRATION-008`",
-        "`KEEP-GC-001`",
-        "Planned in #19",
-        "Planned in #21",
-        "golden-format",
-        "model-based",
-        "corruption",
-        "crash-injection",
-        "fuzz",
-    ] {
-        assert!(
-            requirements.contains(required),
-            "segment-store v2 requirement ledger omits `{required}`"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn version_two_pages_stay_within_the_review_threshold() -> Result<(), Box<dyn std::error::Error>> {
     for name in [
         "README.md",
         "closure-corruption.md",
         "closure.md",
+        "catalog-publication.md",
         "gc.md",
-        "migration-crash.md",
-        "migration-inventory.md",
-        "migration-recovery.md",
+        "initialization.md",
         "rationale.md",
         "recovery.md",
         "requirements.md",
         "retention-publication.md",
+        "retention-recovery.md",
         "retention.md",
     ] {
         let line_count = read(&format!("{FORMAT_ROOT}/{name}"))?.lines().count();

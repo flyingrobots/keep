@@ -1,0 +1,13 @@
+keep.segment-store.transitions/v2
+crash_id	phase	operation	pre_state	interrupted_class	post_state	recovery_posture
+KEEP-CRASH-081	initialization	open-and-lock-writer-file	empty-root	empty-or-locked-root	locked-root	resume-marker-stage-write
+KEEP-CRASH-082	initialization	write-marker-stage	locked-root	absent-or-incomplete-marker-stage	complete-marker-stage	discard-incomplete-stage-or-resume-stage-sync
+KEEP-CRASH-083	initialization	sync-marker-stage	complete-marker-stage	complete-marker-stage	durable-marker-stage	resume-stage-sync
+KEEP-CRASH-084	initialization	sync-root-after-marker-stage	durable-marker-stage	durable-marker-stage	durable-marker-stage-name	resume-stage-sync
+KEEP-CRASH-085	initialization	admit-reader-fence	durable-marker-stage-name	marker-stage-with-or-without-reader-fence	reader-fence-admitted	resume-stage-sync
+KEEP-CRASH-086	initialization	admit-directory	reader-fence-admitted	directory-prefix-length-zero-to-nine	complete-namespace	resume-stage-sync
+KEEP-CRASH-087	initialization	link-marker	complete-namespace	marker-stage-or-linked-marker	linked-marker	verify-no-clobber-link-and-resume-commit-sync
+KEEP-CRASH-088	initialization	sync-root-after-marker	linked-marker	linked-marker	committed-marker	resume-commit-sync
+KEEP-CRASH-089	initialization	remove-marker-stage	committed-marker	linked-or-committed-marker	committed-store	resume-commit-sync-or-admit-committed-store
+KEEP-CRASH-090	initialization	sync-root-after-cleanup	committed-store	committed-store	durable-committed-store	admit-committed-store
+KEEP-CRASH-091	initialization	discard-incomplete-marker-stage	incomplete-marker-stage	incomplete-or-discarded-marker-stage	locked-root	discard-incomplete-stage-or-resume-stage-write

@@ -1,4 +1,4 @@
-//! This test module owns one migrated version-2 retention publication fixture.
+//! This test module owns one initialized version-2 retention publication fixture.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -13,18 +13,18 @@ use super::{
     AdmittedRetentionManifest, AdmittedRetentionRoot, CanonicalRetentionRoot,
     RetentionCurrentStateRefusal, RetentionPublicationPreparation, RetentionTransitionDisposition,
 };
+use super::{RetentionPublicationPhase as Phase, RetentionPublicationStorage};
 use crate::LayoutEntryLimit;
 use crate::adapters::filesystem_test_sandbox::TestDirectory;
+use crate::adapters::populated_store::{self, FirstCatalogRecords, StoreAdmission};
 use crate::adapters::test_support::decode_hex;
 use crate::adapters::{
     AdmittedCatalog, AdmittedSegment, CatalogSnapshot, ChecksummedCatalog,
-    ChecksummedPublicationHead, FilesystemPlatformAdmission, FilesystemStoreMigrationAuthority,
-    FilesystemVersionTwoAdmission, SegmentReadPolicy, SegmentRecordLimit,
+    ChecksummedPublicationHead, FilesystemStoreAdmission, SegmentReadPolicy, SegmentRecordLimit,
 };
 use crate::{
     RetentionGenerationExpectation, RetentionNamespace, RetentionPolicy, RetentionRoot,
-    RootGeneration, execute_store_migration, preflight_retention_transition,
-    prepare_retention_publication,
+    RootGeneration, preflight_retention_transition, prepare_retention_publication,
 };
 
 /// Frozen canonical generation-one root.
@@ -44,20 +44,22 @@ const CATALOG_HEX: &str =
 const CATALOG_HEAD_HEX: &str =
     include_str!("../../../conformance/segment-store/v1/one-zero-bundle-head.hex");
 
-const SEGMENT_NAME: &str = "221f6745cd8a5221c9a87c3707593608479282b54a4a74d0e753fd76f70e8db2.seg";
+pub(super) const SEGMENT_NAME: &str =
+    "221f6745cd8a5221c9a87c3707593608479282b54a4a74d0e753fd76f70e8db2.seg";
 pub(super) const CATALOG_NAME: &str =
     "0000000000000001-0b7cad1b6de663d34beacbc214db7497f2e36ab6b08dfbd5febbc8d06a418811.cat";
 
-/// Builds one migrated version-2 store and pins its retention authority.
+/// Builds one initialized version-2 store and pins its retention authority.
 ///
-/// The fixture publishes the exact bundle version-1 corpus, executes the
-/// complete forward migration, releases writer authority, then reopens the
-/// admitted root for retention publication.
+/// The fixture initializes the store, publishes the exact bundle corpus as
+/// its first catalog through the writer, releases writer
+/// authority, then reopens the admitted root for retention publication.
 pub(super) fn open_authority(
     name: &str,
 ) -> Result<(TestDirectory, FilesystemRetentionPublicationAuthority), Box<dyn Error>> {
-    let sandbox = migrated_store(name)?;
-    let admission = FilesystemVersionTwoAdmission::reopen_unchecked_for_tests(sandbox.path())?;
+    let sandbox = initialized_store(name)?;
+    let admission =
+        FilesystemStoreAdmission::reopen_unchecked_for_repository_tasks(sandbox.path())?;
     let authority = FilesystemRetentionPublicationAuthority::open(admission)?;
     Ok((sandbox, authority))
 }
@@ -169,11 +171,18 @@ pub(super) fn successor_root(
     CanonicalRetentionRoot::from_root(&root).map_err(Into::into)
 }
 
-/// Extracts the typed current-state refusal carried by a verification error.
+/// Extracts the underlying current-state cause, traversing recovery observation.
+/// Tests of the observation boundary itself inspect the outer error directly.
 pub(super) fn refusal(source: &io::Error) -> Option<&RetentionCurrentStateRefusal> {
-    source
+    let refusal = source
         .get_ref()
-        .and_then(|inner| inner.downcast_ref::<RetentionCurrentStateRefusal>())
+        .and_then(|inner| inner.downcast_ref::<RetentionCurrentStateRefusal>())?;
+    match refusal {
+        RetentionCurrentStateRefusal::RecoveryObservationRefused { source } => {
+            self::refusal(source)
+        }
+        other => Some(other),
+    }
 }
 
 pub(super) fn head_path(root: &Path) -> PathBuf {
@@ -233,31 +242,85 @@ fn hex(bytes: &[u8; 32]) -> String {
     })
 }
 
-/// Builds one completely migrated version-2 store with writer authority released.
-pub(super) fn migrated_store(name: &str) -> Result<TestDirectory, Box<dyn Error>> {
+/// The shared builder's route on hosts outside the admitted platform profile.
+const UNCHECKED: StoreAdmission = StoreAdmission {
+    initialize: |root| {
+        Ok(
+            FilesystemStoreAdmission::initialize_unchecked_for_repository_tasks(root)?
+                .into_admission(),
+        )
+    },
+    reopen: |root| Ok(FilesystemStoreAdmission::reopen_unchecked_for_repository_tasks(root)?),
+};
+
+/// Builds one version-2 store holding the frozen bundle, with writer authority released.
+pub(super) fn initialized_store(name: &str) -> Result<TestDirectory, Box<dyn Error>> {
     let sandbox = TestDirectory::create(name)?;
-    let admission = FilesystemPlatformAdmission::initialize_unchecked_for_tests(sandbox.path())?;
-    write_version_one(&sandbox)?;
-    let mut authority = FilesystemStoreMigrationAuthority::open(admission, maximum_policy())?;
-    let intent = authority.observe_intent()?;
-    let _receipt = execute_store_migration(&mut authority, &intent)?;
-    drop(authority);
+    populate_bundle(sandbox.path())?;
     Ok(sandbox)
 }
 
-fn write_version_one(sandbox: &TestDirectory) -> Result<(), Box<dyn Error>> {
-    fs::write(
-        sandbox.path().join("segments").join(SEGMENT_NAME),
-        fixture(SEGMENT_HEX)?,
-    )?;
-    fs::write(
-        sandbox.path().join("catalogs").join(CATALOG_NAME),
-        fixture(CATALOG_HEX)?,
-    )?;
-    fs::write(sandbox.path().join("HEAD"), fixture(CATALOG_HEAD_HEX)?)?;
-    Ok(())
+/// Creates the one-zero blob's store at the empty directory `root`.
+///
+/// The shared builder ingests the blob through the public writer. These laws
+/// prepare against the frozen bundle snapshot and root, so the pools must hold
+/// exactly the frozen bundle bytes; any other bytes refuse here.
+pub(super) fn populate_bundle(root: &Path) -> Result<(), Box<dyn Error>> {
+    let _created =
+        populated_store::create(root, UNCHECKED, &[&[0]], FirstCatalogRecords::Complete)?;
+    populated_store::require_first_catalog(
+        root,
+        &fixture(SEGMENT_HEX)?,
+        &fixture(CATALOG_HEX)?,
+        &fixture(CATALOG_HEAD_HEX)?,
+    )
 }
 
 const fn maximum_policy() -> SegmentReadPolicy {
     SegmentReadPolicy::new(SegmentRecordLimit::MAXIMUM, LayoutEntryLimit::MAXIMUM)
+}
+
+/// The number of storage-port phases one publication executes.
+pub(super) const PUBLICATION_PHASE_COUNT: usize = Phase::ALL.len() + 1;
+
+/// Executes publication phases 1 through `count` and stops, like a crash there.
+///
+/// Phase 1 is current-state verification; 2 through 18 are the storage-port
+/// phases in `RetentionPublicationPhase::ALL` order, so `count` selects the
+/// exact prefix a process death after that phase would leave behind.
+pub(super) fn drive_publication(
+    authority: &mut FilesystemRetentionPublicationAuthority,
+    preparation: &RetentionPublicationPreparation<'_>,
+    count: usize,
+) -> Result<(), Box<dyn Error>> {
+    let publication = preparation
+        .publication()
+        .ok_or("preparation carries no publication")?;
+    let root = preparation.candidate();
+    let Some(storage_count) = count.checked_sub(1) else {
+        return Ok(());
+    };
+    let _verification = authority.verify_current(preparation)?;
+    for phase in Phase::ALL.into_iter().take(storage_count) {
+        match phase {
+            Phase::WriteRootStage => authority.write_root_stage(root),
+            Phase::SynchronizeRootStage => authority.synchronize_root_stage(),
+            Phase::AdmitRootNamespace => authority.admit_root_namespace(root).map(|_| ()),
+            Phase::SynchronizeRootsAfterNamespace => authority.synchronize_roots_after_namespace(),
+            Phase::LinkRoot => authority.link_root(root),
+            Phase::SynchronizeRootNamespace => authority.synchronize_root_namespace(root),
+            Phase::WriteManifestStage => authority.write_manifest_stage(publication.manifest()),
+            Phase::SynchronizeManifestStage => authority.synchronize_manifest_stage(),
+            Phase::LinkManifest => authority.link_manifest(publication.manifest()),
+            Phase::SynchronizeManifestPool => authority.synchronize_manifest_pool(),
+            Phase::WriteHeadStage => authority.write_head_stage(publication.head()),
+            Phase::SynchronizeHeadStage => authority.synchronize_head_stage(),
+            Phase::ReplaceHead => authority.replace_head(),
+            Phase::SynchronizeRetentionNamespace => authority.synchronize_retention_namespace(),
+            Phase::RemoveRootStage => authority.remove_root_stage(),
+            Phase::RemoveManifestStage => authority.remove_manifest_stage(),
+            Phase::SynchronizeCleanup => authority.synchronize_cleanup(),
+        }?;
+    }
+    Ok(())
 }

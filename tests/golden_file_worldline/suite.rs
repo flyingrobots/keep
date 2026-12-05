@@ -15,6 +15,47 @@ mod scenario_corpus;
 #[path = "storage_assertions.rs"]
 mod storage_assertions;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_assertions.rs"]
+mod durable_assertions;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_corruption_laws.rs"]
+mod durable_corruption_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_diagnostic_laws.rs"]
+mod durable_diagnostic_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_fixture.rs"]
+mod durable_fixture;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_layout_laws.rs"]
+mod durable_layout_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_namespace_laws.rs"]
+mod durable_namespace_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_output_laws.rs"]
+mod durable_output_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_range_properties.rs"]
+mod durable_range_properties;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_read_memory.rs"]
+mod durable_read_memory;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_refusal_laws.rs"]
+mod durable_refusal_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "../segment_filesystem_stage/sandbox.rs"]
+mod durable_sandbox;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "../support/populated_store.rs"]
+#[allow(
+    dead_code,
+    reason = "each consumer uses a subset of the shared builder; none reads every receipt"
+)]
+mod populated_store;
+
 use std::error::Error;
 use std::io::ErrorKind;
 
@@ -216,3 +257,11 @@ fn reader_failures_preserve_precise_boundaries_and_sources() -> TestResult {
     ));
     Ok(())
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_writer_failures.rs"]
+mod durable_writer_failures;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_closure_refusal.rs"]
+mod durable_closure_refusal;

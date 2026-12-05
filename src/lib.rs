@@ -14,7 +14,7 @@
 //! immutable-segment writing and verified reading, canonical catalog
 //! generations, platform-gated filesystem publication mechanics, bounded
 //! immutable restart snapshots, typed store-initialization orchestration, and
-//! production initialization for the admitted Linux ext4 profile. Recovery
+//! production initialization for the admitted Linux ext4 and macOS APFS profiles. Recovery
 //! inventory, name classification, bounded stage fingerprinting, exact
 //! truncated-stage discard, and complete-stage valid-orphan recovery are
 //! explicit. Exact next-head finalization now has a storage-independent
@@ -31,21 +31,35 @@
 //! Ordered publication revalidates authority, executes all durability phases,
 //! and returns a complete receipt. The exact version-2 store-format marker has
 //! canonical encoding, registered-definition admission, checksum verification,
-//! and domain-separated identity. Migration-intent admission validates its
-//! framing, checksum, catalog and predecessor grammar, registered definition,
-//! deterministic store identity, and typed recovery coordinates. Completion
-//! receipts bind an admitted intent and marker, registered empty-state digests,
-//! and the complete synchronization mask. Writer-locked filesystem authority
-//! now executes one fresh forward migration through exact fixed-record and
-//! namespace transitions while retaining version-1 immutable bytes.
-//! Partial-prefix migration recovery, filesystem retention execution,
-//! immutable reader snapshots, and garbage collection remain intentionally
-//! absent.
+//! and domain-separated identity. [`FilesystemStoreAdmission::initialize`]
+//! creates a store directly under writer authority through a recoverable
+//! state machine with one durable commit point; an interrupted call resumes
+//! and every other nonempty root refuses before mutation. Filesystem
+//! retention publication and complete-stage restart recovery are available.
+//!
+//! Incomplete retention stages require explicit disposition before recovery
+//! effects; automatic disposal remains deferred. Execution failures preserve
+//! their typed cause and distinguish known effects from uncertain effects or
+//! durability. Writer authority coordinates cooperating writers in a managed
+//! namespace; it does not isolate arbitrary out-of-band filesystem mutation.
+//!
+//! [`FilesystemRetentionSnapshot`] binds a catalog, retention head and manifest
+//! under a shared reader fence and verifies selected roots on demand.
+//! [`DurableStore`] composes that fenced view with authenticated reconstruction
+//! and exact-range reads under explicit snapshot allocation limits.
+//! [`VerificationReport`] names the subject, requested depth and established
+//! evidence; unsupported depths refuse without downgrade or a partial report.
+//!
+//! Production durable ingestion, garbage collection and compaction remain
+//! unimplemented here. Version-2 catalog publication runs only through the
+//! retained-closure gate, which verifies every retained root against the
+//! candidate catalog before any catalog mutation.
 
 #[cfg(test)]
 extern crate self as keep;
 
 mod adapters;
+mod authenticated_read;
 mod blob;
 mod catalog;
 mod chunk;
@@ -53,38 +67,41 @@ mod layout;
 mod profile;
 mod reference;
 mod retention;
+mod segment_digest;
+mod verification;
 
-#[cfg(feature = "repository-tasks")]
+pub use adapters::{ExpectedCatalog, ObservedCatalog, StoreExpectation, StoreExpectationMismatch};
+
+pub use adapters::{
+    DurableOutcome, DurableRangeReadReceipt, DurableReadError, DurableReconstructionReceipt,
+    DurableSnapshot, DurableStore, DurableStoreError, DurableView,
+};
+
+#[cfg(any(test, feature = "repository-tasks"))]
 #[doc(hidden)]
-pub use adapters::RepositoryInitializationStorage;
+pub use adapters::StoreInitializationObserver;
 pub use adapters::{
     AdmittedCatalog, AdmittedRecoveryStageBytes, AdmittedSegment, AdmittedSegmentRecord,
-    AdmittedStoreFormatMarker, AdmittedStoreMigrationIntent, AdmittedStoreMigrationReceipt,
-    BlobIdBinaryParseError, BlobIdTextParseError, CanonicalCatalog, CanonicalLayoutRecord,
-    CanonicalPublicationHead, CanonicalStoreFormatMarker, CanonicalStoreMigrationIntent,
-    CanonicalStoreMigrationReceipt, CatalogAdmissionError, CatalogAllocationPhase,
-    CatalogDecodeError, CatalogEncodeError, CatalogEntryDecodeError, CatalogPublicationError,
-    CatalogPublicationExpectation, CatalogPublicationOutcome, CatalogPublicationPhase,
-    CatalogPublicationReadiness, CatalogPublicationReceipt, CatalogPublicationStorage,
-    CatalogRestartArtifact, CatalogRestartByteLimit, CatalogRestartByteLimitError,
-    CatalogRestartError, CatalogRestartPhase, CatalogRestartPolicy, CatalogSnapshot,
-    CatalogSnapshotError, CatalogSuccessor, CatalogTransitionError, ChecksummedCatalog,
-    ChecksummedPublicationHead, ChecksummedSegmentRecord, ClosedSegment, EmptyDispositionSetDigest,
-    FilesystemCatalogPublicationError, FilesystemCatalogPublisher, FilesystemCatalogSnapshot,
-    FilesystemMigrationAuthorityArtifact, FilesystemMigrationAuthorityError,
-    FilesystemMigrationInventoryError, FilesystemMigrationInventoryOperation,
-    FilesystemPlatformAdmission, FilesystemPlatformAdmissionError,
+    AdmittedStoreFormatMarker, BlobIdBinaryParseError, BlobIdTextParseError, CanonicalCatalog,
+    CanonicalLayoutRecord, CanonicalPublicationHead, CanonicalStoreFormatMarker,
+    CatalogAdmissionError, CatalogAllocationPhase, CatalogDecodeError, CatalogEncodeError,
+    CatalogEntryDecodeError, CatalogPublicationError, CatalogPublicationExpectation,
+    CatalogPublicationOutcome, CatalogPublicationPhase, CatalogPublicationReadiness,
+    CatalogPublicationReceipt, CatalogPublicationStorage, CatalogRestartArtifact,
+    CatalogRestartByteLimit, CatalogRestartByteLimitError, CatalogRestartError,
+    CatalogRestartPhase, CatalogRestartPolicy, CatalogSnapshot, CatalogSnapshotError,
+    CatalogSuccessor, CatalogTransitionError, ChecksummedCatalog, ChecksummedPublicationHead,
+    ChecksummedSegmentRecord, ClosedSegment, FilesystemCatalogPublicationError,
+    FilesystemCatalogPublisher, FilesystemCatalogSnapshot, FilesystemRecoveryAdmission,
     FilesystemRecoveryInventoryReader, FilesystemRecoveryNextHeadFinalizationOpenError,
     FilesystemRecoveryNextHeadFinalizer, FilesystemRecoverySegmentResumeOpenError,
     FilesystemRecoverySegmentResumer, FilesystemRecoverySegmentStage,
     FilesystemRecoveryStageCompleter, FilesystemRecoveryStageCompletionOpenError,
     FilesystemRecoveryStageDiscardOpenError, FilesystemRecoveryStageDiscarder,
-    FilesystemRecoveryStageError, FilesystemSegmentStage, FilesystemStoreMigrationAuthority,
-    FilesystemStoreMigrationInventoryReader, FilesystemVersionTwoAdmission, FilesystemWriterLock,
-    ImmutablePoolInventoryDigest, InitialGcStateDigest, InitialRetentionStateDigest,
+    FilesystemRecoveryStageError, FilesystemRetainedCatalogStages, FilesystemSegmentStage,
+    FilesystemStoreAdmission, FilesystemStoreAdmissionError, FilesystemWriterLock,
     LayoutDecodeError, LayoutDecodePolicy, LayoutEncodeError, LayoutIdBinaryParseError,
-    LayoutIdTextParseError, MigrationInventoryNamespace, MigrationInventoryPool,
-    MigrationSynchronizationMask, OpenedReusableSegment, PublicationHeadDecodeError,
+    LayoutIdTextParseError, OpenedReusableSegment, PublicationHeadDecodeError,
     RecoveryCatalogStage, RecoveryCatalogStageError, RecoveryEntryName, RecoveryEntryNameError,
     RecoveryEntryRole, RecoveryInventory, RecoveryInventoryEntry, RecoveryInventoryError,
     RecoveryInventoryLimit, RecoveryInventoryLimitError, RecoveryInventoryOperation,
@@ -116,37 +133,57 @@ pub use adapters::{
     SegmentRecords, SegmentSeal, SegmentSealError, SegmentStage, SegmentStageCreateError,
     SegmentWriteError, SegmentWritePhase, StagedSegment, StorageProfileIdParseError,
     StoreFormatDefinitionDigest, StoreFormatMarkerDecodeError, StoreFormatMarkerDigest,
-    StoreIdentifier, StoreInitializationError, StoreInitializationPhase,
-    StoreInitializationReceipt, StoreInitializationStorage, StoreMigrationError,
-    StoreMigrationIntentDecodeError, StoreMigrationIntentDigest, StoreMigrationInventoryEntry,
-    StoreMigrationInventoryEntryCount, StoreMigrationInventoryEntryCountError,
-    StoreMigrationInventoryError, StoreMigrationInventoryHasher, StoreMigrationPhase,
-    StoreMigrationReceiptDecodeError, StoreMigrationStorage, StoreRootDeviceIdentity,
-    StoreRootFileIdentity, StoreRootIdentityCoordinate, StoreRootMountIdentity,
-    VersionTwoRecordRefusal, WriterLockAcquireError, WriterLockAcquirePhase,
+    StoreInitialization, StoreInitializationBoundary, StoreInitializationDirectory,
+    StoreInitializationError, StoreInitializationPhase, StoreInitializationPrefix,
+    StoreInitializationRefusal, StoreRecordRefusal, WriterLockAcquireError, WriterLockAcquirePhase,
     admit_recovery_stage_bytes, assess_recovery_stage, classify_recovery_catalog_stage,
     classify_recovery_names, classify_recovery_next_head_stage, classify_recovery_segment_stage,
     execute_recovery_next_head_finalization, execute_recovery_segment_resume,
-    execute_recovery_stage_completion, execute_recovery_stage_discard, execute_store_migration,
-    fingerprint_recovery_stage, initialize_store, plan_recovery_next_head_finalization,
-    plan_recovery_segment_resume, plan_recovery_stage_completion, plan_recovery_stage_discard,
-    publish_catalog_generation, read_recovery_inventory,
+    execute_recovery_stage_completion, execute_recovery_stage_discard, fingerprint_recovery_stage,
+    plan_recovery_next_head_finalization, plan_recovery_segment_resume,
+    plan_recovery_stage_completion, plan_recovery_stage_discard, publish_catalog_generation,
+    read_recovery_inventory,
 };
 pub use adapters::{
     AdmittedRetentionManifest, AdmittedRetentionRoot, CanonicalRetentionHead,
     CanonicalRetentionManifest, CanonicalRetentionRoot, ChecksummedRetentionHead,
     FilesystemRetentionAuthorityError, FilesystemRetentionPublicationAuthority,
-    ObservedRetentionState, PreparedRetentionPublication, RetentionAuthorityDirectory,
-    RetentionClosureVerificationError, RetentionCurrentStateRefusal, RetentionHeadDecodeError,
-    RetentionManifestDecodeError, RetentionManifestEncodeError, RetentionNamespaceAdmission,
-    RetentionPublicationError, RetentionPublicationOutcome, RetentionPublicationPhase,
-    RetentionPublicationPreparation, RetentionPublicationPreparationError,
-    RetentionPublicationReceipt, RetentionPublicationStorage, RetentionRootDecodeError,
-    RetentionRootEncodeError, RetentionTransitionDisposition, RetentionTransitionError,
-    RetentionTransitionPreflight, RetentionTransitionPreflightError, RetentionTransitionReadiness,
-    VerifiedRetentionClosure, execute_retention_publication, plan_retention_transition,
-    preflight_retention_transition, prepare_retention_publication, verify_retention_closure,
+    FilesystemRetentionRecoveryError, FilesystemRetentionSnapshot,
+    FilesystemRetentionSnapshotError, ObservedRetentionState, PreparedRetentionPublication,
+    ReaderAttemptLimit, RetentionAuthorityDirectory, RetentionClosureVerificationError,
+    RetentionCurrentStateRefusal, RetentionEffectDurability, RetentionFixedStage,
+    RetentionHeadDecodeError, RetentionHeadStageAssessment, RetentionKnownEffect,
+    RetentionManifestDecodeError, RetentionManifestEncodeError, RetentionManifestStageAssessment,
+    RetentionNamespaceAdmission, RetentionNamespaceEffect, RetentionPool,
+    RetentionPoolEntryObservation, RetentionPoolObservations, RetentionPublicationError,
+    RetentionPublicationOutcome, RetentionPublicationPhase, RetentionPublicationPreparation,
+    RetentionPublicationPreparationError, RetentionPublicationReceipt, RetentionPublicationStorage,
+    RetentionRecordRefusal, RetentionRecoveryError, RetentionRecoveryEvidence,
+    RetentionRecoveryOutcome, RetentionRecoveryPlan, RetentionRecoveryReceipt,
+    RetentionRecoveryRefusal, RetentionRecoveryStep, RetentionRecoveryStorage,
+    RetentionRootDecodeError, RetentionRootEncodeError, RetentionRootStageAssessment,
+    RetentionSelectedRootRefusal, RetentionStageAssessment, RetentionStageAssessments,
+    RetentionStorageBoundary, RetentionStorageError, RetentionStorageProgress,
+    RetentionTransitionDisposition, RetentionTransitionError, RetentionTransitionPreflight,
+    RetentionTransitionPreflightError, RetentionTransitionReadiness, RetentionViewCoordinates,
+    RetentionViewError, RetentionViewSource, VerifiedRetentionClosure, assess_head_stage,
+    assess_manifest_stage, assess_root_stage, collect_retention_view, collect_verification_view,
+    execute_retention_publication, execute_retention_recovery, plan_retention_recovery,
+    plan_retention_transition, preflight_retention_transition, prepare_retention_publication,
+    verify_retention_closure,
 };
+#[cfg(any(test, feature = "repository-tasks"))]
+#[doc(hidden)]
+pub use adapters::{CatalogPublicationBoundary, CatalogPublicationObserver};
+#[cfg(feature = "repository-tasks")]
+#[doc(hidden)]
+pub use adapters::{ObservedSegmentStage, SegmentStageDurabilityEvent, SegmentStageObserver};
+pub use adapters::{
+    PreservedRetentionManifest, RetainedCatalogPublicationError, RetainedCatalogPublicationReceipt,
+    RetainedCatalogPublicationStorage, RetainedClosureAdmission, RetentionEvidencePhase,
+    publish_retained_catalog_generation,
+};
+pub use adapters::{VerificationError, VerificationSource, verify_catalog_bytes, verify_segment};
 pub use blob::{
     BlobHashError, BlobHasher, BlobId, BlobLength, BlobReadError, ByteLength, ByteOffset,
     ByteRange, ByteRangeError,
@@ -161,10 +198,11 @@ pub use layout::{
     AdmittedLayout, LayoutEntry, LayoutEntryLimit, LayoutEntryLimitError, LayoutId,
     LayoutIdMismatch, LayoutRecordLength, LayoutValidationError, RangePlan, RangePlanError,
 };
-pub use profile::{RegisteredStorageProfile, StorageProfileAdmissionError, StorageProfileId};
+pub use profile::{
+    ProfileBoundary, RegisteredStorageProfile, StorageProfileAdmissionError, StorageProfileId,
+};
 pub use reference::{
-    IngestionAllocation, IngestionError, ProfileBoundary, PublishError, PublishedBlob,
-    RangeReadError, RangeReadReceipt, ReconstructionError, ReconstructionReceipt, ReferenceStore,
+    IngestionAllocation, IngestionError, PublishError, PublishedBlob, ReferenceStore,
     ReferenceStoreCapacity, StagedBlob,
 };
 pub use retention::{
@@ -178,3 +216,12 @@ pub use retention::{
     RetentionProfileAdmissionError, RetentionRoot, RetentionRootDigest, RetentionRootError,
     RootGeneration, RootGenerationError,
 };
+pub use verification::{
+    VerificationDepth, VerificationObservation, VerificationRefusal, VerificationReport,
+    VerificationSubject, VerifiedSubject,
+};
+
+pub use adapters::{RangeReadError, ReconstructionError};
+pub use authenticated_read::{RangeReadReceipt, ReconstructionReceipt};
+
+pub use adapters::{FilesystemEntryKind, FilesystemNamespaceRefusal};

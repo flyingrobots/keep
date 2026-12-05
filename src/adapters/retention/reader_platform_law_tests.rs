@@ -1,0 +1,105 @@
+//! Reader platform admission at the public snapshot boundaries.
+//!
+//! Size: medium. Oracle: on Linux, production readers require the writable,
+//! case-sensitive local ext4 profile, independently of valid store bytes.
+//! The negative fixture deliberately uses test-only writer admission on tmpfs.
+//! Delete when the supported reader profile changes or stronger public laws subsume it.
+
+use std::error::Error;
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+
+use super::filesystem_retention_test_fixture::populate_bundle;
+use crate::{
+    CatalogRestartByteLimit, CatalogRestartPolicy, DurableSnapshot, DurableStoreError,
+    FilesystemRetentionSnapshot, FilesystemRetentionSnapshotError, ReaderAttemptLimit,
+    SegmentReadPolicy,
+};
+
+#[test]
+fn a_canonical_tmpfs_store_refuses_the_public_reader_profile() -> Result<(), Box<dyn Error>> {
+    let store = TmpfsStore::create("direct")?;
+    let refusal = FilesystemRetentionSnapshot::load(
+        &store.0,
+        policy()?,
+        ReaderAttemptLimit::DEFAULT,
+        crate::StoreExpectation::NoExpectation,
+    )
+    .err()
+    .ok_or("valid store bytes admitted an unsupported reader filesystem")?;
+    assert!(
+        matches!(&refusal, FilesystemRetentionSnapshotError::Admission { source }
+        if source.kind() == io::ErrorKind::Unsupported),
+        "unsupported filesystem must refuse at admission: {refusal:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_canonical_tmpfs_store_refuses_durable_snapshot_admission() -> Result<(), Box<dyn Error>> {
+    let store = TmpfsStore::create("durable")?;
+    let refusal = DurableSnapshot::open(
+        &store.0,
+        policy()?,
+        ReaderAttemptLimit::DEFAULT,
+        crate::StoreExpectation::NoExpectation,
+    )
+    .err()
+    .ok_or("durable snapshot accepted an unsupported filesystem")?;
+    assert!(
+        matches!(&refusal, DurableStoreError::Snapshot(source)
+        if matches!(source.as_ref(), FilesystemRetentionSnapshotError::Admission { source }
+            if source.kind() == io::ErrorKind::Unsupported)),
+        "durable admission must preserve the unsupported platform boundary: {refusal:?}"
+    );
+    Ok(())
+}
+
+struct TmpfsStore(PathBuf);
+
+impl TmpfsStore {
+    // Atomically claim only a name we created; stale or concurrent fixtures
+    // remain untouched. The finite retry budget bounds test setup work.
+    fn reserve(name: &str) -> io::Result<Self> {
+        for attempt in 0_u16..1_024 {
+            let path = PathBuf::from("/dev/shm").join(format!(
+                "keep-reader-profile-{name}-{}-{attempt}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(source) => return Err(source),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "tmpfs fixture names exhausted",
+        ))
+    }
+
+    fn create(name: &str) -> Result<Self, Box<dyn Error>> {
+        let filesystem = rustix::fs::fstatfs(&fs::File::open("/dev/shm")?)?;
+        assert_eq!(
+            filesystem.f_type, 0x0102_1994,
+            "negative profile requires Linux tmpfs"
+        );
+        let store = Self::reserve(name)?;
+        populate_bundle(&store.0)?;
+        Ok(store)
+    }
+}
+
+impl Drop for TmpfsStore {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn policy() -> Result<CatalogRestartPolicy, Box<dyn Error>> {
+    Ok(CatalogRestartPolicy::new(
+        SegmentReadPolicy::MAXIMUM,
+        CatalogRestartByteLimit::new(1_048_576)?,
+    ))
+}

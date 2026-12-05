@@ -11,8 +11,49 @@ pub enum DurabilityCrashSequence {
     Head,
     /// Explicit discard of fingerprint-bound recovery evidence.
     RecoveryDiscard,
-    /// Writer-locked store initialization.
+    /// Retention publication, `KEEP-CRASH-036` through `052`.
+    Retention,
+    /// Direct initialization and its recovery, `KEEP-CRASH-081`
+    /// through `091`.
     Initialization,
+    /// Catalog publication and its stage recovery, `KEEP-CRASH-074`
+    /// through `077`.
+    RetainedCatalog,
+}
+
+impl DurabilityCrashSequence {
+    /// Every sequence in stable protocol order.
+    pub const ALL: [Self; 7] = [
+        Self::Segment,
+        Self::Catalog,
+        Self::Head,
+        Self::RecoveryDiscard,
+        Self::Retention,
+        Self::RetainedCatalog,
+        Self::Initialization,
+    ];
+
+    /// Returns the stable identifier used by the crash-matrix command line.
+    #[must_use]
+    pub const fn identifier(self) -> &'static str {
+        match self {
+            Self::Segment => "segment",
+            Self::Catalog => "catalog",
+            Self::Head => "head",
+            Self::RecoveryDiscard => "recovery-discard",
+            Self::Retention => "retention",
+            Self::RetainedCatalog => "retained-catalog",
+            Self::Initialization => "initialization",
+        }
+    }
+
+    /// Parses one exact sequence identifier.
+    #[must_use]
+    pub fn from_identifier(identifier: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|sequence| sequence.identifier() == identifier)
+    }
 }
 
 /// One stable process-death boundary in the durable segment-store protocol.
@@ -78,21 +119,78 @@ pub enum DurabilityCrashPoint {
     RemoveRecoveryHead,
     /// Synchronize the store root after recovery-head removal.
     SynchronizeRootAfterRecovery,
-    /// Create or reopen `writer.lock`, then acquire writer authority.
-    OpenAndLockWriterFile,
-    /// Create or verify the staging directory.
-    CreateStagingDirectory,
-    /// Create or verify the segment-pool directory.
-    CreateSegmentPoolDirectory,
-    /// Create or verify the catalog-pool directory.
-    CreateCatalogPoolDirectory,
-    /// Synchronize the store root after initialization.
-    SynchronizeRootAfterInitialization,
+    /// Retention root stage write.
+    WriteRootStage,
+    /// Retention root stage synchronization.
+    SynchronizeRootStage,
+    /// New namespace-directory creation or exact admission.
+    AdmitRootNamespace,
+    /// Namespace-pool synchronization after creation.
+    SynchronizeRootsAfterNamespace,
+    /// Immutable root link.
+    LinkRoot,
+    /// Root namespace-directory synchronization.
+    SynchronizeRootNamespace,
+    /// Retention manifest stage write.
+    WriteManifestStage,
+    /// Retention manifest stage synchronization.
+    SynchronizeManifestStage,
+    /// Immutable manifest link.
+    LinkManifest,
+    /// Manifest pool synchronization.
+    SynchronizeManifestPool,
+    /// Retention-head stage write.
+    WriteHeadStage,
+    /// Retention-head stage synchronization.
+    SynchronizeHeadStage,
+    /// Retention-head atomic replacement.
+    ReplaceRetentionHead,
+    /// Committed retention namespace synchronization.
+    SynchronizeRetentionNamespace,
+    /// Retained root-stage removal.
+    RemoveRootStage,
+    /// Retained manifest-stage removal.
+    RemoveManifestStage,
+    /// Retention cleanup synchronization.
+    SynchronizeRetentionCleanup,
+    /// Link the writer's sealed segment into the immutable pool.
+    RetainedLinkSegment,
+    /// Exclusively create the writer's `staging/current.cat`.
+    RetainedCreateCatalogStage,
+    /// Synchronize the writer's complete `head.next`.
+    RetainedSynchronizeHead,
+    /// Replace `HEAD` after the retained-closure revalidation.
+    RetainedReplaceHead,
+    /// Create or open `writer.lock`, lock it, and synchronize it and the root.
+    InitializeOpenAndLockWriterFile,
+    /// Exclusively create `FORMAT.next` and write the canonical marker; the
+    /// `during` case leaves a strict prefix.
+    InitializeWriteMarkerStage,
+    /// Synchronize `FORMAT.next`.
+    InitializeSynchronizeMarkerStage,
+    /// Synchronize the root after the marker stage.
+    InitializeSynchronizeRootAfterMarkerStage,
+    /// Create or admit `reader.lock` and synchronize the root.
+    InitializeAdmitReaderFence,
+    /// Create or admit one protocol directory and synchronize its parent; the
+    /// occurrence names the directory reached.
+    InitializeAdmitDirectory,
+    /// Link `FORMAT.next` to `FORMAT` without replacement.
+    InitializeLinkMarker,
+    /// Synchronize the root after the link: the commit point.
+    InitializeSynchronizeRootAfterMarker,
+    /// Remove `FORMAT.next` after the commit.
+    InitializeRemoveMarkerStage,
+    /// Synchronize the root after stage removal.
+    InitializeSynchronizeRootAfterCleanup,
+    /// Discard an incomplete `FORMAT.next` while recovering an interrupted
+    /// initialization.
+    InitializeDiscardIncompleteMarkerStage,
 }
 
 impl DurabilityCrashPoint {
     /// Every crash boundary in stable protocol order.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 62] = [
         Self::CreateSegmentStage,
         Self::WriteSegmentHeader,
         Self::AppendSegmentRecord,
@@ -123,12 +221,43 @@ impl DurabilityCrashPoint {
         Self::SynchronizeStagingAfterRecovery,
         Self::RemoveRecoveryHead,
         Self::SynchronizeRootAfterRecovery,
-        Self::OpenAndLockWriterFile,
-        Self::CreateStagingDirectory,
-        Self::CreateSegmentPoolDirectory,
-        Self::CreateCatalogPoolDirectory,
-        Self::SynchronizeRootAfterInitialization,
+        Self::WriteRootStage,
+        Self::SynchronizeRootStage,
+        Self::AdmitRootNamespace,
+        Self::SynchronizeRootsAfterNamespace,
+        Self::LinkRoot,
+        Self::SynchronizeRootNamespace,
+        Self::WriteManifestStage,
+        Self::SynchronizeManifestStage,
+        Self::LinkManifest,
+        Self::SynchronizeManifestPool,
+        Self::WriteHeadStage,
+        Self::SynchronizeHeadStage,
+        Self::ReplaceRetentionHead,
+        Self::SynchronizeRetentionNamespace,
+        Self::RemoveRootStage,
+        Self::RemoveManifestStage,
+        Self::SynchronizeRetentionCleanup,
+        Self::RetainedLinkSegment,
+        Self::RetainedCreateCatalogStage,
+        Self::RetainedSynchronizeHead,
+        Self::RetainedReplaceHead,
+        Self::InitializeOpenAndLockWriterFile,
+        Self::InitializeWriteMarkerStage,
+        Self::InitializeSynchronizeMarkerStage,
+        Self::InitializeSynchronizeRootAfterMarkerStage,
+        Self::InitializeAdmitReaderFence,
+        Self::InitializeAdmitDirectory,
+        Self::InitializeLinkMarker,
+        Self::InitializeSynchronizeRootAfterMarker,
+        Self::InitializeRemoveMarkerStage,
+        Self::InitializeSynchronizeRootAfterCleanup,
+        Self::InitializeDiscardIncompleteMarkerStage,
     ];
+
+    /// The number of protocol directories initialization creates; each is one
+    /// `during` occurrence of [`Self::InitializeAdmitDirectory`].
+    pub const INITIALIZATION_DIRECTORIES: u32 = 9;
 
     /// Parses one exact stable crash identifier.
     #[must_use]
@@ -172,17 +301,60 @@ impl DurabilityCrashPoint {
             | Self::SynchronizeStagingAfterRecovery
             | Self::RemoveRecoveryHead
             | Self::SynchronizeRootAfterRecovery => DurabilityCrashSequence::RecoveryDiscard,
-            Self::OpenAndLockWriterFile
-            | Self::CreateStagingDirectory
-            | Self::CreateSegmentPoolDirectory
-            | Self::CreateCatalogPoolDirectory
-            | Self::SynchronizeRootAfterInitialization => DurabilityCrashSequence::Initialization,
+            Self::WriteRootStage
+            | Self::SynchronizeRootStage
+            | Self::AdmitRootNamespace
+            | Self::SynchronizeRootsAfterNamespace
+            | Self::LinkRoot
+            | Self::SynchronizeRootNamespace
+            | Self::WriteManifestStage
+            | Self::SynchronizeManifestStage
+            | Self::LinkManifest
+            | Self::SynchronizeManifestPool
+            | Self::WriteHeadStage
+            | Self::SynchronizeHeadStage
+            | Self::ReplaceRetentionHead
+            | Self::SynchronizeRetentionNamespace
+            | Self::RemoveRootStage
+            | Self::RemoveManifestStage
+            | Self::SynchronizeRetentionCleanup => DurabilityCrashSequence::Retention,
+            Self::InitializeOpenAndLockWriterFile
+            | Self::InitializeWriteMarkerStage
+            | Self::InitializeSynchronizeMarkerStage
+            | Self::InitializeSynchronizeRootAfterMarkerStage
+            | Self::InitializeAdmitReaderFence
+            | Self::InitializeAdmitDirectory
+            | Self::InitializeLinkMarker
+            | Self::InitializeSynchronizeRootAfterMarker
+            | Self::InitializeRemoveMarkerStage
+            | Self::InitializeSynchronizeRootAfterCleanup
+            | Self::InitializeDiscardIncompleteMarkerStage => {
+                DurabilityCrashSequence::Initialization
+            }
+            Self::RetainedLinkSegment
+            | Self::RetainedCreateCatalogStage
+            | Self::RetainedSynchronizeHead
+            | Self::RetainedReplaceHead => DurabilityCrashSequence::RetainedCatalog,
         }
     }
 
     /// Reports whether tests may select a repeated occurrence.
     #[must_use]
     pub const fn occurrence_counted(self) -> bool {
-        matches!(self, Self::AppendSegmentRecord)
+        matches!(
+            self,
+            Self::AppendSegmentRecord | Self::InitializeAdmitDirectory
+        )
+    }
+
+    /// Returns how many distinct `during` occurrences the canonical matrix
+    /// runs for this boundary: one directory per occurrence for initialization
+    /// directory admission, otherwise exactly one.
+    #[must_use]
+    pub const fn during_occurrences(self) -> u32 {
+        match self {
+            Self::InitializeAdmitDirectory => Self::INITIALIZATION_DIRECTORIES,
+            _ => 1,
+        }
     }
 }

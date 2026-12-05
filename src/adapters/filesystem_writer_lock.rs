@@ -4,9 +4,10 @@ use std::fs::{File, TryLockError};
 use std::io;
 use std::path::Path;
 
+use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 use cap_fs_ext::{FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::ambient_authority;
-use cap_std::fs::{Dir, Metadata, OpenOptions};
+use cap_std::fs::{Metadata, OpenOptions};
 use rustix::fs::{FlockOperation, Mode, OFlags, flock, openat};
 use rustix::io::Errno;
 
@@ -98,6 +99,18 @@ impl FilesystemWriterLock {
         root_lock_file: File,
         lock_file: cap_std::fs::File,
     ) -> Result<Self, WriterLockAcquireError> {
+        Self::acquire_with(directory, root_lock_file, lock_file, || {})
+    }
+
+    // The private synchronous seam runs under root-then-file locks. Production
+    // supplies a no-op; tests may probe contention nonblockingly and replace
+    // the entry here, but must never wait for another lock.
+    fn acquire_with<F: FnOnce()>(
+        directory: Dir,
+        root_lock_file: File,
+        lock_file: cap_std::fs::File,
+        after_acquire: F,
+    ) -> Result<Self, WriterLockAcquireError> {
         let metadata = lock_file.metadata().map_err(|source| {
             WriterLockAcquireError::io(WriterLockAcquirePhase::InspectFile, source)
         })?;
@@ -107,6 +120,7 @@ impl FilesystemWriterLock {
         let expected_identity = FileIdentity::from(&metadata);
         let lock_file = lock_file.into_std();
         acquire_lock(&lock_file, WriterLockAcquirePhase::Acquire)?;
+        after_acquire();
         verify_current_identity(&directory, expected_identity)?;
         Ok(Self {
             directory,

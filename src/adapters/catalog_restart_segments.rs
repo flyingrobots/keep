@@ -1,6 +1,6 @@
 //! This module owns bounded loading of catalog-selected immutable segments.
 
-use cap_std::fs::Dir;
+use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 
 use super::loaded_segment::LoadedSegment;
 use super::segment_header::MAXIMUM_SEGMENT_LENGTH;
@@ -63,7 +63,8 @@ pub(super) fn load(
             &name,
             artifact,
             CatalogRestartPhase::OpenSegment,
-        )?;
+        )
+        .map_err(|source| source.with_segment(*digest))?;
         if observed > MAXIMUM_SEGMENT_LENGTH {
             return Err(CatalogRestartError::Length {
                 artifact,
@@ -89,7 +90,8 @@ pub(super) fn load(
             artifact,
             CatalogRestartPhase::ReadSegment,
             observed,
-        )?;
+        )
+        .map_err(|source| source.with_segment(*digest))?;
         let segment =
             AdmittedSegment::decode(&encoded, policy.segment_read()).map_err(|source| {
                 CatalogRestartError::Segment {

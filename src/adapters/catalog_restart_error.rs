@@ -7,18 +7,34 @@ use std::io;
 
 use super::{
     CatalogAdmissionError, CatalogDecodeError, CatalogRestartArtifact, CatalogRestartPhase,
-    CatalogSnapshotError, PublicationHeadDecodeError, SegmentDigest, SegmentReadError,
+    CatalogSnapshotError, FilesystemStoreAdmissionError, PublicationHeadDecodeError, SegmentDigest,
+    SegmentReadError, StoreExpectationMismatch,
 };
 use crate::{CatalogDigest, CatalogGeneration, CatalogLength};
 
 /// Failure to reconstruct one exact published catalog snapshot.
 #[derive(Debug)]
 pub enum CatalogRestartError {
+    /// The root is not an admitted committed store: its namespace or `FORMAT`
+    /// marker refused before any catalog artifact was opened.
+    Admission {
+        /// Preserved namespace or format-marker refusal.
+        source: Box<FilesystemStoreAdmissionError>,
+    },
     /// One capability-relative filesystem operation failed.
     Io {
         /// Exact operation that failed.
         phase: CatalogRestartPhase,
         /// Preserved filesystem source.
+        source: io::Error,
+    },
+    /// I/O failed while opening or reading one catalog-selected segment.
+    SegmentIo {
+        /// Physical digest selected by the admitted catalog.
+        expected: SegmentDigest,
+        /// Exact operation that failed.
+        phase: CatalogRestartPhase,
+        /// Original filesystem source, preserved without rewrapping.
         source: io::Error,
     },
     /// An opened protocol artifact was not a regular file.
@@ -125,9 +141,25 @@ pub enum CatalogRestartError {
         /// Preserved snapshot refusal.
         source: CatalogSnapshotError,
     },
+    /// The loaded store does not hold the catalog its caller expected.
+    Expectation {
+        /// The expected and observed published catalogs.
+        source: StoreExpectationMismatch,
+    },
 }
 
 impl CatalogRestartError {
+    pub(super) fn with_segment(self, expected: SegmentDigest) -> Self {
+        match self {
+            Self::Io { phase, source } => Self::SegmentIo {
+                expected,
+                phase,
+                source,
+            },
+            other => other,
+        }
+    }
+
     pub(super) const fn io(phase: CatalogRestartPhase, source: io::Error) -> Self {
         Self::Io { phase, source }
     }
@@ -136,7 +168,10 @@ impl CatalogRestartError {
 impl fmt::Display for CatalogRestartError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io { phase, .. } => write!(formatter, "catalog restart {phase} failed"),
+            Self::Admission { .. } => formatter.write_str("catalog restart store admission failed"),
+            Self::Io { phase, .. } | Self::SegmentIo { phase, .. } => {
+                write!(formatter, "catalog restart {phase} failed")
+            }
             Self::NotRegular { .. } => formatter.write_str("restart artifact is not regular"),
             Self::Length { .. } => formatter.write_str("restart artifact length is invalid"),
             Self::LengthArithmetic { .. } => {
@@ -166,6 +201,9 @@ impl fmt::Display for CatalogRestartError {
             }
             Self::CatalogAdmission { .. } => formatter.write_str("catalog record binding failed"),
             Self::Snapshot { .. } => formatter.write_str("restart snapshot binding failed"),
+            Self::Expectation { .. } => {
+                formatter.write_str("the store does not hold the expected published catalog")
+            }
         }
     }
 }
@@ -173,17 +211,19 @@ impl fmt::Display for CatalogRestartError {
 impl Error for CatalogRestartError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Io { source, .. } => Some(source),
+            Self::Io { source, .. } | Self::SegmentIo { source, .. } => Some(source),
             Self::Allocation {
                 source: Some(source),
                 ..
             }
             | Self::SegmentIndexAllocation { source, .. } => Some(source),
+            Self::Admission { source } => Some(source),
             Self::Head { source } => Some(source),
             Self::Catalog { source } => Some(source),
             Self::Segment { source, .. } => Some(source),
             Self::CatalogAdmission { source } => Some(source),
             Self::Snapshot { source } => Some(source),
+            Self::Expectation { source } => Some(source),
             Self::NotRegular { .. }
             | Self::Length { .. }
             | Self::LengthArithmetic { .. }

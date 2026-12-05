@@ -45,42 +45,68 @@ Keep is required to refuse all three, before mutating anything.
   single byte reaches the caller. It also provides
   authenticated exact byte-range reads that load only the overlapping chunks
   and state their narrower claim explicitly.
-- **Durable version-1 segment store.** `StagedSegment` writes only
+- **Durable segment store.** `StagedSegment` writes only
   content-admitted records; `AdmittedSegment` exposes payloads only after
   complete framing, checksum, and identity verification. Immutable segments,
   generation-versioned catalogs, and a fixed-width `HEAD` are published
   through an ordered protocol whose every step is a named crash point.
-  Platform admission is Linux ext4, non-casefolded, one writer.
-- **Proven restart recovery for version 1.** The crash matrix kills real
-  writer processes at 105 before/during/after coordinates
-  (`KEEP-CRASH-001`–`035`) and verifies the store lands in exactly one
-  documented lawful state each time.
-- **Version-2 retention and migration, forward path.** Explicit retention
-  roots, deterministic closure verification, a one-way 21-phase migration,
-  and a 17-phase retention publication — all with production filesystem
-  writers, all preserving every version-1 byte. Reopening a migrated store
-  jointly admits its marker, intent, and receipt, binds the root's device,
-  mount, and inode identity to the intent, and pins the directories it
-  admitted. Publication binds this store's own catalog head and the catalog
-  it selects, and refuses retained stages, superseded candidates, substituted
+  Platform admission is non-casefolded Linux ext4 or local writable macOS APFS,
+  one writer.
+- **Process-death recovery evidence.** The crash matrix kills real writer processes
+  at 194 before/during/after coordinates over 62 boundaries and verifies the
+  store lands in exactly one documented lawful state each time: 141 for
+  segment, catalog and head publication, recovery discard, and retention
+  publication (the 47 live rows of `KEEP-CRASH-001`–`052`), 12 for catalog
+  publication beside a retained root (`KEEP-CRASH-074`–`077`), and 41 for
+  initialization (`KEEP-CRASH-081`–`091`, with one case per directory). Process death is not power loss,
+  which nothing here tests.
+- **One store format, created directly.** `FilesystemStoreAdmission::initialize`
+  creates a version-2 store through a recoverable state machine with one
+  durable commit point; an interrupted call resumes, and any other nonempty
+  directory refuses before it is touched. A 41-case process-death matrix
+  (`KEEP-CRASH-081`–`091`) covers every boundary. Nothing persisted binds a
+  store to its directory: a quiescent copy or restored backup opens wherever
+  it is placed, as a second, independent store. Nothing in a valid store
+  shows that it is the wrong one or an older state, so every normal open
+  takes a `StoreExpectation`: the exact catalog the caller recorded, or an
+  explicit statement that it has none. There is no migration; see the
+  [retirement ledger](docs/formats/store/retired-identifiers.md).
+- **Version-2 retention, forward path.** Explicit retention roots,
+  deterministic closure verification, the gated segment and catalog writer,
+  and a 17-phase retention publication, all with production filesystem
+  writers. Reopening a store admits its namespace and marker and pins the
+  directories it admitted. Publication
+  binds this store's own catalog head and the catalog it selects, and refuses
+  retained stages, superseded candidates, substituted
   files, replaced protocol directories, and every namespace or capacity
   violation before it writes anything. Each refusal is a typed value, not a
   string.
 
+Version-2 complete-stage retention recovery, fenced retention snapshots and model-based transitions are implemented on main through [PR #99](https://github.com/flyingrobots/keep/pull/99).
+
+The retention process-death sequence checks the recovered head generation and exact selected-root bytes before retry; its [evidence receipt](docs/testing-evidence/retention-crash-reader-oracle.md) bounds that claim to the declared initial-publication crash coordinates.
+
+Recovery failures retain their typed cause and report known effects separately from uncertain effects or durability under the [approved recovery contract](docs/formats/store/retention-recovery.md).
+
+Writer authority coordinates cooperating writers in a managed namespace; it does not isolate arbitrary concurrent out-of-band filesystem mutation.
+
+`DurableStore` supplies fenced authenticated whole-blob reconstruction and exact-range reads, delivered through [PR #164](https://github.com/flyingrobots/keep/pull/164); its [read contract](docs/invariants/authenticated-reconstruction/README.md) distinguishes complete-blob and range evidence and separate allocation limits.
+
+[Explicit verification reports](docs/invariants/verification/README.md) name the subject, requested depth and evidence actually established, delivered through [PR #165](https://github.com/flyingrobots/keep/pull/165). Unsupported depths refuse; a report grants no live retention authority.
+
+[Reader-fence process-death evidence](docs/testing-evidence/reader-fence-process.md) verifies the lock lifecycle and preserved fence bytes; it is not physical power-loss evidence.
+
 ## What it does not do yet
 
-Version 2 writes correctly from a clean start and, if it finds the residue of
-an interrupted publication, refuses rather than guesses. Nothing yet recovers
-that residue, and readers have no fence, so **an interrupted version-2
-publication waits for a human until #19 lands.** A version-1 store stays
-admitted until its owner migrates it; migrate only if you accept that wait.
+Incomplete retention stages are preserved and block publication pending explicit disposition; automatic disposal remains deferred in [#155](https://github.com/flyingrobots/keep/issues/155).
+
+Complete orphans remain recovery-protected until explicit disposition lands with garbage collection (#21).
+
+Version-1 admission is deleted ([#198](https://github.com/flyingrobots/keep/issues/198)); every open path refuses a root without the `FORMAT` marker, and no conversion from version 1 exists.
 
 | Gap | Tracked |
 | --- | --- |
-| Restart recovery for retention publication and migration | [#19](https://github.com/flyingrobots/keep/issues/19) |
-| Restart-stable root identity coordinate in the migration intent | [#97](https://github.com/flyingrobots/keep/issues/97) |
-| Reader fence binding one consistent catalog + retention snapshot | [#19](https://github.com/flyingrobots/keep/issues/19) |
-| Precise verification reports at explicit depths | [#20](https://github.com/flyingrobots/keep/issues/20) |
+| Candidate-catalog preservation of every retained closure | [#125](https://github.com/flyingrobots/keep/issues/125) |
 | Garbage collection and identity-preserving compaction | [#21](https://github.com/flyingrobots/keep/issues/21) |
 | Bounded production ingestion through the durable store | [#82](https://github.com/flyingrobots/keep/issues/82) |
 | Encrypted representations | [#86](https://github.com/flyingrobots/keep/issues/86) |
@@ -149,6 +175,12 @@ The core holds no clock, no caller identity, no paths, and no application
 policy. Retention proves a *physical reconstruction* claim only — never what
 the content means, who owns it, or whether deleting it is legally safe.
 
+The [filesystem platform design](docs/architecture/filesystem-platforms.md)
+defines the shared Linux/macOS adapter boundary. Both APFS naming variants are
+admitted; the [evidence record](docs/testing-evidence/filesystem-platform-adapters.md)
+states what has been exercised, and process-death evidence is not power-loss
+evidence.
+
 ## Try it
 
 Keep is `0.0.0` and unpublished; build from source. The in-memory
@@ -176,6 +208,32 @@ assert_eq!(output, b"exact bytes, or nothing");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+On an admitted Linux ext4 or macOS APFS volume, read an initialized store whose retention roots anchor the requested blob. The following example is also compiled in the `DurableStore` API documentation. Its 16 MiB limit applies to aggregate catalog-selected segment bytes; catalog bytes and decoded metadata allocate separately. It passes `StoreExpectation::NoExpectation`, which accepts any valid store at the path, including a different store or an older state of the intended one. That is the right choice for a first open. A caller that has recorded a catalog from a publication receipt or a view passes `StoreExpectation::Catalog` instead, rebuilt with `ExpectedCatalog::from_recorded`, and the open refuses with the expected and observed catalogs when they differ.
+
+```rust
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn copy_retained_blob(
+    root: &std::path::Path,
+    target: keep::BlobId,
+    output: &mut impl std::io::Write,
+) -> Result<keep::DurableReconstructionReceipt, Box<dyn std::error::Error>> {
+    use keep::{
+        CatalogRestartByteLimit, CatalogRestartPolicy, DurableStore, LayoutEntryLimit,
+        ReaderAttemptLimit, SegmentReadPolicy, SegmentRecordLimit, StoreExpectation,
+    };
+    // Limit catalog-selected segment bytes; catalog and metadata allocate separately.
+    let policy = CatalogRestartPolicy::new(
+        SegmentReadPolicy::new(SegmentRecordLimit::MAXIMUM, LayoutEntryLimit::MAXIMUM),
+        CatalogRestartByteLimit::new(16_777_216)?,
+    );
+    let store = DurableStore::open(root, policy, ReaderAttemptLimit::DEFAULT, StoreExpectation::NoExpectation)?;
+    let snapshot = store.snapshot()?;
+    Ok(snapshot.reconstruct(target, output)?)
+}
+```
+
+Snapshot admission materializes catalog bytes under the catalog format bounds and selected segment bytes under the supplied aggregate segment budget. Decoded indexes and retention records allocate additionally under separate format and record-count limits; the segment budget is not a total memory cap. Reads stream to the caller without an additional whole-blob buffer; a failed write may leave an untrusted prefix. Retain an explicit snapshot to make several reads against one fenced view. The receipt records that view but grants no retention after the snapshot is dropped. This read API performs no publication, repair or collection; see the [durable-read evidence and remaining acceptance work](docs/testing-evidence/durable-authenticated-reads.md).
+
 Run the full gate suite the way CI does:
 
 ```bash
@@ -183,6 +241,22 @@ cargo test --workspace --all-features --locked
 cargo xtask durability-crash-matrix        # kills real writer processes
 cargo xtask golden-file-worldline-check
 cargo xtask conformance-check
+```
+
+Select a crash campaign with `--sequence NAME` using these exact CLI names:
+
+| Name | Campaign |
+| --- | --- |
+| `segment` | Segment publication |
+| `catalog` | Catalog publication |
+| `head` | Publication-head replacement |
+| `recovery-discard` | Explicit recovery evidence discard |
+| `retention` | Retention root, manifest, and head publication |
+| `retained-catalog` | Successor catalog publication beside a retained root, and its stage recovery |
+| `initialization` | Direct initialization and its recovery |
+
+```bash
+cargo xtask durability-crash-matrix --sequence retention
 ```
 
 ## Design boundary
@@ -218,10 +292,11 @@ has one job; this one is the front door.
 | Understand what is proved and what is not | [`docs/invariants/`](docs/invariants/) |
 | Read the byte-level formats | [`docs/formats/`](docs/formats/) |
 | See the architecture and port boundaries | [`docs/architecture/`](docs/architecture/) |
-| Follow the crash and recovery rules | [`segment-store-v1/recovery.md`](docs/formats/segment-store-v1/recovery.md) · [`segment-store-v2/recovery.md`](docs/formats/segment-store-v2/recovery.md) · [`segment-store-v2/migration-recovery.md`](docs/formats/segment-store-v2/migration-recovery.md) |
-| See how a retention generation is published | [`segment-store-v2/retention-publication.md`](docs/formats/segment-store-v2/retention-publication.md) |
+| Follow the crash and recovery rules | [`store/stage-recovery.md`](docs/formats/store/stage-recovery.md) · [`store/recovery.md`](docs/formats/store/recovery.md) · [`store/initialization.md`](docs/formats/store/initialization.md) |
+| See how a retention generation is published | [`store/retention-publication.md`](docs/formats/store/retention-publication.md) |
 | Check reproducible performance evidence | [`docs/benchmarks/`](docs/benchmarks/) |
 | Run the language-neutral corpora | [`conformance/`](conformance/) |
+| See planned features and their tasks | [`ROADMAP.md`](ROADMAP.md) |
 | See what changed | [`CHANGELOG.md`](CHANGELOG.md) |
 
 ## Contributing, security, license
@@ -236,4 +311,4 @@ plaintext content, keys, or sensitive paths in a public issue.
 Licensed under the [Apache License 2.0](LICENSE).
 
 [reconstruction]: docs/invariants/authenticated-reconstruction/README.md
-[ledger]: docs/formats/segment-store-v2/requirements.md
+[ledger]: docs/formats/store/requirements.md

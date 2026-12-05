@@ -12,8 +12,9 @@ use std::error::Error;
 use std::fmt;
 use std::io::{self, Read};
 
+use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 use cap_fs_ext::{FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OpenOptionsSyncExt};
-use cap_std::fs::{Dir, File, Metadata, OpenOptions};
+use cap_std::fs::{File, Metadata, OpenOptions};
 
 /// Device and inode identity of one directory entry or open handle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,6 +70,16 @@ pub(super) enum ExactRecordError {
     Io(io::Error),
     /// The entry exists but is not the expected record.
     Refused(ExactRecordRefusal),
+}
+
+impl ExactRecordError {
+    /// Preserves the original operational source or typed semantic refusal.
+    pub(super) fn into_io(self) -> io::Error {
+        match self {
+            Self::Io(source) => source,
+            refused @ Self::Refused(_) => io::Error::new(io::ErrorKind::InvalidData, refused),
+        }
+    }
 }
 
 impl fmt::Display for ExactRecordRefusal {
@@ -205,7 +216,14 @@ pub(super) fn link_without_replacement(
     }
 }
 
-fn open_read(directory: &Dir, name: &str) -> io::Result<File> {
+/// Opens the regular record `name` read-only, following no links and never
+/// blocking, for callers that retain the handle and verify it by identity.
+pub(super) fn open_regular(directory: &Dir, name: &str) -> io::Result<File> {
+    open_read(directory, name)
+}
+
+/// Opens a record read-only without following links or blocking.
+pub(super) fn open_read(directory: &Dir, name: &str) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No).nonblock(true);
     directory.open_with(name, &options)

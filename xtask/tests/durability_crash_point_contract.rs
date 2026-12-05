@@ -4,7 +4,9 @@
 
 use xtask::{DurabilityCrashPoint, DurabilityCrashSequence};
 
-use DurabilityCrashSequence::{Catalog, Head, Initialization, RecoveryDiscard, Segment};
+use DurabilityCrashSequence::{
+    Catalog, Head, Initialization, RecoveryDiscard, RetainedCatalog, Retention, Segment,
+};
 
 const EXPECTED: &[(DurabilityCrashPoint, &str, DurabilityCrashSequence)] = &[
     (
@@ -138,28 +140,159 @@ const EXPECTED: &[(DurabilityCrashPoint, &str, DurabilityCrashSequence)] = &[
         RecoveryDiscard,
     ),
     (
-        DurabilityCrashPoint::OpenAndLockWriterFile,
-        "KEEP-CRASH-031",
+        DurabilityCrashPoint::WriteRootStage,
+        "KEEP-CRASH-036",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::SynchronizeRootStage,
+        "KEEP-CRASH-037",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::AdmitRootNamespace,
+        "KEEP-CRASH-038",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::SynchronizeRootsAfterNamespace,
+        "KEEP-CRASH-039",
+        Retention,
+    ),
+    (DurabilityCrashPoint::LinkRoot, "KEEP-CRASH-040", Retention),
+    (
+        DurabilityCrashPoint::SynchronizeRootNamespace,
+        "KEEP-CRASH-041",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::WriteManifestStage,
+        "KEEP-CRASH-042",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::SynchronizeManifestStage,
+        "KEEP-CRASH-043",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::LinkManifest,
+        "KEEP-CRASH-044",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::SynchronizeManifestPool,
+        "KEEP-CRASH-045",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::WriteHeadStage,
+        "KEEP-CRASH-046",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::SynchronizeHeadStage,
+        "KEEP-CRASH-047",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::ReplaceRetentionHead,
+        "KEEP-CRASH-048",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::SynchronizeRetentionNamespace,
+        "KEEP-CRASH-049",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::RemoveRootStage,
+        "KEEP-CRASH-050",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::RemoveManifestStage,
+        "KEEP-CRASH-051",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::SynchronizeRetentionCleanup,
+        "KEEP-CRASH-052",
+        Retention,
+    ),
+    (
+        DurabilityCrashPoint::RetainedLinkSegment,
+        "KEEP-CRASH-074",
+        RetainedCatalog,
+    ),
+    (
+        DurabilityCrashPoint::RetainedCreateCatalogStage,
+        "KEEP-CRASH-075",
+        RetainedCatalog,
+    ),
+    (
+        DurabilityCrashPoint::RetainedSynchronizeHead,
+        "KEEP-CRASH-076",
+        RetainedCatalog,
+    ),
+    (
+        DurabilityCrashPoint::RetainedReplaceHead,
+        "KEEP-CRASH-077",
+        RetainedCatalog,
+    ),
+    (
+        DurabilityCrashPoint::InitializeOpenAndLockWriterFile,
+        "KEEP-CRASH-081",
         Initialization,
     ),
     (
-        DurabilityCrashPoint::CreateStagingDirectory,
-        "KEEP-CRASH-032",
+        DurabilityCrashPoint::InitializeWriteMarkerStage,
+        "KEEP-CRASH-082",
         Initialization,
     ),
     (
-        DurabilityCrashPoint::CreateSegmentPoolDirectory,
-        "KEEP-CRASH-033",
+        DurabilityCrashPoint::InitializeSynchronizeMarkerStage,
+        "KEEP-CRASH-083",
         Initialization,
     ),
     (
-        DurabilityCrashPoint::CreateCatalogPoolDirectory,
-        "KEEP-CRASH-034",
+        DurabilityCrashPoint::InitializeSynchronizeRootAfterMarkerStage,
+        "KEEP-CRASH-084",
         Initialization,
     ),
     (
-        DurabilityCrashPoint::SynchronizeRootAfterInitialization,
-        "KEEP-CRASH-035",
+        DurabilityCrashPoint::InitializeAdmitReaderFence,
+        "KEEP-CRASH-085",
+        Initialization,
+    ),
+    (
+        DurabilityCrashPoint::InitializeAdmitDirectory,
+        "KEEP-CRASH-086",
+        Initialization,
+    ),
+    (
+        DurabilityCrashPoint::InitializeLinkMarker,
+        "KEEP-CRASH-087",
+        Initialization,
+    ),
+    (
+        DurabilityCrashPoint::InitializeSynchronizeRootAfterMarker,
+        "KEEP-CRASH-088",
+        Initialization,
+    ),
+    (
+        DurabilityCrashPoint::InitializeRemoveMarkerStage,
+        "KEEP-CRASH-089",
+        Initialization,
+    ),
+    (
+        DurabilityCrashPoint::InitializeSynchronizeRootAfterCleanup,
+        "KEEP-CRASH-090",
+        Initialization,
+    ),
+    (
+        DurabilityCrashPoint::InitializeDiscardIncompleteMarkerStage,
+        "KEEP-CRASH-091",
         Initialization,
     ),
 ];
@@ -173,7 +306,7 @@ fn crash_boundaries_have_one_contiguous_stable_vocabulary() {
 }
 
 #[test]
-fn only_record_append_selects_an_occurrence() {
+fn only_record_append_and_initialization_directories_select_an_occurrence() {
     let occurrence_counted: Vec<_> = DurabilityCrashPoint::ALL
         .into_iter()
         .filter(|point| point.occurrence_counted())
@@ -181,6 +314,90 @@ fn only_record_append_selects_an_occurrence() {
 
     assert_eq!(
         occurrence_counted,
-        [DurabilityCrashPoint::AppendSegmentRecord]
+        [
+            DurabilityCrashPoint::AppendSegmentRecord,
+            DurabilityCrashPoint::InitializeAdmitDirectory
+        ]
     );
+}
+
+#[test]
+fn initialization_directory_admission_runs_one_during_case_per_directory() {
+    for point in DurabilityCrashPoint::ALL {
+        let expected = if point == DurabilityCrashPoint::InitializeAdmitDirectory {
+            DurabilityCrashPoint::INITIALIZATION_DIRECTORIES
+        } else {
+            1
+        };
+        assert_eq!(
+            point.during_occurrences(),
+            expected,
+            "{}",
+            point.identifier()
+        );
+    }
+    assert_eq!(
+        DurabilityCrashPoint::INITIALIZATION_DIRECTORIES,
+        u32::try_from(keep::StoreInitializationDirectory::ALL.len()).unwrap_or(u32::MAX)
+    );
+}
+
+#[test]
+fn retired_crash_identifiers_are_never_reassigned() {
+    for ordinal in (31..=35).chain(53..=73).chain(78..=80) {
+        let identifier = format!("KEEP-CRASH-{ordinal:03}");
+        assert_eq!(
+            DurabilityCrashPoint::from_identifier(&identifier),
+            None,
+            "{identifier} is retired or reserved and must not name a boundary"
+        );
+    }
+}
+
+#[test]
+fn initialization_boundaries_take_consecutive_new_identifiers() {
+    let initialization: Vec<_> = DurabilityCrashPoint::ALL
+        .into_iter()
+        .filter(|point| point.sequence() == Initialization)
+        .map(DurabilityCrashPoint::identifier)
+        .collect();
+    let expected: Vec<_> = (81..=91)
+        .map(|ordinal| format!("KEEP-CRASH-{ordinal:03}"))
+        .collect();
+    assert_eq!(initialization, expected);
+}
+
+// Subject: repository-tool runtime, not Keep recovery acceptance evidence.
+// Size: small; oracle: the exact sequence names documented in README.md.
+// Delete if this CLI is removed or a stronger command-boundary test subsumes it.
+#[test]
+fn crash_matrix_cli_admits_its_stable_sequence_names() {
+    for (name, expected) in [
+        ("segment", Segment),
+        ("catalog", Catalog),
+        ("head", Head),
+        ("recovery-discard", RecoveryDiscard),
+        ("retention", Retention),
+        ("retained-catalog", RetainedCatalog),
+        ("initialization", Initialization),
+    ] {
+        assert_eq!(
+            DurabilityCrashSequence::from_identifier(name),
+            Some(expected),
+            "CLI sequence {name} must select {expected:?}"
+        );
+    }
+}
+
+// Subject: repository-tool runtime. Size: small; oracle: exact CLI vocabulary.
+// Delete if this CLI is removed or a stronger command-boundary test subsumes it.
+#[test]
+fn crash_matrix_cli_refuses_names_outside_its_exact_vocabulary() {
+    for name in ["", "unknown", "Retention", "retentions", "retention "] {
+        assert_eq!(
+            DurabilityCrashSequence::from_identifier(name),
+            None,
+            "unsupported CLI sequence {name:?} must refuse"
+        );
+    }
 }

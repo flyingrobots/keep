@@ -2,14 +2,15 @@
 
 use std::io;
 
-use cap_std::fs::Dir;
+use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 
 use super::filesystem_retention_attempt::PublicationAttempt;
 use super::filesystem_retention_authority_error::{
     FilesystemRetentionAuthorityError as Error, RetentionAuthorityDirectory as Directory,
 };
 use super::filesystem_retention_current::{self, ObservedRetentionState};
-use crate::adapters::{FilesystemVersionTwoAdmission, FilesystemWriterLock};
+use super::filesystem_retention_recovery::RetentionRecoveryContext;
+use crate::adapters::{FilesystemStoreAdmission, FilesystemWriterLock};
 
 /// Exclusive authority to publish retention transitions on one pinned root.
 ///
@@ -32,19 +33,22 @@ pub struct FilesystemRetentionPublicationAuthority {
     pub(super) roots: Dir,
     pub(super) manifests: Dir,
     pub(super) attempt: Option<PublicationAttempt>,
+    pub(super) recovery: Option<RetentionRecoveryContext>,
+    #[cfg(test)]
+    pub(super) recovery_sync_failure: Option<super::RetentionStorageBoundary>,
     _lock: FilesystemWriterLock,
 }
 
 impl FilesystemRetentionPublicationAuthority {
-    /// Pins one admitted version-two root for retention publication.
+    /// Pins one admitted root for retention publication.
     ///
-    /// Only [`FilesystemVersionTwoAdmission`] is accepted, so version-one
-    /// writer authority can never reach retention publication; the type
-    /// system refuses it:
+    /// Only [`FilesystemStoreAdmission`] is accepted, so a bare writer
+    /// lock, which proves neither the namespace nor the `FORMAT` marker, can
+    /// never reach retention publication; the type system refuses it:
     ///
     /// ```compile_fail
-    /// fn publish(admission: keep::FilesystemPlatformAdmission) {
-    ///     let _ = keep::FilesystemRetentionPublicationAuthority::open(admission);
+    /// fn publish(lock: keep::FilesystemWriterLock) {
+    ///     let _ = keep::FilesystemRetentionPublicationAuthority::open(lock);
     /// }
     /// ```
     ///
@@ -56,7 +60,7 @@ impl FilesystemRetentionPublicationAuthority {
     /// Returns [`FilesystemRetentionAuthorityError`](super::FilesystemRetentionAuthorityError)
     /// when the root capability cannot be cloned. The retention namespace and
     /// both immutable pools arrive already pinned by admission.
-    pub fn open(admission: FilesystemVersionTwoAdmission) -> Result<Self, Error> {
+    pub fn open(admission: FilesystemStoreAdmission) -> Result<Self, Error> {
         let (lock, retention, roots, manifests) = admission.into_parts();
         let root = lock.clone_directory().map_err(|source| Error::Directory {
             directory: Directory::Root,
@@ -68,6 +72,9 @@ impl FilesystemRetentionPublicationAuthority {
             roots,
             manifests,
             attempt: None,
+            recovery: None,
+            #[cfg(test)]
+            recovery_sync_failure: None,
             _lock: lock,
         })
     }

@@ -6,40 +6,11 @@ use std::error::Error;
 
 use xtask::{
     DurabilityCrashCase, DurabilityCrashCaseError, DurabilityCrashOccurrence, DurabilityCrashPoint,
-    DurabilityCrashPosition,
+    DurabilityCrashPosition, DurabilityCrashSequence,
 };
 
 #[test]
-fn every_crash_point_has_exactly_three_ordered_process_death_cases() -> Result<(), Box<dyn Error>> {
-    let cases: Vec<_> = DurabilityCrashCase::all().collect();
-    let expected = DurabilityCrashPoint::ALL
-        .len()
-        .checked_mul(DurabilityCrashPosition::ALL.len())
-        .ok_or("crash-matrix case count overflow")?;
-
-    assert_eq!(cases.len(), expected);
-    for (point_index, point) in DurabilityCrashPoint::ALL.into_iter().enumerate() {
-        for (position_index, position) in DurabilityCrashPosition::ALL.into_iter().enumerate() {
-            let index = point_index
-                .checked_mul(DurabilityCrashPosition::ALL.len())
-                .and_then(|base| base.checked_add(position_index))
-                .ok_or("crash-matrix index overflow")?;
-            let case = cases.get(index).ok_or("missing canonical crash case")?;
-            assert_eq!(case.point(), point);
-            assert_eq!(case.position(), position);
-            assert_eq!(
-                case.occurrence(),
-                point
-                    .occurrence_counted()
-                    .then_some(DurabilityCrashOccurrence::FIRST)
-            );
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn occurrence_coordinates_exist_only_for_record_append() -> Result<(), Box<dyn Error>> {
+fn occurrence_coordinates_exist_only_for_counted_boundaries() -> Result<(), Box<dyn Error>> {
     let occurrence = DurabilityCrashOccurrence::new(7);
 
     let counted = DurabilityCrashCase::new(
@@ -96,4 +67,49 @@ fn identifiers_and_positions_round_trip_without_aliases() {
         );
     }
     assert_eq!(DurabilityCrashPosition::from_identifier("between"), None);
+}
+
+#[test]
+fn directory_occurrences_are_admitted_only_within_the_protocol_fixed_range()
+-> Result<(), Box<dyn Error>> {
+    let point = DurabilityCrashPoint::InitializeAdmitDirectory;
+    for position in DurabilityCrashPosition::ALL {
+        let exclusive_limit = if position == DurabilityCrashPosition::During {
+            DurabilityCrashPoint::INITIALIZATION_DIRECTORIES
+        } else {
+            1
+        };
+        for ordinal in 0..exclusive_limit {
+            let occurrence = DurabilityCrashOccurrence::new(ordinal);
+            let case = DurabilityCrashCase::new(point, position, Some(occurrence))?;
+            assert_eq!(case.occurrence(), Some(occurrence));
+        }
+        for ordinal in [exclusive_limit, u32::MAX] {
+            let observed = DurabilityCrashOccurrence::new(ordinal);
+            assert_eq!(
+                DurabilityCrashCase::new(point, position, Some(observed)),
+                Err(DurabilityCrashCaseError::OccurrenceOutOfRange {
+                    point,
+                    observed,
+                    exclusive_limit,
+                })
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The documented 41 initialization cases: eleven boundaries at three
+/// positions, plus one extra `during` case for each of the nine directories
+/// beyond the first.
+#[test]
+fn the_initialization_sequence_runs_its_documented_forty_one_cases() {
+    let cases: Vec<_> =
+        DurabilityCrashCase::in_sequence(DurabilityCrashSequence::Initialization).collect();
+    assert_eq!(cases.len(), 41);
+    let directory_cases = cases
+        .iter()
+        .filter(|case| case.point() == DurabilityCrashPoint::InitializeAdmitDirectory)
+        .count();
+    assert_eq!(directory_cases, 11);
 }
