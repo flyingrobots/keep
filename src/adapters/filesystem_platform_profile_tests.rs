@@ -22,8 +22,31 @@ fn the_read_only_mount_flag_constant_is_st_rdonly() {
 }
 
 #[test]
-fn only_writable_case_sensitive_ext4_is_admitted() {
+fn writable_case_sensitive_ext4_is_admitted() {
     assert!(admit_linux_properties(EXT4_SUPER_MAGIC, StatVfsMountFlags::empty(), 0).is_ok());
+}
+
+#[test]
+fn a_filesystem_other_than_ext4_is_refused_with_both_magics() {
+    assert_refused(
+        admit_linux_properties(NFS_SUPER_MAGIC, StatVfsMountFlags::empty(), 0),
+        Refusal::Ext4Required {
+            expected: i128::from(EXT4_SUPER_MAGIC),
+            observed: i128::from(NFS_SUPER_MAGIC),
+        },
+    );
+}
+
+#[test]
+fn a_read_only_ext4_mount_is_refused() {
+    assert_refused(
+        admit_linux_properties(EXT4_SUPER_MAGIC, StatVfsMountFlags::RDONLY, 0),
+        Refusal::ReadOnlyMount,
+    );
+}
+
+#[test]
+fn a_case_folding_ext4_directory_is_refused_with_its_inode_flags() {
     assert_refused(
         admit_linux_properties(
             EXT4_SUPER_MAGIC,
@@ -34,16 +57,32 @@ fn only_writable_case_sensitive_ext4_is_admitted() {
             inode_flags: EXT4_CASEFOLD_FLAG,
         },
     );
+}
+
+#[test]
+fn a_foreign_filesystem_is_reported_before_a_read_only_or_case_folding_one() {
     assert_refused(
-        admit_linux_properties(EXT4_SUPER_MAGIC, StatVfsMountFlags::RDONLY, 0),
-        Refusal::ReadOnlyMount,
-    );
-    assert_refused(
-        admit_linux_properties(NFS_SUPER_MAGIC, StatVfsMountFlags::empty(), 0),
+        admit_linux_properties(
+            NFS_SUPER_MAGIC,
+            StatVfsMountFlags::RDONLY,
+            EXT4_CASEFOLD_FLAG,
+        ),
         Refusal::Ext4Required {
             expected: i128::from(EXT4_SUPER_MAGIC),
             observed: i128::from(NFS_SUPER_MAGIC),
         },
+    );
+}
+
+#[test]
+fn a_read_only_mount_is_reported_before_a_case_folding_directory() {
+    assert_refused(
+        admit_linux_properties(
+            EXT4_SUPER_MAGIC,
+            StatVfsMountFlags::RDONLY,
+            EXT4_CASEFOLD_FLAG,
+        ),
+        Refusal::ReadOnlyMount,
     );
 }
 

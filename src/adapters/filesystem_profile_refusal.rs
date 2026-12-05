@@ -19,14 +19,22 @@ use std::fmt;
 pub enum FilesystemProfileRefusal {
     /// macOS admits only APFS; the directory is on another filesystem.
     ApfsRequired {
-        /// The NUL-terminated filesystem type name as `statfs` reported it.
+        /// The 16 bytes of the filesystem type name field as `statfs` filled
+        /// it. A shorter name is followed by a NUL byte; a name that fills the
+        /// field has none.
         observed: [u8; 16],
     },
     /// Linux admits only ext4; the directory is on another filesystem.
+    ///
+    /// Both fields hold the host's raw filesystem word, widened without loss.
+    /// Neither is a canonical magic: on a target whose word is a signed 32-bit
+    /// integer, a magic above `i32::MAX` appears here as a negative number.
+    /// Compare `observed` with `expected`, not with a constant from elsewhere.
     Ext4Required {
-        /// The ext4 superblock magic.
+        /// The constant the adapter compares against: the ext4 superblock
+        /// magic as this host's filesystem word.
         expected: i128,
-        /// The superblock magic `statfs` reported, widened without loss.
+        /// The filesystem word `statfs` reported for the directory.
         observed: i128,
     },
     /// The directory's mount is read-only.
