@@ -24,8 +24,44 @@ enum GlobReach {
     AdapterAnswers,
 }
 
-/// Lookups in progress; a name met again while it resolves is a cycle.
-type InProgress = BTreeSet<(ModulePath, String)>;
+/// The lookups that may nest while one path resolves, and the glob imports
+/// that may chain while a glob's names are collected. A re-export chain
+/// longer than this is refused, so resolution is bounded on any input.
+pub(super) const RESOLUTION_DEPTH_LIMIT: usize = 16;
+
+/// Resolution nested past [`RESOLUTION_DEPTH_LIMIT`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ResolutionTooDeep;
+
+/// The state of one resolution: the lookups in progress, where a name met
+/// again is a cycle, and whether any lookup was cut off by the depth limit.
+#[derive(Default)]
+struct InProgress {
+    names: BTreeSet<(ModulePath, String)>,
+    too_deep: bool,
+}
+
+impl InProgress {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    /// The answer, unless a lookup that could have changed it was cut off.
+    fn settled<T>(&self, answer: T) -> Result<T, ResolutionTooDeep> {
+        if self.too_deep {
+            Err(ResolutionTooDeep)
+        } else {
+            Ok(answer)
+        }
+    }
+}
+
+/// The modules one glob collection has read, and how many more glob imports
+/// may chain below the one being read.
+struct GlobChain {
+    visited: BTreeSet<ModulePath>,
+    remaining: usize,
+}
 
 /// The adapter-owned names a glob import brings into scope.
 #[derive(Debug, Eq, PartialEq)]
@@ -43,10 +79,11 @@ impl CrateModules {
         &self,
         from: &ModulePath,
         written: &WrittenPath,
-    ) -> Option<String> {
-        (1..=written.segments.len()).find_map(|length| {
+    ) -> Result<Option<String>, ResolutionTooDeep> {
+        let mut in_progress = InProgress::new();
+        let name = (1..=written.segments.len()).find_map(|length| {
             let prefix = written.prefix(length);
-            let canonical = self.canonical_written(from, &prefix, &mut InProgress::new())?;
+            let canonical = self.canonical_written(from, &prefix, &mut in_progress)?;
             if !self.is_adapter_owned(&canonical) {
                 return None;
             }
@@ -56,23 +93,34 @@ impl CrateModules {
                 prefix.segments.last()
             };
             reported.cloned()
-        })
+        });
+        in_progress.settled(name)
     }
 
     /// The adapter-owned names that `use glob::*`, written in `from`, binds.
-    pub(super) fn glob_adapter_names(&self, from: &ModulePath, glob: &WrittenPath) -> GlobNames {
+    pub(super) fn glob_adapter_names(
+        &self,
+        from: &ModulePath,
+        glob: &WrittenPath,
+    ) -> Result<GlobNames, ResolutionTooDeep> {
         let mut in_progress = InProgress::new();
-        self.canonical_written(from, glob, &mut in_progress)
-            .map_or_else(
-                || GlobNames::Known(BTreeSet::new()),
-                |target| self.module_adapter_names(&target, &mut BTreeSet::new()),
-            )
+        let mut chain = GlobChain {
+            visited: BTreeSet::new(),
+            remaining: RESOLUTION_DEPTH_LIMIT,
+        };
+        let target = self.canonical_written(from, glob, &mut in_progress);
+        let names = target.map_or_else(
+            || GlobNames::Known(BTreeSet::new()),
+            |target| self.module_adapter_names(&target, &mut chain, &mut in_progress),
+        );
+        in_progress.settled(names)
     }
 
     fn module_adapter_names(
         &self,
         target: &[String],
-        visited: &mut BTreeSet<ModulePath>,
+        chain: &mut GlobChain,
+        in_progress: &mut InProgress,
     ) -> GlobNames {
         if self.is_adapter_owned(target) {
             return GlobNames::Unbounded;
@@ -82,17 +130,22 @@ impl CrateModules {
         let Some(entry) = self.modules.get(&module) else {
             return GlobNames::Known(names);
         };
-        if !visited.insert(module.clone()) {
+        if !chain.visited.insert(module.clone()) {
             return GlobNames::Known(names);
         }
+        let Some(remaining) = chain.remaining.checked_sub(1) else {
+            in_progress.too_deep = true;
+            return GlobNames::Known(names);
+        };
+        chain.remaining = remaining;
         for import in &entry.imports {
-            let canonical = self.canonical_written(&module, &import.path, &mut InProgress::new());
+            let canonical = self.canonical_written(&module, &import.path, in_progress);
             match (&import.binding, canonical) {
-                (ImportBinding::Named(name), Some(target)) if self.is_adapter_owned(&target) => {
+                (ImportBinding::Named(name), Some(_)) => {
                     names.insert(name.clone());
                 }
                 (ImportBinding::Glob, Some(target)) => {
-                    match self.module_adapter_names(&target, visited) {
+                    match self.module_adapter_names(&target, chain, in_progress) {
                         GlobNames::Known(inner) => names.extend(inner),
                         GlobNames::Unbounded => return GlobNames::Unbounded,
                     }
@@ -100,6 +153,13 @@ impl CrateModules {
                 _ => {}
             }
         }
+        chain.remaining = chain.remaining.saturating_add(1);
+        // Each candidate is asked of this module as a reader would ask it,
+        // so a named binding here shadows a glob that supplies the same name.
+        names.retain(|name| {
+            self.lookup(&module, name, GlobReach::Listed, in_progress)
+                .is_some_and(|bound| self.is_adapter_owned(&bound))
+        });
         GlobNames::Known(names)
     }
 
@@ -192,12 +252,16 @@ impl CrateModules {
         if entry.children.contains(name) {
             return Some(module.child(name).segments().to_vec());
         }
+        if in_progress.names.len() >= RESOLUTION_DEPTH_LIMIT {
+            in_progress.too_deep = true;
+            return None;
+        }
         let key = (module.clone(), name.to_owned());
-        if !in_progress.insert(key.clone()) {
+        if !in_progress.names.insert(key.clone()) {
             return None;
         }
         let found = self.binding(module, name, reach, in_progress);
-        in_progress.remove(&key);
+        in_progress.names.remove(&key);
         found
     }
 

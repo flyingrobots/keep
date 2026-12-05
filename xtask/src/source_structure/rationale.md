@@ -56,6 +56,11 @@ the same inward-dependency debt as the code it tests.
 A module-level `type Name = path;` is read as a binding of `Name`, so a
 plain alias of an adapter item in any module outside `adapters` is followed.
 `extern crate self as name;` binds `name` in the module that declares it.
+A `#[path]` value is read after its string escapes are decoded, and inside
+an inline module it starts at that module's directory, as the compiler
+reads it. In `use {::a, b};` each leaf keeps its own anchor. When a glob's
+names are collected from a module, a named binding there shadows a glob
+that supplies the same name.
 A raw identifier denotes the same name as its plain spelling
 (`crate::r#Name` is `crate::Name`) and is never a keyword, so `r#use`
 introduces no item.
@@ -69,6 +74,11 @@ these constructs with a typed `ImportDirectionError` instead of guessing:
 - unbalanced braces, and inline modules nested past 16 levels;
 - a `mod name;` with no file or with two candidate files;
 - one module placed in two different files;
+- a `mod` whose file is already being loaded above it, such as a dormant
+  `#[cfg(any())] #[path = "self.rs"] mod again;`, which would otherwise be
+  read without end. The same file on two separate branches is admitted;
+- a path whose resolution nests past 16 lookups, or a glob whose names are
+  collected through more than 16 chained globs;
 - `#[path]` on an inline module;
 - `include!` in a governed module, under any qualification or raw
   spelling, and any `use` leaf there whose final segment is `include`, so
@@ -135,17 +145,23 @@ that the `use` or `mod` is not inside the macro body, or extend the scanner
 with a law for the new form in its own change. Refusals carry the file but
 no line number, because tokens carry no position.
 
-`import_direction/module_source.rs` is 329 lines, past the 300-line review
-threshold. Its natural split is to move `type_alias` and `crate_alias` into
-a module that owns alias bindings; the next change that touches the file
-should make it.
+`import_direction/module_source.rs` (329 lines) and
+`import_direction/name_resolution.rs` (328 lines) are past the 300-line
+review threshold, and `import_direction/crate_modules.rs` is at it. The
+natural splits are to move `type_alias` and `crate_alias` into a module that
+owns alias bindings, and the glob-name collection out of name resolution;
+the next change that touches either file should make its split.
 
 The law has no fuzz target and no property test. I accepted this as a
 deviation from the repository rule that every parser and decoder is fuzzed;
 the decision is recorded on PR #239. The reasons:
 the lexer reads only this repository's own tracked source through the
-structure check, each file is capped at 1 MiB, and recursion is capped at 16
-levels. It is not a precedent for any parser of stored or external bytes.
+structure check, each file is capped at 1 MiB, and every recursion is
+bounded with a typed refusal. `use` groups and inline modules nest at most
+16 levels. Name resolution nests at most 16 lookups, and a glob's names are
+collected through at most 16 chained globs. The module walk cannot load a
+file below itself, so it is bounded by the number of source files. It is
+not a precedent for any parser of stored or external bytes.
 
 Existing violations are listed in `import_direction/import_exception.rs`,
 each with its file, the adapter-owned name and the owning issue. An unlisted

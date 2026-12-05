@@ -6,12 +6,14 @@ use super::{names, observed};
 /// `layout` re-exports adapter-owned `Policy` as `A0`, then each `A(n)` as
 /// `A(n + 1)`. Resolving `A(n)` nests `n + 1` lookups.
 fn alias_chain(last: usize) -> String {
-    let mut layout = "pub struct LayoutId;\npub use crate::adapters::Policy as A0;\n".to_owned();
-    for link in 1..=last {
-        let previous = link.saturating_sub(1);
-        layout.push_str(&format!("pub use self::A{previous} as A{link};\n"));
-    }
-    layout
+    let links: Vec<String> = (1..=last)
+        .map(|link| {
+            let previous = link.saturating_sub(1);
+            format!("pub use self::A{previous} as A{link};\n")
+        })
+        .collect();
+    let links = links.concat();
+    format!("pub struct LayoutId;\npub use crate::adapters::Policy as A0;\n{links}")
 }
 
 #[test]

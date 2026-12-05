@@ -51,6 +51,20 @@ pub(crate) enum ImportDirectionError {
     ModuleDeclaredTwice {
         module: ModulePath,
     },
+    /// `mod` would load a file that is already being loaded above it, which
+    /// would never end.
+    ModuleFileRepeats {
+        declared_in: String,
+        module: ModulePath,
+        file: String,
+    },
+    /// Resolving a path nests more lookups than the law admits.
+    ResolutionTooDeep {
+        file: String,
+        /// The path as the file writes it.
+        path: String,
+        maximum: usize,
+    },
     /// A governed module invokes `include!`, whose source is never read, or
     /// imports an item named `include`, which cannot be told from the macro.
     IncludedSource {
@@ -100,6 +114,25 @@ impl fmt::Display for ImportDirectionError {
                 module,
                 candidates,
             } => module_file(formatter, declared_in, module, candidates),
+            Self::ModuleFileRepeats {
+                declared_in,
+                module,
+                file,
+            } => {
+                write!(formatter, "module `{module}` declared in ")?;
+                quoted(formatter, "", declared_in)?;
+                quoted(formatter, " loads ", file)?;
+                formatter.write_str(", which is already being loaded above it")
+            }
+            Self::ResolutionTooDeep {
+                file,
+                path,
+                maximum,
+            } => {
+                quoted(formatter, "resolving ", path)?;
+                quoted(formatter, " in ", file)?;
+                write!(formatter, " nests past {maximum} lookups")
+            }
             Self::ModuleDeclaredTwice { module } => {
                 write!(formatter, "module `{module}` is declared more than once")
             }

@@ -5,6 +5,8 @@
 //! token classes the law reads are kept apart; numbers, characters and
 //! lifetimes collapse into one opaque literal.
 
+use super::string_escape::decoded;
+
 /// One lexical unit the import law distinguishes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum RustToken {
@@ -15,7 +17,7 @@ pub(super) enum RustToken {
     RawIdentifier(String),
     /// One punctuation character; `::` arrives as two colons.
     Punctuation(char),
-    /// The unprocessed text between a string literal's delimiters.
+    /// A string literal's value: escapes decoded, or verbatim for a raw string.
     StringLiteral(String),
     /// A number, character, byte or lifetime.
     OpaqueLiteral,
@@ -233,7 +235,7 @@ fn quoted_string(cursor: &mut Cursor<'_>, start: usize) -> Result<RustToken, Rus
             .bump()
             .ok_or_else(|| Cursor::refusal(UnterminatedConstruct::StringLiteral, start))?;
         if character == '"' {
-            return Ok(RustToken::StringLiteral(contents));
+            return Ok(RustToken::StringLiteral(decoded(&contents)));
         }
         contents.push(character);
         if character == '\\' {
@@ -250,6 +252,8 @@ fn quote(cursor: &mut Cursor<'_>, start: usize) -> Result<RustToken, RustTokenEr
     if first == Some('\\') || (first.is_some() && second == Some('\'')) {
         return character_literal(cursor, start);
     }
+    // A raw lifetime `'r#name` is one token; its name is never a keyword.
+    cursor.eat("r#");
     cursor.take_while(is_identifier_continue);
     Ok(RustToken::OpaqueLiteral)
 }
