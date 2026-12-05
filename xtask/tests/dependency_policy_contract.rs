@@ -36,7 +36,5 @@ fn root_dependency_gate_checks_every_workspace_member() {
 
 #[test]
 fn xtask_only_license_exception_is_package_and_version_scoped() {
-    assert!(POLICY.contains(
-        r#"{ allow = ["Zlib"], crate = "foldhash@0.2.0" },"#
-    ));
+    assert!(POLICY.contains(r#"{ allow = ["Zlib"], crate = "foldhash@0.2.0" },"#));
 }
