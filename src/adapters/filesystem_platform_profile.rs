@@ -65,9 +65,12 @@ fn admit_profile(
 
 fn open_protocol_directory(root: &Dir, name: &str) -> io::Result<Dir> {
     let mut components = name.split('/');
-    let first = components
-        .next()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty protocol name"))?;
+    let first = components.next().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            super::FilesystemOperationRefusal::EmptyProtocolName,
+        )
+    })?;
     super::filesystem_namespace_refusal::require_directory(root, first)?;
     let mut current = super::sync_capable_directory::open(root, first)?;
     for component in components {
