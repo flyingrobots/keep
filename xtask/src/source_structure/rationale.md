@@ -214,23 +214,79 @@ against a budget of 1,000. A tree that legitimately outgrows a budget
 should raise it in a change that records the new measurement, or give the
 resolver a memo table in a change of its own.
 
-Violations are listed in `import_direction/import_exception.rs`, each with
-its file, the adapter-owned name and the owning issue. An unlisted import
-fails the check, and so does a listed import that no longer occurs. The list
-is empty. It landed with 13 file-and-name pairs: 11 in `src/reference` and 2
-in a test file under `src/store` that ran the port laws against the
-reference store. All 13 retired when the law stopped governing
-`src/reference` and that test file moved beside the reference store (#281);
-none was replaced. A law still holds the hand-written set of those 13 pairs
-and requires every entry to be one of them, so no pair outside that set can
-be added without the set changing in review. Eleven of the 13 can never be
-listed again: they sit in `src/reference`, which the law no longer governs,
-so an entry for one is refused as stale. The two pairs for
-`src/store/reference_port_tests.rs` (`RangeReadError` and
-`ReconstructionError`) remain listable, because `src/store` is governed: a
-new file of that name that names either type could be listed again with no
-change to the set. #285 pins the count at zero.
-
+Violations are listed in the register of architectural exceptions,
+`exception_register.rs`, described under
+[Architectural exceptions](#architectural-exceptions). The law holds the
+register to what it observes, in both directions: an import that no entry
+lists fails the check, and so does an entry whose import no longer occurs.
+The register is empty. It landed with 13 file-and-name pairs: 11 in
+`src/reference` and 2 in a test file under `src/store` that ran the port
+laws against the reference store. All 13 retired when the law stopped
+governing `src/reference` and that test file moved beside the reference
+store (#281); none was replaced.
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at
 once, each bounded to 1 MiB.
+
+## Architectural exceptions
+
+An architectural exception lets one file write one name that an
+architectural law would otherwise refuse. The count of exceptions may fall
+and may not rise without an approved decision record, and the target is
+zero (ruling of 2026-12-05, idea 5; #285). Three modules carry the rule:
+
+- `architectural_exception.rs` owns the record. It has five required fields:
+  a scope of one file and one name, an owner, a rationale, a retirement
+  issue and an approving decision record.
+- `exception_register.rs` owns the committed list, which is empty.
+- `exception_ratchet.rs` owns `EXCEPTION_CEILING`, a literal `0`, and the
+  law that holds the register to it.
+
+`cargo xtask source-structure-check` refuses the tree, and the same laws
+run under `cargo test -p xtask`, when:
+
+- the register lists more entries than the ceiling. The ceiling is written
+  by hand and is never derived from the register, so adding an entry
+  changes two reviewed places;
+- the register lists fewer entries than the ceiling. Retiring an entry
+  lowers the ceiling in the same change, so no slack is left for a later
+  entry to use;
+- an entry's scope is not one repository-relative `.rs` file and one
+  identifier. A directory, a pattern, `*`, a path and a list of names are
+  all refused, so an entry cannot become a name-based allowlist;
+- an entry's owner is not one GitHub login, its rationale is empty or
+  blank, or its retirement issue is not written `owner/repo#N`;
+- an entry's approving record is not written `docs/adr/NNNN-slug.md`, or
+  the repository holds no file at that path;
+- two neighbouring entries are not in strictly ascending order of file and
+  name, which also refuses one scope listed twice.
+
+An entry that omits a field does not compile: the record has no default and
+no constructor that fills a field in.
+
+To add an exception, write and merge the decision record first. Then add
+the entry, naming that record, and raise `EXCEPTION_CEILING` by one in the
+same pull request. The check that consumes the register must also observe
+what the entry covers: the import-direction law refuses an entry it does
+not observe as stale.
+
+The 13 pairs the import-direction law landed with were held by a
+hand-written set that every entry had to belong to. That set is removed.
+It admitted any of its pairs without changing, so the two pairs for
+`src/store/reference_port_tests.rs` could have been listed again in a
+change that touched only the list. The ceiling refuses that.
+
+What these laws do not establish, and review still owes:
+
+- that the named decision record is accepted, and that it approves this
+  exception. The law checks only that a numbered record exists at the
+  path. The path is looked up in the source inventory, which includes
+  files that are present and not yet tracked;
+- that the retirement issue exists or is open. The check performs no
+  network access;
+- that the owner is a real account, or that the rationale is a good one.
+
+An empty register behind a ceiling of zero looks like dead code. It stays
+because it is the only thing that makes a first exception a reviewed
+decision and not a one-line edit, and because the designations the
+name-set law will need (#288) are recorded with the same record type.
