@@ -27,6 +27,8 @@ mod canonical_publication_head;
 mod catalog_admission;
 mod catalog_admission_error;
 mod catalog_admission_error_display;
+#[cfg(test)]
+mod catalog_admission_scan_cost_tests;
 mod catalog_allocation_phase;
 mod catalog_byte_verification;
 mod catalog_decode_error;
@@ -230,6 +232,8 @@ mod segment_record_limit;
 mod segment_record_payload_length;
 mod segment_record_verification;
 mod segment_records;
+#[cfg(test)]
+mod segment_scan_meter;
 mod segment_seal;
 mod segment_seal_admission;
 mod segment_seal_builder;
