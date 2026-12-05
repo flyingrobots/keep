@@ -115,7 +115,7 @@ names; use those in code, tests, and commits.
 - [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; corruption ledgers, T-21.2, and durable receipts, T-21.3, are not on `main`)
 - [ ] [F-22 Garbage collection, compaction, and recovery dispositions](#f-22-garbage-collection-compaction-and-recovery-dispositions) — Planned (#21; codecs, planner, disposition, retirement, and compaction exist only on the archived #107 branch)
 - [ ] [F-23 Durable authenticated reads and refusal receipts](#f-23-durable-authenticated-reads-and-refusal-receipts) — Partial (#109; `DurableStore` reads via #164; durable refusal receipts, T-21.3, are not on `main`)
-- [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; not on `main`; port and pipeline salvage in progress)
+- [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; the T-24.3 transfer pipeline is on `main`; durable ingestion is not)
 
 ### Integration (M5)
 
@@ -1573,11 +1573,12 @@ and no hidden whole-blob allocation.
 
 **Status:** Planned (#82, #72; P1). Nothing in this feature is on `main`;
 the crate documentation there says production durable ingestion remains
-unimplemented. T-24.1 (the content-store port), T-24.2 (`DurableWriter`), and
-T-24.3 (the transfer pipeline) exist only on the archived #107 branch
+unimplemented. T-24.1 (the content-store port) and T-24.2 (`DurableWriter`)
+exist only on the archived #107 branch
 (`feature/roadmap-m4-tasks` at `57b6c37`); salvage is tracked in the #107 salvage ledger.
-Salvage of the T-24.1 port and the T-24.3 pipeline is in progress. The
-items the branch still owed are named under T-24.2 and T-24.3.
+Salvage of the T-24.1 port is in progress. The T-24.3 transfer pipeline is
+the exception: it is on `main` (PR #193). The
+items still owed are named under T-24.2 and T-24.3.
 
 One bounded production path from an unknown-length source through the
 registered CDC profile, chunk verification and deduplication, immutable
@@ -1677,24 +1678,29 @@ error precision.
     with the memory bound; CHANGELOG.
   - **Dependencies:** T-24.1, T-06.3, T-06.4, F-18, F-21 (representation
     verification depth), F-23.
-- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). Not on
-  `main`; salvage in progress. On the archived #107 branch (2026-09-30):
+- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). On `main`
+  (PR #193, salvaged from the archived #107 branch):
   `transfer_{layout,blob,range,layout_range}` over any
   `ContentReads` view into a `TransferSink` under `TransferBounds`
   (window and cancellation), `WriteSink` as the exactly-once sink,
   `copy_layout` from a `TransferSource` (`ReferenceStore`,
   `DurableSnapshot`) into any `ContentStaging` destination through a
-  verifying pull reader. Laws in `src/adapters/pipeline/tests.rs`,
-  `src/adapters/durable/transfer_tests.rs`, and
+  verifying pull reader. Laws in `src/adapters/reference/pipeline_law_tests.rs`,
+  `src/pipeline/sink/order_tests.rs`, `src/pipeline/transfer/stop_tests.rs`,
+  `src/adapters/retention/durable_transfer_law_tests.rs`,
   `tests/transfer_pipeline_memory.rs` (no allocation beyond the sink;
-  less allocation than a caller-owned copy loop); benchmark
-  `benches/transfer_pipeline.rs`; page
-  `docs/architecture/content-store/pipeline.md`. Still owed: a CPU
-  advantage over the caller-owned copy loop (the benchmark's medians are
-  within noise, so only "no worse" and "less allocation" are claimed),
-  the profile mismatch edge (one profile is registered), the Worldline
-  copy (with the durable Worldline run), and multi-threaded pipelines
-  (bounded-memory proof first).
+  less allocation than a caller-owned copy loop) and
+  `tests/transfer_pipeline_allocation_bound.rs` (the same at 1, 4 and
+  16 MiB, with copy-to-write's transient allocation under one bound);
+  benchmark `benches/transfer_pipeline.rs`; page
+  `docs/architecture/content-store/pipeline.md`. The acceptance
+  criterion's "lower CPU" is resolved as not demonstrated and is not
+  pursued: the benchmark's medians are within noise, so the criterion is
+  amended to "no worse than noise on CPU; less allocation, independent of
+  blob size", and the page records the measurements. Out of this task and
+  tracked elsewhere: the profile mismatch edge (one profile is
+  registered), a durable destination (#82), the Worldline copy (#126),
+  and multi-threaded pipelines (bounded-memory proof first).
   Original task fields:
   - **Requirements:** a source adapter emitting verified range segments, a
     sink adapter applying an exactly-once write protocol, and a transfer
