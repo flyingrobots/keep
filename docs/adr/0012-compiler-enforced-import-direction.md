@@ -13,15 +13,19 @@
 ## Context
 
 [ADR-0004](0004-hexagonal-boundary-architecture.md) requires dependencies to
-point inward. `cargo xtask source-structure-check` holds four modules to that
-rule with a hand-written Rust lexer and name resolver, because `xtask` has no
-parser dependency. Its
+point inward. When #251 was decided, `cargo xtask source-structure-check`
+held four modules to that rule with a hand-written Rust lexer and name
+resolver, because `xtask` has no parser dependency. It holds three since pull
+request [#298](https://github.com/flyingrobots/keep/pull/298) stopped
+governing `src/reference`, as ADR-0011 decided. Its
 [rationale](../../xtask/src/source_structure/rationale.md) calls it "a
 tripwire, not a proof". #251 asked what the long-term mechanism should be.
 
 The measurements below come from the proposed record. They were taken on
 commit `a8d47164`, the tip of pull request #253, which is now on hold. That
-tree had 10 exceptions; `main` has 13 and its resolver is 3,530 lines.
+tree had 10 exceptions. `main` at `3a9e1b87`, the tree the decision was made
+from, had 13, and its resolver was 3,530 lines. #298 has since retired all
+13, and at `99f8084e` the resolver is 20 files and 3,546 lines.
 
 **The resolver.** 20 files and 3,525 lines: 11 production files (2,240
 lines) and 9 test files (1,285 lines, 99 tests). Three files are past the
@@ -186,6 +190,14 @@ A bounded feasibility spike is authorized after #255:
   API-compatible and semantically justified.
 - No code changes with this record. The replacement, the fixtures and the
   spike are separate tasks.
+- The fixtures have landed. Pull request
+  [#299](https://github.com/flyingrobots/keep/pull/299) (#284) added the
+  [architecture zoo](../../conformance/architecture-zoo/v1/README.md): 104
+  fixture trees that cover the ten categories of the acceptance gate and
+  carry the resolver's existing negative tests. It records the outcome the
+  resolver earns for each, so that behaviour is captured before the resolver
+  is removed. The columns for the name-set law and the crate boundary are
+  not yet run (#288).
 
 ## Not yet established
 
@@ -193,12 +205,20 @@ A bounded feasibility spike is authorized after #255:
   diffs or a crate-split prototype.
 - The name-set law's real size, its blind spots, and whether it can meet the
   gate economically.
-- Which modules are designated composition roots or test harnesses, and how
-  the law treats `src/reference` between ADR-0011 and its relocation under
-  `src/adapters`.
+- Which modules are designated composition roots or test harnesses. How the
+  law treats `src/reference` between ADR-0011 and its relocation under
+  `src/adapters` was open when this record was written. #298 settled it:
+  the law does not govern `src/reference`, and until the relocation (#289)
+  a governed module that names a reference-store item is a review
+  obligation.
 - Whether a two-crate build passes, the minimum crate partition, and the
   migration cost. The 18-constructor and ten-impl counts come from text
-  searches.
+  searches. The
+  [layout identity derivation map](../architecture/layout-identity-derivation.md)
+  has since repeated the search for the `impl` blocks and found the same
+  ten.
 - Whether ungoverned core modules depend on adapters through trait methods
   such as `Display`.
-- The prototype's figures on `main`, where the exception list holds 13.
+- The prototype's figures on `main`. The exception list there held 13 when
+  this record was written and holds none since #298, so `main` no longer has
+  a known violation for the prototype to reproduce.
