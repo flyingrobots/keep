@@ -72,7 +72,7 @@ fn each_mutation_of_the_witness_members_is_refused() -> Law {
                 observed: 4_294_967_296,
             }
         }),
-        swap(CLEAN, b"\"policy_digest\":\"0", b"\"policy_digest\":\"").breaks(
+        swap(CLEAN, b"\"policy_digest\":\"8", b"\"policy_digest\":\"").breaks(
             "a 64-digit policy digest",
             0,
             |_| {
@@ -82,7 +82,7 @@ fn each_mutation_of_the_witness_members_is_refused() -> Law {
                 )
             },
         ),
-        swap(CLEAN, b"\"policy_digest\":\"0f", b"\"policy_digest\":\"0F").breaks(
+        swap(CLEAN, b"\"policy_digest\":\"8d", b"\"policy_digest\":\"8D").breaks(
             "a lowercase policy digest",
             0,
             |_| text(WitnessField::PolicyDigest, TextRefusal::NotLowerHex),
