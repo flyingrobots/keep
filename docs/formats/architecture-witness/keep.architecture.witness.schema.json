@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/keep/schemas/keep.architecture.witness/1.0.0",
+  "title": "Keep Architecture Witness",
+  "description": "What one run of Keep's import-direction check examined: the checked commit, the policy it was held to, the mechanism that held it, and what that mechanism found. The record is the line's value; its bytes follow the canonical JSON profile keep.architecture.witness.json/v1.",
+  "type": "object",
+  "required": ["event", "t", "seq", "run", "value", "_schema"],
+  "properties": {
+    "event": { "const": "result" },
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "const": "keep.architecture.witness" },
+        "version": { "const": "1.0.0" }
+      }
+    },
+    "value": {
+      "type": "object",
+      "required": [
+        "checked_commit",
+        "checker_version",
+        "exceptions_used",
+        "format",
+        "format_version",
+        "governed_modules",
+        "known_limitations",
+        "mechanism",
+        "policy_digest",
+        "rule_version",
+        "violations"
+      ],
+      "properties": {
+        "checked_commit": {
+          "description": "The commit the check ran against. When tree is modified, the commit names the base of what was checked and not what was checked.",
+          "type": "object",
+          "required": ["commit", "tree"],
+          "properties": {
+            "commit": {
+              "description": "The full commit name: 40 or 64 lowercase hexadecimal digits.",
+              "type": "string",
+              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "tree": { "enum": ["clean", "modified"] }
+          }
+        },
+        "checker_version": {
+          "description": "The version of the program that ran the check.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "exceptions_used": {
+          "description": "Register entries that admitted a name the check observed, ascending by file, name, then owner as UTF-8 bytes, with no repeats.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "name", "owner"],
+            "properties": {
+              "file": { "type": "string", "minLength": 1, "maxLength": 1024 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+              "owner": { "type": "string", "minLength": 1, "maxLength": 255 }
+            }
+          }
+        },
+        "format": { "const": "keep.architecture.witness" },
+        "format_version": { "const": "1.0.0" },
+        "governed_modules": {
+          "description": "The top-level modules held to the law, ascending as UTF-8 bytes, with no repeats.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "maxLength": 255
+          }
+        },
+        "known_limitations": {
+          "description": "Recorded programs the mechanism is known to judge wrongly, ascending by corpus, fixture, then kind as UTF-8 bytes, with no repeats.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["corpus", "fixture", "kind"],
+            "properties": {
+              "corpus": { "type": "string", "minLength": 1, "maxLength": 255 },
+              "fixture": { "type": "string", "minLength": 1, "maxLength": 255 },
+              "kind": { "enum": ["cannot-enforce", "falsely-reports"] }
+            }
+          }
+        },
+        "mechanism": {
+          "description": "The identifier of the mechanism that held the policy.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "policy_digest": {
+          "description": "BLAKE3 over the policy's canonical binary preimage, as 64 lowercase hexadecimal digits. The preimage is defined in the format page; it is not this JSON.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "rule_version": {
+          "description": "The version of the mechanism's rules.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "violations": {
+          "description": "Adapter-owned names governed files name with no exception, ascending by file, then name as UTF-8 bytes, with no repeats.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "name"],
+            "properties": {
+              "file": { "type": "string", "minLength": 1, "maxLength": 1024 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 255 }
+            }
+          }
+        }
+      }
+    }
+  }
+}
