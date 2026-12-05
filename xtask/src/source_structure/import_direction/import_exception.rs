@@ -3,8 +3,9 @@
 //! Every entry is an adapter-owned name a governed module still names today.
 //! The list may only shrink: the law refuses an import that is not listed
 //! and refuses an entry that no longer occurs, and
-//! `every_exception_is_one_of_the_landing_pairs` holds each entry to a
-//! hand-written set of the 13 pairs the law landed with.
+//! `the_exception_list_equals_the_permitted_pairs` requires the list to equal
+//! a hand-written set of the pairs still permitted. Retiring an exception
+//! removes it from this list and from that set in the same change.
 
 /// One adapter-owned name a governed file is still allowed to name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

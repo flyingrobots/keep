@@ -76,16 +76,21 @@ file-and-name pairs in which the reference core and two test modules named
 `LayoutDecodePolicy`, `LayoutEncodeError`, `RangeReadError`, or
 `ReconstructionError`, all owned by #236. The list can only shrink: an
 import that is not listed fails the check, a listed import that no longer
-occurs fails it as stale, and a law requires every entry to be one of the 13
-landing pairs it holds by hand. The law reads source text without expanding
-macros, so it has blind spots; the known ones are recorded in
+occurs fails it as stale, and a law requires the list to equal a set of
+permitted pairs it holds by hand. That set is a ratchet: retiring an
+exception removes its pair from the list and from the permitted set in the
+same change, so restoring a retired import together with its exception fails
+the law by name. Only a change that also grows the hand-written set can bring
+one back, and that edit is what review sees. The law reads source text
+without expanding macros, so it has blind spots; the known ones are recorded in
 `xtask/src/source_structure/rationale.md`, and for those inward dependency
 remains a review obligation.
 
 Issue #236 moved `LayoutDecodePolicy` and `LayoutEncodeError` into
-`src/layout`, which removed three entries. Both are built from layout-owned
-values or from `std` alone, and the crate root re-exports them from their new
-home, so no public path changed.
+`src/layout`, which removed three entries from the list and from the
+permitted set. Both are built from layout-owned values or from `std` alone,
+and the crate root re-exports them from their new home, so no public path
+changed.
 
 Ten entries remain, all for `RangeReadError` and `ReconstructionError`,
 which were not moved. Each carries a `LayoutDecode(LayoutDecodeError)`

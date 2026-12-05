@@ -207,9 +207,14 @@ resolver a memo table in a change of its own.
 Existing violations are listed in `import_direction/import_exception.rs`,
 each with its file, the adapter-owned name and the owning issue. An unlisted
 import fails the check, and so does a listed import that no longer occurs.
-A law holds a hand-written set of the 13 file-and-name pairs the list landed
-with and requires every entry to be one of them, so an entry can be removed
-but none can be added or swapped without that set changing in review.
+A law holds a hand-written set of the file-and-name pairs still permitted
+and requires the list to equal it. The set began as the 13 pairs the list
+landed with and now holds 10. It is a ratchet: retiring an exception means
+removing its pair from the list and from the permitted set in the same
+change, and the equality fails if either is left behind. A retired pair
+restored together with its import therefore fails the law by name, and none
+can be added, swapped or brought back without the hand-written set changing
+in review.
 
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at
