@@ -75,3 +75,10 @@ mark irrelevant fields not applicable with a reason. -->
 - [ ] I reported actual resource enforcement and blind spots; I did not substitute tooling counts or retry-to-green for product evidence.
 - [ ] I ran the relevant formatting, linting, testing, and policy checks.
 - [ ] I did not mix unrelated refactoring with the semantic change.
+- [ ] I did not edit `CHANGELOG.md`; any user-visible change is described in `## Changelog` below.
+
+## Changelog
+
+<!-- Optional. A paragraph or list describing the user-visible change, for the
+release notes. Leave it out or empty when there is none. Keep this section last. -->
+
