@@ -174,11 +174,24 @@ its kind was observed. Nothing is retried. A name that vanishes between the
 root listing and its verification is also the I/O failure, with `NotFound`:
 the listing no longer holds, and what replaced it was not observed.
 
+Resume from the marker-linked prefix reopens `FORMAT.next` and verifies both
+names again under the same rule, because the root can change after the locked
+classification: the reopen of `FORMAT.next` is itself preceded by its kind
+observation. A demonstrated disagreement at either name found there is
+`MarkerLinkMismatch`, and a verification the filesystem failed is the I/O
+failure at `ObservePrefix` with its source. Either returns before
+`SynchronizeRootAfterMarker` and mutates nothing. The other resumable
+prefixes reopen `FORMAT.next` without a `FORMAT` beside it and are unchanged.
+
 The failure is returned before any later phase runs. At the first
 classification the root is untouched. At the second, nothing follows the lock
 phase. A retry classifies the root again. `initialization_marker_link_tests`
-holds the laws for both outcomes. Its permission laws cannot run as root and
-fail there.
+holds the laws for both outcomes at classification, and
+`initialization_resume_link_tests` holds them at resume. The resume laws enter
+resume through a test-only seam with the classified prefix, because no public
+entry point exposes the window between the locked classification and resume:
+nothing runs there that an observer could use to change the root. The
+permission laws cannot run as root and fail there.
 
 The marker-linked state admits a populated committed namespace, not only an
 empty one. Process death cannot produce one, because admission refuses

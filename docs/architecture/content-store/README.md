@@ -74,14 +74,22 @@ function taking a `DurableReconstructionReceipt`.
 
 ## Evidence
 
-- `src/store/port_laws.rs` holds the generic laws: exact reconstruction
+- `src/store/read_laws` holds the generic read laws: exact reconstruction
   through both entry points with equal receipts, exact ranges plus a
   past-the-end refusal, and absence reported and refused with nothing
-  written. Each backend supplies a typed refusal oracle, so the laws assert
-  exact variants rather than any error.
-- The reference backend runs them in `src/reference/port_law_tests.rs`;
+  written. Each backend supplies a typed refusal oracle, so the laws
+  recognise exact variants rather than any error, and each law reports a
+  broken requirement as a typed `ReadLawViolation` instead of panicking.
+  They are published as `keep::conformance::read_laws` behind the
+  `adapter-conformance` feature; [Hold an adapter to the read
+  laws](read-laws.md) is the page for adapter authors.
+- The reference backend runs them in `src/adapters/reference/port_law_tests.rs`;
   the durable backend runs them over the migrated one-zero corpus in
   `src/adapters/retention/durable_port_law_tests.rs` on admitted Linux ext4.
+- `tests/read_law_conformance.rs` runs the published laws from outside the
+  crate against the reference store, a durable snapshot on Linux and
+  macOS, and an adapter the test defines; that adapter, made wrong in one
+  way per requirement, shows each typed violation.
 - `tests/content_store_port.rs` runs the reference backend from outside the
   crate through the port alone: round trip, byte-limit refusal before
   anything is visible, the exact entry-limit refusal, and expected-identity
