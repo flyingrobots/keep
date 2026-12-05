@@ -12,7 +12,7 @@ cargo-fuzz = true
 [dependencies]
 keep = { path = "..", version = "=0.0.0" }
 libfuzzer-sys = { version = "=0.4.13", default-features = false, features = ["link_libfuzzer"] }
-xtask = { path = "../xtask", version = "=0.0.0", default-features = false, features = ["golden-protocol-fuzz", "repository-json-fuzz", "benchmark-report-fuzz"] }
+xtask = { path = "../xtask", version = "=0.0.0", default-features = false, features = ["architecture-witness-fuzz", "golden-protocol-fuzz", "repository-json-fuzz", "benchmark-report-fuzz"] }
 
 [lints.rust]
 warnings = "deny"
@@ -67,6 +67,13 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "deny"
 missing_panics_doc = "deny"
+
+[[bin]]
+name = "architecture_witness"
+path = "fuzz_targets/architecture_witness.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "blob_id_binary"
