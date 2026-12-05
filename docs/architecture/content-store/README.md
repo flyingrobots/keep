@@ -102,6 +102,8 @@ Compared at every step:
 
 - the membership answer;
 - every byte the output accepted, on success and on refusal;
+- how many times the read flushed the output (a read does not flush the
+  caller's writer, on either adapter);
 - the receipt fields both adapters promise: target, exact layout identity,
   requested range and emitted length;
 - the refusal, as a typed class with its payload: absent blob, absent
@@ -109,10 +111,13 @@ Compared at every step:
   an output that stalled or failed (with the layout, the accepted length
   and the kind of the caller's error).
 
-Before the history, the blob and layout identities the two adapters report
-for each content are required equal. After it, every stored content must
-still reconstruct to its source bytes on both, and every absent one must
-still be absent.
+Before the history, the identities in the reference store's commit receipts
+are required equal to the identities the durable test builder derives for
+the same contents; no durable writer returns a commit receipt yet, so this
+check has no durable store on its right-hand side. After the history, every
+stored content must be present and reconstruct to its source bytes on both
+adapters, under a receipt naming those identities, and every absent one
+must be absent.
 
 Not compared, with the reason:
 
@@ -124,21 +129,42 @@ Not compared, with the reason:
 | How an adapter partitions its `write` calls | The contract is the accepted prefix, which the generated outputs measure independently of call sizes. |
 | Time, allocation and I/O counts | Not observable through the port. |
 
-Nothing else is excluded. An error outside the shared classes (corruption,
-a missing chunk, a view that cannot be re-admitted, any membership failure)
-fails the law as unclassified, even when both adapters return it.
+Not generated, so not exercised:
 
-The history is a function of a constant seed. Four seeds run; each
+| Not generated | Reason |
+| --- | --- |
+| A range whose end overflows | `ByteRange::new` refuses it at construction, so it never reaches either store. |
+| An identity that is not canonical text | Parsing refuses it before a store sees it. A layout identity must claim a whole number of entries, so its longer-length near miss claims one more entry. |
+| An output that is interrupted, partitions its writes, or over-reports | The per-adapter output laws cover those. Here an output accepts everything, stalls, fails a write, or fails a flush. |
+| An error no read can provoke over an intact store | Corruption, a missing chunk, a view that cannot be re-admitted, a membership failure. If one occurs it is not skipped: an error outside the shared classes fails the law as unclassified, even when both adapters return it. |
+
+The history is a function of a constant seed. Three seeds run; each
 generates five stored contents (empty, one byte, one chunk, multi-chunk,
 and a prefix of the multi-chunk content that shares its first chunk) and
-four real contents left out of both adapters. A history is 384 steps: each
-of the 219 lawful combinations of method, identity class (stored, absent,
-one text coordinate away from stored), range class (empty at the start,
-inside, at the end and past the end; interior; chunk-straddling; suffix;
-whole; ending or starting past the end; at the largest coordinate) and
-output behaviour (unbounded, stalling, failing), then 165 more that name a
-stored identity. The generator is in-repository code; no property-testing
-dependency is admitted.
+four real contents left out of both adapters. A history is 384 steps:
+
+- 95 enumerated steps: each of the five methods asked about each of 19
+  identities (the five stored, the four absent, and two near-miss forms of
+  every stored one: the same digest claiming a longer length, and the same
+  length under another digest), as a whole read into an unbounded output;
+- 171 class combinations, once each: method, identity class, range class
+  (empty at the start, inside, at the end and past the end; interior;
+  chunk-straddling; suffix; whole; ending or starting past the end; at the
+  largest coordinate) and output behaviour (unbounded, stalling, failing a
+  write, failing a flush). An identity no adapter holds is refused before a
+  byte is written, so its output behaviour is varied for whole reads only;
+- 118 further steps drawn from the combinations that complete a read of at
+  least one stored byte.
+
+In every history 144 of the 384 steps name an identity no adapter holds,
+32 are refused as out of bounds, and 26 of the successful range reads are
+of empty ranges. For the first seed that leaves 43 completed
+reconstructions and 115 completed range reads of at least one byte; every
+seed completes the multi-chunk reconstruction through both entry points.
+Identities are enumerated for whole reads only: which content a partial
+range, an out-of-bounds range or a bounded output is drawn against is
+sampled by the seed. The generator is in-repository code; no
+property-testing dependency is admitted.
 
 What the law cannot see:
 
@@ -146,8 +172,8 @@ What the law cannot see:
   ([#82](https://github.com/flyingrobots/keep/issues/82)), so the durable
   store is built by `tests/support/populated_store.rs` from public
   production entry points and only reads are differential. A divergence can
-  therefore come from that builder. Write histories are
-  [#274](https://github.com/flyingrobots/keep/issues/274).
+  therefore come from that builder, and the report says so. Write histories
+  are [#274](https://github.com/flyingrobots/keep/issues/274).
 - Durable behaviour with no in-memory equivalent: opening, fencing,
   namespace admission, recovery, and content that is catalogued but not
   retained. Each is assessed through its own contract.
@@ -155,15 +181,19 @@ What the law cannot see:
   registered, so every content has exactly one.
 - A misreading both adapters share. They use the same domain read cores
   and the same identity derivation. `specified_read_examples.rs` in the
-  same target states sixteen outcomes from the contract and the source
+  same target states eighteen outcomes from the contract and the source
   bytes and requires them of both adapters; the per-adapter laws with
   independent oracles remain necessary.
 
 The fault-detection laws in the same target show the comparison can fail:
 the reference store with one seeded fault (a range that loses its final
 byte under an unchanged receipt, an out-of-bounds range refused as absence,
-a blob matched by digest alone, an error outside the shared classes) is
-reported at the first step the fault affects and reduced to one step.
+a blob matched by digest alone, a membership answer that alone accepts a
+near miss, a range read that flushes its output, an error outside the
+shared classes) is reported at the first step the fault affects and reduced
+to one step. The reduction starts from the first divergent step when that
+step diverges alone; it is a local minimum and can show a different
+divergence when two faults are present.
 
 ## Provenance
 
