@@ -6,5 +6,8 @@
 mod durable_sandbox;
 
 #[cfg(target_os = "macos")]
+#[path = "entry_spelling_laws.rs"]
+mod entry_spelling_laws;
+#[cfg(target_os = "macos")]
 #[path = "mount_refusal_laws.rs"]
 mod mount_refusal_laws;
