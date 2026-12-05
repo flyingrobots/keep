@@ -15,10 +15,11 @@ use xtask::architecture_witness::{
 };
 
 use super::super::crate_modules::MODULE_LOAD_BUDGET;
-use super::super::import_exception::IMPORT_EXCEPTIONS;
 use super::super::name_resolution::{RESOLUTION_DEPTH_LIMIT, RESOLUTION_LOOKUP_BUDGET};
 use super::super::use_tree::EXPANDED_SEGMENT_LIMIT;
 use super::super::{ADAPTER_MODULE, CRATE_SOURCE_PREFIX, GOVERNED_MODULES, SOURCE_BYTE_LIMIT};
+use crate::source_structure::exception_ratchet::EXCEPTION_CEILING;
+use crate::source_structure::exception_register::ARCHITECTURAL_EXCEPTIONS;
 
 /// Oracle: `b3sum` 1.8.5 over the hand-assembled preimage fixture.
 const COMMITTED_DIGEST: &str =
@@ -28,14 +29,15 @@ const MECHANISM: &str = "keep.import-direction.resolver";
 /// The version of the resolver's rules. Raise it when a rule changes what
 /// the resolver reports without changing any other policy input.
 const RULE_VERSION: u32 = 1;
-/// The most entries the exception register may hold: it is empty and may
-/// only shrink.
-const EXCEPTION_CEILING: u32 = 0;
 
 fn resolver_policy() -> Result<ArchitecturePolicy, Box<dyn Error>> {
     let mut exceptions = BTreeSet::new();
-    for entry in IMPORT_EXCEPTIONS {
-        exceptions.insert(ExceptionEntry::new(entry.file, entry.name, entry.owner)?);
+    for entry in ARCHITECTURAL_EXCEPTIONS {
+        exceptions.insert(ExceptionEntry::new(
+            entry.scope.file,
+            entry.scope.name,
+            entry.owner,
+        )?);
     }
     Ok(ArchitecturePolicy::new(PolicyParts {
         mechanism: MECHANISM,
@@ -44,7 +46,7 @@ fn resolver_policy() -> Result<ArchitecturePolicy, Box<dyn Error>> {
         adapter_module: ADAPTER_MODULE,
         governed_modules: &GOVERNED_MODULES,
         exceptions,
-        exception_ceiling: EXCEPTION_CEILING,
+        exception_ceiling: u32::try_from(EXCEPTION_CEILING)?,
         bounds: ResolverBounds {
             source_bytes: SOURCE_BYTE_LIMIT,
             module_loads: u64::try_from(MODULE_LOAD_BUDGET)?,

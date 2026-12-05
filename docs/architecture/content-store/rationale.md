@@ -76,8 +76,9 @@ module that names a reference-store item, and that remains a review
 obligation.
 
 The law has a named exception list
-(`xtask/src/source_structure/import_direction/import_exception.rs`), which
-is empty. It landed with 13 file-and-name pairs naming `LayoutDecodePolicy`,
+(`xtask/src/source_structure/exception_register.rs`), which is empty and
+is held to a hand-written ceiling of zero (#285). It landed with 13
+file-and-name pairs naming `LayoutDecodePolicy`,
 `LayoutEncodeError`, `RangeReadError`, or `ReconstructionError`: 11 in
 `src/reference` and 2 in a test file under `src/store`. All 13 retired, with
 no replacement, when the law stopped governing the reference store and that
