@@ -75,6 +75,9 @@ jobs:
       - name: Test documentation
         run: cargo test --workspace --doc --locked
 
+      - name: Run documentation-policy tests under their resource profile
+        run: cargo xtask documentation-policy-profile
+
       - name: Build documentation
         run: cargo doc --workspace --no-deps --locked
 
