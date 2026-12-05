@@ -254,7 +254,7 @@ pub use adapters::{RangeReadError, ReconstructionError};
 pub use authenticated_read::{RangeReadReceipt, ReconstructionReceipt};
 
 pub use adapters::{
-    FilesystemEntryIdentity, FilesystemEntryKind, FilesystemMountRefusal,
+    EntrySpellingMismatch, FilesystemEntryIdentity, FilesystemEntryKind, FilesystemMountRefusal,
     FilesystemNamespaceRefusal, FilesystemOperationRefusal, FilesystemProfileRefusal,
     ReaderFenceRefusal,
 };
