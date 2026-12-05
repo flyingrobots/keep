@@ -106,3 +106,61 @@ four parts of the original decision, because their call sites no longer exist:
   their profile refusal is still a message.
 
 The laws for those parts were removed with them.
+
+## Addition on 2026-12-05
+
+A second audit of `main` found these refusals still built from message
+strings. Each now carries a typed payload under the rules above; every outer
+`io::ErrorKind` is unchanged.
+
+| Site | Kind | Payload |
+| --- | --- | --- |
+| A name opened for directory synchronization is not a directory | `NotADirectory` | `FilesystemOperationRefusal::SyncTargetNotDirectory`, with the observed kind |
+| A protocol entry name is not one normal component | `InvalidInput` | `FilesystemOperationRefusal::EntryNameNotOneComponent` |
+| A recovery stage ends before its admitted length | `UnexpectedEof` | `FilesystemOperationRefusal::RecoveryStageTruncated`, with both lengths |
+| The store namespace entry count overflows | `Other` | `FilesystemOperationRefusal::NamespaceEntryCountOverflow` |
+| A directory is outside the macOS APFS profile | `Unsupported` | `FilesystemProfileRefusal::{ApfsRequired, ReadOnlyMount, RemoteMount}` |
+| A directory is outside the Linux ext4 profile | `Unsupported` | `FilesystemProfileRefusal::{Ext4Required, ReadOnlyMount, CaseFoldingDirectory, CoordinateUnobserved}` |
+| A macOS root path has a prefix component | `Unsupported` | `FilesystemProfileRefusal::RootPrefix` |
+| An observer allows more bytes than a write offers | `InvalidInput` | `SegmentStageObservationRefusal::WriteLimitExceedsInput`, with both counts |
+| A stage reports more bytes than it was offered | `InvalidData` | `SegmentStageObservationRefusal::WriteExceedsLimit`, with both counts |
+
+`FilesystemProfileRefusal` is a new public type. This replaces the statement
+in the 2026-12-04 amendment that the platform profile refusal is still a
+message. The platform adapters used to test all their requirements in one
+condition and return one sentence. They now test them in a fixed order
+(filesystem type, then writability, then locality on macOS or case
+sensitivity on Linux) and report the first one unmet. The set of admitted
+directories is the same. A refusal therefore proves one unmet requirement and
+says nothing about the later ones. The ext4 magic is carried as `i128`
+because the kernel's word type for it differs in width and sign across Linux
+targets, and `i128` holds every one without a lossy conversion.
+
+`SegmentStageObservationRefusal` is public only with the `repository-tasks`
+feature, like the `ObservedSegmentStage` that returns it.
+
+The recovery-stage `Display` text is unchanged. The other messages keep
+their wording except the profile refusals, which now name the one unmet
+requirement.
+
+Runtime downcast laws cover each row except three. No caller can make the
+namespace entry count overflow: the loop refuses with `UnexpectedEntry` as
+soon as the count passes the number of canonical names. `RootPrefix` needs a
+path prefix component, which no Unix path has. `RemoteMount` needs a
+non-local APFS mount, which no law creates. The Linux laws exercise the
+admission predicates with stated inputs; no law uses a real foreign,
+read-only or case-folding Linux mount.
+
+These remain and are not decided here:
+
+- `src/adapters/unsupported_filesystem.rs` still returns a message. It
+  compiles only on platforms other than Linux and macOS, where no hosted job
+  builds or tests it.
+- `FilesystemMountRefusal` is typed but private to the crate, so a caller
+  outside it cannot name the type to downcast it.
+- `observe_linked` in
+  `src/adapters/store_initialization/initialization_observation.rs` maps
+  every `verify_named` failure, including an I/O failure, to
+  `StoreInitializationRefusal::MarkerLinkMismatch` and drops the cause.
+  Keeping the cause would change how an I/O failure there is classified,
+  which is a behaviour change outside this record.
