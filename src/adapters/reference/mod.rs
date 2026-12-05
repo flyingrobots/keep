@@ -18,6 +18,8 @@ mod chunk_staging;
 mod ingestion;
 mod ingestion_error;
 #[cfg(test)]
+mod layout_selection_law_tests;
+#[cfg(test)]
 mod pipeline_law_tests;
 mod port;
 #[cfg(test)]
