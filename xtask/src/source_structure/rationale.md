@@ -211,8 +211,14 @@ in a test file under `src/store` that ran the port laws against the
 reference store. All 13 retired when the law stopped governing
 `src/reference` and that test file moved beside the reference store (#281);
 none was replaced. A law still holds the hand-written set of those 13 pairs
-and requires every entry to be one of them, so none can be added or swapped
-without that set changing in review.
+and requires every entry to be one of them, so no pair outside that set can
+be added without the set changing in review. Eleven of the 13 can never be
+listed again: they sit in `src/reference`, which the law no longer governs,
+so an entry for one is refused as stale. The two pairs for
+`src/store/reference_port_tests.rs` (`RangeReadError` and
+`ReconstructionError`) remain listable, because `src/store` is governed: a
+new file of that name that names either type could be listed again with no
+change to the set. #285 pins the count at zero.
 
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at

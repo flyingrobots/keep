@@ -88,10 +88,14 @@ fn the_disagreement_diagnostic_names_each_import_and_each_stale_owner() {
 /// Oracle: written by hand from that observation and from the four types
 /// flyingrobots/keep#236 moves inward. It is deliberately not derived from
 /// `IMPORT_EXCEPTIONS`, so the list can lose entries but never gain or
-/// swap one without this set changing in review. Eleven pairs sat in
-/// `src/reference`, which the law no longer governs, and two in a test file
-/// that moved there, so none of the 13 can be listed again without going
-/// stale.
+/// swap one without this set changing in review.
+///
+/// Eleven of the 13 pairs sit in `src/reference`, which the law no longer
+/// governs, so they can never be observed and would be refused as stale if
+/// listed. The two `src/store/reference_port_tests.rs` pairs remain
+/// listable: `src/store` is governed, so a new file of that name that names
+/// `RangeReadError` or `ReconstructionError` could be listed again with no
+/// change to this set. flyingrobots/keep#285 pins the count at zero.
 const LANDING_SET: [(&str, &str); 13] = [
     ("src/reference/ingestion_error.rs", "LayoutEncodeError"),
     ("src/reference/mod.rs", "RangeReadError"),
