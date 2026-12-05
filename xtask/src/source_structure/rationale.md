@@ -119,7 +119,12 @@ has been found, and is not claimed to be complete:
   for its type;
 - `cfg` is not evaluated, so an import compiled for no configuration still
   counts, and a `#[cfg_attr(.., path = "..")]` module placement is not read,
-  so that module is looked for at its default location.
+  so that module is looked for at its default location;
+- a call to an inherent method that an adapter module implements on a core
+  type is not seen, because the call names no adapter item:
+  `AdmittedLayout::decode_record` and `AdmittedLayout::encode_record` are
+  implemented in `src/adapters/layout_record_decoder.rs` and
+  `src/adapters/layout_record.rs`, and `src/reference` calls both.
 
 Known false positives, all in the refusing direction:
 
