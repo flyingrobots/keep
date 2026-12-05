@@ -78,7 +78,7 @@ Ordinary `cargo test` still runs the same tests without the profile. The profile
 | Environment | `LC_ALL`, `PATH`, `TMPDIR`, `KEEP_RESOURCE_PROFILE` | The same | The launcher clears the environment and sets only these. |
 | Captured output per stream | 1 MiB | 1 MiB | `bounded_process` refuses a larger stream. |
 
-On a platform other than Linux the command refuses with `a N-byte address-space ceiling is not enforceable on this platform` and runs nothing. macOS returns `EINVAL` when the address-space, data or resident-set limit is lowered.
+On a platform other than Linux the command refuses with `a N-byte address-space ceiling is not enforceable on this platform` and runs nothing. macOS returns `EINVAL` when the address-space, data or resident-set limit is lowered; with the refusal removed, the stage reports `Invalid argument (os error 22)` on macOS 27.
 
 ### How the limits were chosen
 
@@ -91,7 +91,7 @@ Change a limit only with a new measurement on the profile it applies to.
 
 ### Evidence
 
-The runtime laws are in `xtask/tests/resource_profile_contract.rs` and `xtask/src/resource_profile/declared_set_tests.rs`. They are tool evidence. They establish nothing about Keep storage.
+The runtime laws are in `xtask/tests/resource_profile_contract.rs`. The declared-set and artifact-report laws are in `declared_set_tests.rs` and `test_executable_tests.rs` under `xtask/src/resource_profile/`. They are tool evidence. They establish nothing about Keep storage.
 
 | Law | Shows | Where it runs |
 | --- | --- | --- |
@@ -99,10 +99,13 @@ The runtime laws are in `xtask/tests/resource_profile_contract.rs` and `xtask/sr
 | `a_test_reserving_its_whole_ceiling_is_rejected_and_names_the_limit` | A test that reserves exactly its ceiling is refused and reported with the ceiling. | Linux CI only. |
 | `an_admitted_test_runs_under_a_declared_ceiling` | A test within its ceiling still runs. | Linux CI only. |
 | `a_declared_ceiling_is_refused_where_it_cannot_be_enforced` | A declared ceiling is refused on a platform that cannot apply it. | Non-Linux only. No hosted job runs it. |
+| `the_stage_refuses_a_ceiling_it_cannot_apply` | The stage refuses by itself, not only through the launcher. | Non-Linux only. No hosted job runs it. |
+| `a_descendant_cannot_raise_the_ceiling_it_inherited` | A process under the ceiling cannot raise the hard limit. | Linux CI only. |
 | `a_failing_test_stays_visible_through_the_profile` | A failing test's own assertion message reaches the diagnostic. | Linux CI and macOS. |
 | `a_name_that_selects_no_test_is_refused_instead_of_admitted` | A launch that runs no test is not counted as a pass. | Linux CI and macOS. |
 | `a_profiled_test_sees_a_cleared_environment_and_scratch_the_launcher_removes` | An ambient variable does not reach the test, and its scratch state is removed. | Linux CI and macOS. |
 | `an_empty_declared_set_is_refused` | A profile with no tests refuses. | Linux CI and macOS. |
+| `a_scoped_test_missing_from_the_declaration_is_refused`, `a_declared_test_the_executable_lacks_is_refused` | The profile refuses when the declared set and the executable disagree. | Linux CI and macOS. |
 
 ### Remaining gaps
 
