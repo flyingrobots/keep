@@ -316,6 +316,10 @@ Two facts about the core side:
 
 Each item below could not be assigned to exactly one row.
 
+Assigned after this investigation:
+[ADR-0013](../adr/0013-canonical-layout-format-layer.md#the-format-layer-is-a-private-submodule-of-the-core-layout-module)
+assigns all five. The items below stand as written on 2026-12-05.
+
 1. **The decoder.** `layout_header_decoder.rs`, `layout_record_framing.rs`,
    `layout_record_decoder.rs` and `layout_decode_error.rs` with its display
    module read canonical bytes back into an `AdmittedLayout`. They do no I/O,

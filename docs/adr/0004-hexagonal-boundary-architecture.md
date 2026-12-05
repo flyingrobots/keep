@@ -5,6 +5,7 @@
 - Owners: Keep architecture and all core/port/adapter boundaries
 - Related issue: none — introduced directly via commit `b9d3f30`, not
   through the issue-driven ADR workflow used by ADR-0001–0003
+- Amended by: [ADR-0013](0013-canonical-layout-format-layer.md#amendments)
 
 ## Context
 
