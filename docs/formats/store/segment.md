@@ -69,6 +69,9 @@ A decoder compares these protocol bounds exactly. A store may enforce lower
 configured limits, but it cannot encode those limits into version-1 bytes or
 admit bytes above the protocol limits.
 
+Every header field has a named mutation and its exact refusal in the frozen
+[segment-store mutation ledger](../../../conformance/segment-store/v1/README.md#mutation-ledger).
+
 ### Record
 
 Each record is:
