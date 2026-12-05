@@ -17,7 +17,8 @@ use crate::store::port_laws::{
 use crate::{
     AdmittedRetentionRoot, BlobHasher, CatalogRestartByteLimit, CatalogRestartPolicy,
     DurableReadError, DurableSnapshot, LayoutEntryLimit, RangePlanError, RangeReadError,
-    ReaderAttemptLimit, SegmentReadPolicy, SegmentRecordLimit, execute_retention_publication,
+    ReaderAttemptLimit, SegmentReadPolicy, SegmentRecordLimit, StoreExpectation,
+    execute_retention_publication,
 };
 
 const DURABLE_ORACLE: RefusalOracle<DurableSnapshot> = RefusalOracle {
@@ -49,6 +50,7 @@ fn a_durable_snapshot_satisfies_the_generic_read_laws_through_the_port()
             CatalogRestartByteLimit::new(1_048_576)?,
         ),
         ReaderAttemptLimit::DEFAULT,
+        StoreExpectation::NoExpectation,
     )?;
     reconstructs_exactly(&snapshot, anchor.blob_id(), anchor.layout_id(), &[0])?;
     ranges_exactly(
