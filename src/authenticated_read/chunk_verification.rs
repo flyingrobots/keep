@@ -50,23 +50,51 @@ pub(super) fn verified_chunk<S: ChunkSource + ?Sized>(
     Ok(bytes)
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ChunkVerificationError {
+/// Why one chunk of a layout was not served: it is absent, could not be
+/// hashed, or does not hash to the identity the layout names.
+///
+/// The reader a `TransferSource::stream_layout` consumer receives returns
+/// this refusal as the payload of an `InvalidData` `io::Error`, so the
+/// consumer recovers it with `io::Error::get_ref` and `downcast_ref`.
+/// `stream_layout` returns the same refusal as a `TransferSourceError`, and
+/// the reconstruction and range-read paths report it as their own errors
+/// without an `io::Error`. Evidence is logical identity and the entry index,
+/// never chunk bytes or a storage location.
+///
+/// This is evidence, not a capability: Keep never accepts one from a caller
+/// as proof of anything, and a value's existence proves nothing about a store.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum ChunkVerificationError {
+    /// The view holds no chunk under the identity the layout names.
     Missing {
+        /// The layout being served.
         layout: LayoutId,
+        /// The index of the layout entry that names the chunk.
         index: usize,
+        /// The absent chunk.
         requested: ChunkId,
     },
+    /// The chunk's bytes could not be hashed.
     Hash {
+        /// The layout being served.
         layout: LayoutId,
+        /// The index of the layout entry that names the chunk.
         index: usize,
+        /// The identity the layout names.
         expected: ChunkId,
+        /// The exact hashing failure.
         source: ChunkHashError,
     },
+    /// The chunk's bytes do not hash to the identity the layout names.
     IdentityMismatch {
+        /// The layout being served.
         layout: LayoutId,
+        /// The index of the layout entry that names the chunk.
         index: usize,
+        /// The identity the layout names.
         expected: ChunkId,
+        /// The identity the bytes have.
         observed: ChunkId,
     },
 }

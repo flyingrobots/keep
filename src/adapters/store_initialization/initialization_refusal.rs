@@ -49,6 +49,12 @@ pub enum StoreInitializationRefusal {
     },
     /// `FORMAT` beside `FORMAT.next` is not the same inode with the same
     /// canonical bytes.
+    ///
+    /// Reported only for a demonstrated disagreement: a name observed not to
+    /// be a regular file, or opened and found to differ. An observation the
+    /// filesystem failed is
+    /// [`StoreInitializationError::Io`](super::StoreInitializationError::Io)
+    /// at `ObservePrefix`, with the filesystem's error as its source.
     MarkerLinkMismatch,
 }
 
