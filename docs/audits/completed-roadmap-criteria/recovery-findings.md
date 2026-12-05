@@ -1,5 +1,9 @@
 # Recovery audit findings in progress
 
+> Superseded on 2026-12-04 by the T-13.2 verdict in
+> [Recovery, crash matrix and the retention decision](recovery-crash-matrix-and-retention-decision.md).
+> #171 is fixed on main. #173 is not.
+
 This page records verified findings while auditing originally checked T-13.2 at main `6051abb25a9fd33ae7ee0de5614514b709a4d82a`. It is not a completed verdict for `KEEP-RECOVERY-005` through `-012`. The remaining inventory, classification, fingerprint and assessment criteria still require their complete accounting; the audit's completed-verdict count is unchanged.
 
 ## Corrupt partial seal can authorize discard

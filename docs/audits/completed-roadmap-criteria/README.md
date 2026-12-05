@@ -1,7 +1,8 @@
 # Completed-roadmap audit scope
 
-This directory continues issue #131. The criterion-by-criterion audit is in
-progress; the scope manifest is not a completion verdict.
+This directory holds the audit for issue #131. The criterion-by-criterion
+audit is complete as described under the status heading below; the scope manifest is
+not itself a verdict.
 
 The original roadmap at commit
 `1a586d83d5750083172d440f90e7b786d540ff0e` has 83 checked task entries.
@@ -10,32 +11,43 @@ The first-pass roadmap at commit
 `scope.tsv` records every original task, its original line, and its first-pass
 state. Originally unchecked tasks and feature-level checkboxes are excluded.
 
-## Status on 2026-12-04: a partial record, closed for new verdicts
+## Status on 2026-12-04: every task has a verdict or an accounting
 
-This directory is landed as a dated record. It is not a finished audit, and
-merging it certifies nothing beyond the verdicts it contains.
+All 83 originally checked tasks are now covered. The audit was done in two
+parts, and they do not carry the same weight.
 
-- **Recorded:** 37 of the 64 tasks that stayed checked after the first pass
-  have a criterion verdict here. Each verdict holds only at the main revision
-  it names, all from early October 2026.
-- **Not audited, still checked (27):** T-13.2, T-13.3, T-13.4, T-15.1, T-15.2,
-  T-16.1, T-16.2, T-16.3, T-16.4, T-16.5, T-17.0, T-18.0, T-18.3, T-21.3,
-  T-22.1, T-22.1a, T-22.2, T-25.1, T-37.1, T-37.2, T-37.3, T-37.4, T-37.5,
-  T-37.6, T-38.1, T-38.2, and T-38.3. T-13.2 has two recorded findings and no
-  verdict.
-- **Not accounted, reopened (19):** T-01.2, T-14.1, T-17.1, T-17.2, T-17.3,
-  T-18.1, T-18.2, T-19.1, T-20.1, T-21.1, T-21.2, T-22.3, T-22.4, T-22.5,
-  T-23.1, T-24.1, T-24.2, T-24.3, and T-25.2.
+- **37 verdicts from October 2026.** The pages linked below this section hold
+  them. Each holds only at the main revision it names, and several rest on
+  Docker runs and mutation probes. Main has since moved to one storage format
+  (ADR-0010), so a verdict that cites a version-1 or migration path describes
+  code that no longer exists.
+- **27 verdicts and 19 accountings from 2026-12-04**, all at main
+  `b1c14ced143c33c8670ddd695976ef7a901a7698`. They rest on source inspection
+  only. No test, mutation probe, fuzz campaign or Docker run was made for
+  them, so "met" means the code and a named runtime law exist, not that the
+  law was shown to be sufficient.
 
-Main has changed under these verdicts. ADR-0010 moved Keep to one storage
-format and removed version 1 and migration, and the roadmap was replaced with
-one whose statuses were reconciled to main. A verdict that cites a version-1
-or migration path describes code that no longer exists. Treat each verdict as
-history, and recheck it against current main before relying on it.
+| Page | Tasks | Result |
+| --- | --- | --- |
+| [Recovery, crash matrix and the retention decision](recovery-crash-matrix-and-retention-decision.md) | T-13.2 to T-13.4, T-15.1, T-15.2 | T-13.2 not met ([#173](https://github.com/flyingrobots/keep/issues/173) is still open); the other four met |
+| [Version-two format and retention](version-two-format-and-retention.md) | T-16.1 to T-16.5, T-17.0, T-18.0, T-18.3 | T-16.1, T-16.2, T-16.4 met; T-16.3 and T-17.0 superseded; T-18.0 not fully evidenced; T-16.5 and T-18.3 not met |
+| [Verification, GC records and consumers](verification-gc-records-and-consumers.md) | T-21.3, T-22.1, T-22.1a, T-22.2, T-25.1 | T-25.1 met; T-22.1 not met; T-21.3, T-22.1a and T-22.2 not on main |
+| [Repository automation and documentation](repository-automation-and-documentation.md) | T-37.1 to T-37.6, T-38.1 to T-38.3 | T-37.1, T-37.2, T-37.5, T-37.6, T-38.2 met; T-37.3 and T-37.4 not fully evidenced; T-38.1 and T-38.3 not met |
+| [Reopened tasks](reopened-tasks.md) | the 19 reopened by the first pass | 3 delivered, 6 partly delivered, 4 superseded, 5 not on main, 1 outside this repository |
 
-Issue #131 stays open and owns the 46 tasks above. The
-`pr-landing-evidence/107-integration` receipts beside this directory belong to
-PR #107, which was closed unmerged; its salvaged parts landed separately.
+Of the 27 tasks: 13 are met, 3 are not fully evidenced, 6 are not met, 3 were
+never on main, and 2 are superseded. The three that were never on main were
+checked on the branch of PR #107, which was closed unmerged.
+
+The audit changes no roadmap checkbox and creates no issue. Each page names
+the issue that owns a gap, or says that none does. The gaps with no owner, and
+the places where the current roadmap disagrees with main, are listed on the
+pages and are the next work this audit hands over. The
+[recovery findings](recovery-findings.md) page is superseded by the T-13.2
+verdict: #171 is fixed on main and #173 is not.
+
+The `pr-landing-evidence/107-integration` receipts beside this directory
+belong to PR #107; its salvaged parts landed separately.
 
 The [foundation verdicts](foundations.md),
 [identity-layer and chunking verdicts](identity-layers-and-chunking.md), and
