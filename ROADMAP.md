@@ -224,7 +224,7 @@ application policy.
   workspace-wide.
   Typed-source audit corrections (#110), not on `main`: ADR-0010,
   `tests/typed_refusal_source_contract.rs`, and the chunk-reader,
-  selected-root, reader-fence, predecessor, migration-stage, and GC-residue
+  selected-root, reader-fence, predecessor, version-1 conversion-stage, and GC-residue
   regressions exist only on the archived #107 branch
   (`feature/roadmap-m4-tasks` at `57b6c37`); salvage is tracked in the #107 salvage ledger.
   The task remains open until the corrected implementation is integrated.
@@ -443,7 +443,7 @@ complete-object receipt.
 Language-neutral, checked-in corpora with independent oracles: the Golden
 File Worldline (eight semantic laws over states A and B), CDC profile v1,
 ChunkId v1, layout v1, segment store v1 (with the `KEEP-CRASH-001` to
-`-035` transition table), and segment store v2. Every checker is Rust,
+`-030` transition table), and segment store v2. Every checker is Rust,
 lives in `xtask`, and imports no production code. The external `b3sum`
 witness runs under a bounded, deadline-guarded process boundary.
 
@@ -531,7 +531,7 @@ with environment and commit identity. Two baselines exist:
 
 The domain core owns laws, validated types, and policy-free orchestration.
 Outbound ports name required capabilities (`RetentionPublicationStorage`
-names seventeen). Adapters implement ports. Codecs live only at boundaries.
+names eighteen). Adapters implement ports. Codecs live only at boundaries.
 Core and ports import no adapter and no dependency wire type.
 
 - [x] T-10.1 Decide the architecture — ADR-0004.
@@ -539,7 +539,7 @@ Core and ports import no adapter and no dependency wire type.
   (module size, forbidden filenames, no Python), `unreachable_pub = "deny"`.
 - [x] T-10.3 Every durable protocol has a storage port and a fault-injecting
   fake — `tests/*_storage.rs` across catalog, recovery, and retention
-  (migration storage ports were retired with migration, #198).
+  (the conversion storage ports were retired with the version-1 conversion, #198).
 
 ### F-11 Immutable segment format and verified I/O
 
@@ -613,7 +613,7 @@ Before #136, `docs/formats/segment-store-v1/README.md` and
 `publication.md` said initialization, platform admission, and explicit
 recovery were future work owned by #17, and that #16 "does not implement
 admission/recovery". Both issues are complete on `main`. The v1 pages
-understated shipped guarantees and handed the since-retired version-2 migration a stale
+understated shipped guarantees and handed the since-retired version-1 conversion a stale
 source boundary.
 
 - [x] T-14.1 Reconcile every v1 page with `main` — #136 (README,
@@ -692,8 +692,8 @@ decoder that refuses every structural fault before admission.
   `RetentionAnchor`, `CanonicalRetentionRoot`, `CanonicalRetentionManifest`,
   `CanonicalRetentionHead`.
 - [x] T-16.3 Marker codec — `KEEP-FORMAT-001`; `fuzz/fuzz_targets/format_marker.rs`. The
-  migration intent and receipt codecs it once shipped with were retired
-  with migration (`KEEP-MIGRATION-002`; ADR-0010, #198).
+  conversion intent and receipt codecs it once shipped with were retired
+  with the version-1 conversion (ADR-0010, #198; see the retirement ledger).
 - [x] T-16.4 Seeded `retention_format` fuzz target.
 - [ ] T-16.5 Complete the corruption matrix (`KEEP-RETENTION-003`) —
   Partial on `main`. The mutation modules
@@ -833,7 +833,7 @@ and every namespace or capacity violation before writing anything.
   - **Acceptance criteria:** the combined matrix green in CI (194 cases on `main`
     across seven sequences, of which retention is 51);
     `KEEP-RETENTION-006` crash-injection remainder closed.
-  - **Scope:** in — `xtask/src/durability_crash_matrix/`. Out — the retired migration
+  - **Scope:** in — `xtask/src/durability_crash_matrix/`. Out — the retired conversion
     coordinates (T-17.3).
   - **User stories:** as T-17.3, for retention.
   - **Interface:** `cargo xtask durability-crash-matrix`.
@@ -2132,13 +2132,15 @@ check; a coverage threshold; a forbidden-terms check.
 
 **Status:** Partial. T-38.1 and T-38.2 are satisfied on `main` by #163
 (#130); #108 and #109 were opened for the gaps the README rows needed and
-were delivered by #138 and #164 (#138's migration recovery was later retired
-by #198). T-38.3 is open for its retention half only: `migration-inventory.md`
-no longer exists, so its migration half is moot. The quoted original
-fields of T-38.1 and T-38.2 below are historical: those tasks are done.
+were delivered by #138 and #164 (#138's recovery work was later retired by #198). T-38.3 is
+open for its retention half only; the other half cited a page that no longer
+exists. The task fields under the "Historical" heading below are quoted from
+done tasks.
 
 Several living pages lag `main`. None changes behaviour; each misleads a
 reader about ownership.
+
+#### Historical: completed tasks T-38.1 and T-38.2 (quoted original fields)
 
 - [x] T-38.1 Fix the README gap table (via #163). Original task fields:
   - **Requirements:** the rows "Restart recovery for retention publication
@@ -2168,6 +2170,9 @@ reader about ownership.
   - **Scope, stories, interface, schema:** as T-38.1.
   - **Test plan:** `cargo test --doc`. **Definition of done:** merged.
   - **Complexity:** S. **Documentation:** rustdoc. **Dependencies:** none.
+
+#### Open: T-38.3
+
 - [ ] T-38.3 Reconcile v2 pages with each other. Open on `main`: see the
   F-38 status; the retained-closure paragraph of `retention-publication.md`
   is now named as a gap in #125. Original task fields:
@@ -2453,7 +2458,7 @@ are established".
     (`keep.flat-chunks/v1`, `keep.segment-store/v1`, `/v2`, the profile
     record), how a successor is introduced (new coordinate; a conversion
     from an older version is a separate decision, as ADR-0010 retired the
-    version-1 migration; no downgrade), and what a reader of version N promises for
+    version-1 conversion; no downgrade), and what a reader of version N promises for
     version N minus one.
   - **Acceptance criteria:** a cross-version compatibility test that opens
     every committed golden store with the current reader.
