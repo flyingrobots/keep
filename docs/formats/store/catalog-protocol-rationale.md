@@ -210,7 +210,7 @@ A failed parent-directory synchronization cannot undo a successful unlink or ren
 
 The error provides no durability receipt and makes no claim that an earlier removal or replacement capability could not fail after effects. No wire format, publication order, writer-authority rule or re-observation requirement changes. Adding the outcome field changes exhaustive source patterns over the affected public error variants; callers may bind it or use `..`.
 
-Stage completion does not yet follow this rule: `SynchronizeStaging` and `SynchronizePool` omit the outcome, and the staging message says "after {stage} removal" even on a retry that found the name absent. No bytes are affected; #213 tracks the fix. Whether a receipt from a retry after a genuine directory-sync failure proves durability is an open question in #214.
+Stage completion follows the same rule (#213): `SynchronizePool` carries the link-or-admission outcome and `SynchronizeStaging` carries the removal-or-absence outcome that the preceding capability returned in the same invocation. Errors returned by an effectful capability itself (stage removal, link or admission, head replacement) are worded as a stopped step with unconfirmed effects, never as a refusal or as an effect that did not happen, because a capability can fail after it has acted. A current-head observation is described as observed, not durable. Whether a receipt from a retry after a genuine directory-sync failure proves durability is an open question in #214.
 
 ## Deferred capabilities
 

@@ -266,6 +266,8 @@ stage. It repeats any required directory synchronization and returns a
 valid-orphan receipt only after the fixed staging name is durably absent.
 This action never creates or finalizes a publication head.
 
+A `RecoveryStageCompletionError::SynchronizePool` retains the selected pool, original I/O cause and `outcome`: `Linked` means this invocation linked the stage into the pool; `AlreadyPresent` means it admitted an existing entry. A `RecoveryStageCompletionError::SynchronizeStaging` retains the stage, original I/O cause and `outcome`: `Removed` means this invocation unlinked the stage; `AlreadyAbsent` means it admitted an absent name. Neither error is a receipt, neither rolls back the link or the removal, and both leave directory durability unconfirmed. A `LinkOrAdmit` or `RemoveStage` error is a different boundary: the capability itself returned an error, which does not prove that it had no effects. A retry must re-observe the stage and pool names and their exact evidence.
+
 Discard uses one fingerprint protocol and one name-selected namespace
 sequence. The recovery request binds the canonical stage name, observed byte
 length, and a domain-separated digest of the complete observed truncated
