@@ -15,7 +15,9 @@ use super::{
     StoreInitializationPhase as Phase, StoreInitializationPrefix as Prefix,
     StoreInitializationRefusal as Refusal, initialization_namespace as names,
 };
-use crate::adapters::filesystem_exact_record::{self as exact_record, EntryIdentity};
+use crate::adapters::filesystem_exact_record::{
+    self as exact_record, EntryIdentity, ExactRecordError, ExactRecordRefusal,
+};
 use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 use crate::adapters::{CanonicalStoreFormatMarker, FORMAT_MARKER_LENGTH};
 
@@ -196,16 +198,38 @@ fn observe_marker_stage(root: &Dir) -> Result<usize, Error> {
 }
 
 /// Classifies `FORMAT` beside `FORMAT.next`: one canonical inode, committed namespace.
+///
+/// A name that was opened and read and is not that inode with those bytes is
+/// [`Refusal::MarkerLinkMismatch`]. A verification the filesystem failed proves
+/// neither agreement nor disagreement, so it is [`Error::Io`] at
+/// `ObservePrefix` with the filesystem's error as its source.
 fn observe_linked(root: &Dir) -> Result<Prefix, Error> {
     let canonical = CanonicalStoreFormatMarker::version_two();
     let stage = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
     let identity = EntryIdentity::of_file(&stage).map_err(observation)?;
     for name in [names::MARKER_STAGE, names::MARKER] {
         exact_record::verify_named(root, name, canonical.encoded(), identity)
-            .map_err(|_| Error::refused(Refusal::MarkerLinkMismatch))?;
+            .map_err(link_verification)?;
     }
     names::admit_linked_namespace(root).map_err(observation)?;
     Ok(Prefix::MarkerLinked)
+}
+
+/// Separates a demonstrated link mismatch from a verification that did not complete.
+///
+/// The refusals are listed so that a new one must be classified here.
+fn link_verification(error: ExactRecordError) -> Error {
+    match error {
+        ExactRecordError::Io(source) => observation(source),
+        ExactRecordError::Refused(
+            ExactRecordRefusal::LengthOverflow
+            | ExactRecordRefusal::KindOrLength
+            | ExactRecordRefusal::KindLengthOrIdentity
+            | ExactRecordRefusal::Bytes
+            | ExactRecordRefusal::TrailingBytes
+            | ExactRecordRefusal::RemainedVisible,
+        ) => Error::refused(Refusal::MarkerLinkMismatch),
+    }
 }
 
 fn require_empty_lock(root: &Dir, name: &'static str) -> Result<(), Error> {
