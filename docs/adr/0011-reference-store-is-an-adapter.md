@@ -14,15 +14,22 @@ retrieved. The compiler should ultimately enforce the distinction.
 
 ## Context
 
-**The module has two names.** `src/reference` calls itself an adapter: its
+This section describes `main` at commit `3a9e1b87`, the tree the decision was
+made from. Part of it no longer describes `main`:
+[Consequences](#consequences) names what has landed since and what is still
+to come.
+
+**The module had two names.** `src/reference` calls itself an adapter: its
 module documentation opens "Capacity-bounded, non-durable reference storage
 adapter", and the
-[reference-store page](../architecture/reference-store/README.md) agrees. The
-import-direction law treats it as core: `GOVERNED_MODULES` in
-`xtask/src/source_structure/import_direction.rs` lists `reference`, and the
-exception list and the
-[content-store rationale](../architecture/content-store/rationale.md) call it
-"the reference core".
+[reference-store page](../architecture/reference-store/README.md) agrees. At
+`3a9e1b87` the import-direction law treated it as core: `GOVERNED_MODULES` in
+`xtask/src/source_structure/import_direction.rs` listed `reference`, and both
+`import_direction/import_exception.rs` and the
+[content-store rationale](../architecture/content-store/rationale.md) called
+it "the reference core". Pull request
+[#298](https://github.com/flyingrobots/keep/pull/298) removed `reference`
+from `GOVERNED_MODULES` and that phrase from both files.
 
 **What it is in code.** `ReferenceStore` is three `BTreeMap`s of chunks,
 layouts and blob indexes (`src/reference/store.rs`). It implements every
@@ -31,13 +38,13 @@ content-store port (`ContentReads`, `ContentStaging`, `StagedContent` and
 core's `ChunkSource`. It consumes none. It delegates authentication to
 `src/authenticated_read`. The module is 17 files and 2,075 lines.
 
-**The exceptions.** The law forbids `src/authenticated_read`, `src/pipeline`,
-`src/reference` and `src/store` from naming an item owned by `src/adapters`.
-Ten file-and-name pairs name the adapter-owned read errors `RangeReadError`
-and `ReconstructionError`: eight in `src/reference` and two in
+**The exceptions.** At `3a9e1b87` the law forbade `src/authenticated_read`,
+`src/pipeline`, `src/reference` and `src/store` from naming an item owned by
+`src/adapters`. Ten file-and-name pairs named the adapter-owned read errors
+`RangeReadError` and `ReconstructionError`: eight in `src/reference` and two in
 `src/store/reference_port_tests.rs`. These are the ten exceptions #255 asked
-about. On `main` the list in `import_direction/import_exception.rs` holds 13:
-the other three name `LayoutDecodePolicy` and `LayoutEncodeError` from three
+about. The list in `import_direction/import_exception.rs` held 13: the other
+three named `LayoutDecodePolicy` and `LayoutEncodeError` from three
 `src/reference` files, and pull request #253 proposed to retire them by moving
 those two types inward.
 
@@ -48,9 +55,20 @@ and a test module in `src/authenticated_read/chunk_reader.rs` calls
 `encode_record` twice.
 
 **A `LayoutId` needs the encoder.** Every `encode_record` call exists to
-obtain a `LayoutId`. The identity is a BLAKE3 hash over the complete canonical
-record (`calculate_layout_id` in `src/adapters/layout_record_format.rs`), so
-staging cannot name a layout it built without running the encoder.
+obtain a `LayoutId`. `calculate_layout_id` in
+`src/adapters/layout_record_format.rs` hashes five inputs with BLAKE3-256, in
+this order: the 16-byte domain `KEEP:LAYOUT:ID\0\0`, the identity-envelope
+version, the layout codec, the complete canonical record with its 32-byte
+checksum, and the length of that record. The version and the codec are each
+a big-endian `u16` of value 1, and the length is a big-endian `u64`. Staging
+therefore cannot name a layout it built without running the encoder.
+
+The
+[flat chunk layout specification](../formats/flat-chunk-layout-v1/README.md#canonical-layoutid)
+is the authority for that preimage, and the
+[layout identity derivation map](../architecture/layout-identity-derivation.md)
+lists what the derivation depends on. A format layer keeps the existing
+`LayoutId` values only if it hashes all five inputs unchanged.
 
 **The durable store is the reference store's twin.** It offers the same
 record entry points, `reconstruct_record` and `read_record_range`, from
@@ -120,20 +138,35 @@ storage-specific encoding stays in adapters.
 ## Consequences
 
 - The import-direction law stops governing `src/reference`. The ports, the
-  pipeline and the read core stay governed.
-- The ten exceptions are retired and none replaces them. The three further
-  entries on `main` sit in `src/reference` files, so the law stops reading
-  them in the same change; the list reaches zero.
-- The public API and every `LayoutId` value are unchanged.
+  pipeline and the read core stay governed. This landed in pull request
+  [#298](https://github.com/flyingrobots/keep/pull/298) (#281):
+  `GOVERNED_MODULES` lists `authenticated_read`, `pipeline` and `store`.
+- The ten exceptions are retired and none replaces them. This also landed in
+  #298, and the list holds no entry. Ungoverning `src/reference` retired the
+  eight pairs there and the three further entries, which sat in
+  `src/reference` files too. It could not retire the two pairs in
+  `src/store/reference_port_tests.rs`, because `src/store` stays governed.
+  #298 retired those by moving that file to
+  `src/reference/port_law_tests.rs`, where it runs the same port laws.
+- The public API and every `LayoutId` value are unchanged. Pull request
+  [#297](https://github.com/flyingrobots/keep/pull/297) (#276) added laws
+  that hold the reference store and the durable snapshot to the frozen
+  identities in `conformance/layout/v1/layouts.tsv`.
 - Relocation to `src/adapters/reference` follows as a separate mechanical
-  change. Until then `src/reference` is neither governed nor under
-  `src/adapters`, so governed code can name `ReferenceStore` without the law
-  noticing, as `src/pipeline/tests.rs` does today.
+  change, tracked in #289 and not yet made. Until then `src/reference` is
+  neither governed nor under `src/adapters`, so governed code can name
+  `ReferenceStore` without the law noticing, as `src/pipeline/tests.rs` did
+  at `3a9e1b87`. Pull request
+  [#302](https://github.com/flyingrobots/keep/pull/302) (#279) moved the
+  laws in that file that need a store to
+  `src/reference/pipeline_law_tests.rs`.
+- The shared format layer is not built. #286 decides where it lives and #287
+  moves the derivation there.
 - Pull request #253 is on hold. This decision removes the only core consumer
   of the two types it moves inward, `LayoutDecodePolicy` and
   `LayoutEncodeError`, which invalidates its stated justification. Both types
   are to be reassessed by semantic ownership: a relocation stays only if an
-  independent domain-level reason exists.
+  independent domain-level reason exists. #290 tracks the reassessment.
 - #236 no longer needs the read errors moved inward to retire its exceptions.
 
 ## Not yet established
@@ -145,7 +178,10 @@ storage-specific encoding stays in adapters.
   were estimates.
 - The location and shape of the shared format layer are not designed: which
   module or crate holds it, what it exports, and how the existing
-  `encode_record` path comes to use it.
+  `encode_record` path comes to use it. #286 owns that design.
 - The facts in Context were read from `main` at `3a9e1b87` and from text
   searches for call sites. Trait implementations on core types inside
-  `src/adapters` were not surveyed.
+  `src/adapters` were not surveyed for this record. The
+  [layout identity derivation map](../architecture/layout-identity-derivation.md)
+  has since listed the adapter-side `impl` blocks on `LayoutId`,
+  `AdmittedLayout`, `BlobId` and `StorageProfileId`.
