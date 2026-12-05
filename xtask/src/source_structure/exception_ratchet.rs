@@ -14,12 +14,6 @@
 //! [`AdmittedRegister`] can only be built by [`hold`]. A law that consumes
 //! exceptions takes that type, so it cannot be handed an unchecked list.
 
-#![allow(
-    dead_code,
-    unused_imports,
-    reason = "the laws land red; the next commit implements them"
-)]
-
 use std::fmt;
 
 use super::architectural_exception::{ArchitecturalException, ExceptionScope};
@@ -120,12 +114,12 @@ impl fmt::Display for ExceptionRatchetError {
                     "architectural exception count is {listed}, above its ceiling of \
                      {ceiling}; remove the added entry from "
                 )?;
-                quoted(formatter, "", "the register")?;
+                quoted(formatter, "", REGISTER_FILE)?;
                 formatter.write_str(
                     ", or cite for it a decision record that names its file and name and \
                      raise `EXCEPTION_CEILING` by hand in ",
                 )?;
-                quoted(formatter, "", "the ratchet")
+                quoted(formatter, "", CEILING_FILE)
             }
             Self::CeilingNotLowered { ceiling, listed } => {
                 write!(
@@ -133,7 +127,7 @@ impl fmt::Display for ExceptionRatchetError {
                     "architectural exception count is {listed}, below its ceiling of \
                      {ceiling}; lower `EXCEPTION_CEILING` to {listed} in "
                 )?;
-                quoted(formatter, "", "the ratchet")
+                quoted(formatter, "", CEILING_FILE)
             }
             Self::Record(error) => write!(formatter, "{error}"),
             Self::OutOfOrder { earlier, later } => {
@@ -142,7 +136,7 @@ impl fmt::Display for ExceptionRatchetError {
                 quoted(formatter, " is listed directly before ", later.name)?;
                 quoted(formatter, " in ", later.file)?;
                 formatter.write_str("; sort the entries strictly by file and name in ")?;
-                quoted(formatter, "", "the register")
+                quoted(formatter, "", REGISTER_FILE)
             }
         }
     }

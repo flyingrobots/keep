@@ -4,12 +4,6 @@
 //! Every diagnostic names the scope, the field that fails, and the file to
 //! edit, so a refusal read in a CI log is actionable without the source.
 
-#![allow(
-    dead_code,
-    unused_imports,
-    reason = "the laws land red; the next commit implements them"
-)]
-
 use std::fmt;
 
 use crate::diagnostic::escaped_controls;
@@ -56,9 +50,15 @@ pub(crate) struct ExceptionRecordError {
 type Clause = (&'static str, Option<&'static str>, &'static str);
 
 impl ExceptionRecordError {
-    const fn clause(&self) -> Clause {
+    fn clause(&self) -> Clause {
         let exception = &self.exception;
-        let record = Some(exception.approving_adr);
+        let cited = |tail| {
+            (
+                " cites the decision record ",
+                Some(exception.approving_adr),
+                tail,
+            )
+        };
         match self.refusal {
             ExceptionRecordRefusal::ScopeNotOneFile => {
                 (" does not cover exactly one Rust source file", None, "")
@@ -77,26 +77,18 @@ impl ExceptionRecordError {
                 Some(exception.retirement_issue),
                 ", which is not written `owner/repo#N`",
             ),
-            ExceptionRecordRefusal::DecisionRecordMisplaced => (
-                " cites the decision record ",
-                record,
-                ", which is not written `docs/adr/NNNN-slug.md`",
-            ),
-            ExceptionRecordRefusal::DecisionRecordMissing => (
-                " cites the decision record ",
-                record,
-                ", which the repository does not hold",
-            ),
-            ExceptionRecordRefusal::DecisionRecordOmitsFile => (
-                " cites the decision record ",
-                record,
-                ", which does not name that file in backticks",
-            ),
-            ExceptionRecordRefusal::DecisionRecordOmitsName => (
-                " cites the decision record ",
-                record,
-                ", which does not name that item in backticks",
-            ),
+            ExceptionRecordRefusal::DecisionRecordMisplaced => {
+                cited(", which is not written `docs/adr/NNNN-slug.md`")
+            }
+            ExceptionRecordRefusal::DecisionRecordMissing => {
+                cited(", which the repository does not hold")
+            }
+            ExceptionRecordRefusal::DecisionRecordOmitsFile => {
+                cited(", which does not name that file in backticks")
+            }
+            ExceptionRecordRefusal::DecisionRecordOmitsName => {
+                cited(", which does not name that item in backticks")
+            }
         }
     }
 }
@@ -112,7 +104,7 @@ impl fmt::Display for ExceptionRecordError {
             None => formatter.write_str(lead)?,
         }
         formatter.write_str(tail)?;
-        Ok(())
+        quoted(formatter, "; edit the entry in ", REGISTER_FILE)
     }
 }
 

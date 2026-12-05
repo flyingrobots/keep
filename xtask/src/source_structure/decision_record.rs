@@ -8,12 +8,6 @@
 //! record in the repository was written, or edited, to mention this file
 //! and this name. It does not show that a person accepted the record.
 
-#![allow(
-    dead_code,
-    unused_imports,
-    reason = "the laws land red; the next commit implements them"
-)]
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Read;
@@ -70,7 +64,9 @@ pub(crate) enum DecisionRecordError {
 }
 
 impl DecisionRecords {
-    /// Collects records already admitted as text, by path.
+    /// Collects records already admitted as text, by path. Production code
+    /// builds the set only by reading the inventory.
+    #[cfg(test)]
     pub(super) const fn from_texts(texts: BTreeMap<String, String>) -> Self {
         Self { texts }
     }
@@ -106,8 +102,13 @@ impl DecisionRecords {
         let Some(text) = self.texts.get(path) else {
             return ScopeMention::RecordMissing;
         };
-        let _ = (text, scope);
-        ScopeMention::Named
+        if !text.contains(&format!("`{}`", scope.file)) {
+            ScopeMention::FileOmitted
+        } else if !text.contains(&format!("`{}`", scope.name)) {
+            ScopeMention::NameOmitted
+        } else {
+            ScopeMention::Named
+        }
     }
 }
 

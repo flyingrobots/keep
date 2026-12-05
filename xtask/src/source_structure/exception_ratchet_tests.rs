@@ -1,7 +1,7 @@
 //! This module owns the laws for the exception ratchet.
 //!
 //! Oracle: the ruling of 2026-12-05 (idea 5): the count of architectural
-//! exceptions may fall and may not rise without an approved decision record.
+//! exceptions may fall and may not rise without a decision record.
 //! Each expected refusal is written by hand. The test-local registers are
 //! built from one record that `architectural_exception_tests.rs` shows is
 //! admitted, so a refusal comes from the ceiling, the order or the one field

@@ -108,7 +108,7 @@ fn the_disagreement_diagnostic_names_each_import_and_each_stale_owner() {
          `src/store.rs` names adapter-owned `Policy`; \
          stale exception: `src/reference.rs` no longer names `Policy` \
          (owner flyingrobots, retirement issue flyingrobots/keep#236, \
-         approved by docs/adr/0004-hexagonal-boundary-architecture.md, \
+         decision record docs/adr/0004-hexagonal-boundary-architecture.md, \
          rationale: the fixture crate names an adapter policy)"
     );
 }

@@ -236,7 +236,7 @@ fn exceptions_disagree(
         let fields = [
             (" (owner ", exception.owner),
             (", retirement issue ", exception.retirement_issue),
-            (", approved by ", exception.approving_adr),
+            (", decision record ", exception.approving_adr),
             (", rationale: ", exception.rationale),
         ];
         for (label, field) in fields {
