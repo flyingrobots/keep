@@ -60,7 +60,10 @@ pub(super) fn verified_chunk<S: ChunkSource + ?Sized>(
 /// the reconstruction and range-read paths report it as their own errors
 /// without an `io::Error`. Evidence is logical identity and the entry index,
 /// never chunk bytes or a storage location.
-#[derive(Clone, Copy, Debug)]
+///
+/// This is evidence, not a capability: Keep never accepts one from a caller
+/// as proof of anything, and a value's existence proves nothing about a store.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ChunkVerificationError {
     /// The view holds no chunk under the identity the layout names.

@@ -66,6 +66,9 @@ impl From<&Metadata> for EntryIdentity {
 /// root read. The variants carry no fields: the primitives serve several
 /// protocols and report only which exact-record requirement failed. Other
 /// adapters map each variant to their own refusal with its evidence.
+///
+/// This is evidence, not a capability: Keep never accepts one from a caller
+/// as proof of anything, and a value's existence proves nothing about a store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ExactRecordRefusal {

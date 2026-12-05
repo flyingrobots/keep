@@ -3,8 +3,8 @@
 //! Size: medium. Oracle: a case-only rename leaves every byte intact, so on a
 //! case-folding volume the lookup of `FORMAT` resolves `format` and only the
 //! exact-spelling check can refuse it; the expected name is the constant the
-//! store format specifies. On case-sensitive APFS the lookup resolves nothing
-//! and no spelling mismatch exists to report. macOS only: no other admitted
+//! store format specifies. On case-sensitive APFS the lookup resolves nothing,
+//! so the store has no `FORMAT` and refuses as `MissingFormatMarker`. macOS only: no other admitted
 //! platform folds case. Delete when a shared platform corpus subsumes it.
 
 use std::error::Error;
@@ -13,8 +13,8 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use keep::{
-    EntrySpellingMismatch, FilesystemStoreAdmission, FilesystemStoreAdmissionError,
-    StoreExpectation,
+    EntrySpellingMismatch, FilesystemNamespaceRefusal, FilesystemStoreAdmission,
+    FilesystemStoreAdmissionError, StoreExpectation,
 };
 
 use super::durable_sandbox::TestDirectory;
@@ -47,21 +47,25 @@ fn a_respelled_format_marker_refuses_with_the_exact_name_it_expected() -> Result
         .err()
         .ok_or("a respelled format marker was admitted")?;
 
-    let mismatch = match &refused {
-        FilesystemStoreAdmissionError::Namespace { source }
-            if source.kind() == ErrorKind::InvalidData =>
-        {
-            source
-                .get_ref()
-                .and_then(|payload| payload.downcast_ref::<EntrySpellingMismatch>())
-        }
-        _ => None,
+    let FilesystemStoreAdmissionError::Namespace { source } = &refused else {
+        return Err(format!("expected a namespace refusal, observed {refused:?}").into());
     };
-    let expected = folds.then_some("FORMAT".as_ref());
-    assert_eq!(
-        mismatch.map(EntrySpellingMismatch::expected),
-        expected,
-        "case folding {folds}: observed {refused:?}"
-    );
+    assert_eq!(source.kind(), ErrorKind::InvalidData);
+    let payload = source.get_ref();
+    if folds {
+        assert_eq!(
+            payload
+                .and_then(|payload| payload.downcast_ref::<EntrySpellingMismatch>())
+                .map(EntrySpellingMismatch::expected),
+            Some("FORMAT".as_ref()),
+            "expected the spelling mismatch for FORMAT, observed {source:?}"
+        );
+    } else {
+        assert_eq!(
+            payload.and_then(|payload| payload.downcast_ref::<FilesystemNamespaceRefusal>()),
+            Some(&FilesystemNamespaceRefusal::MissingFormatMarker),
+            "expected the absent-marker refusal, observed {source:?}"
+        );
+    }
     Ok(())
 }

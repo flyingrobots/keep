@@ -220,6 +220,12 @@ Every outer `io::ErrorKind` and every `Display` text is unchanged. The enums
 are `#[non_exhaustive]` and documented. No payload carries content bytes or a
 path.
 
+These are evidence types, not capabilities. An outside caller can construct
+the four enums, as it can the existing `FilesystemProfileRefusal` and
+`FilesystemNamespaceRefusal`: `#[non_exhaustive]` on an enum does not prevent
+that. Keep never accepts one from a caller as proof of anything, and a
+value's existence proves nothing about a store.
+
 Four decisions were made along the way.
 
 `ExactRecordError` stays private, and `ExactRecordError::into_io` now carries
@@ -259,7 +265,7 @@ exact evidence:
   numbers checked against `stat`. macOS only.
 - `EntrySpellingMismatch`: `FilesystemStoreAdmission::reopen` after `FORMAT`
   is renamed `format`. macOS only; on a case-sensitive volume the law
-  requires that no spelling mismatch is reported.
+  requires `FilesystemNamespaceRefusal::MissingFormatMarker` instead.
 - `ExactRecordRefusal::KindOrLength`: `retained_root` with a directory under
   the selected root's name. `ExactRecordRefusal::KindLengthOrIdentity`:
   initialization with `FORMAT.next` replaced by a byte-equal copy, through
@@ -277,7 +283,8 @@ These parts of the exported types have no public law:
   device number for both coordinates, so `Device` always refuses first there.
   The in-crate laws over `admit_child_identity` cover both variants.
 - `ChunkVerificationError::{Hash, IdentityMismatch}` through `stream_layout`.
-  The in-crate reader law covers `IdentityMismatch`.
+  The in-crate reader law covers `IdentityMismatch`. No law provokes `Hash`
+  through the reader; it has no law at any level.
 - The other four `ExactRecordRefusal` variants. They leave through the same
   `into_io` conversion. The in-crate exact-record laws cover `Bytes` and
   `RemainedVisible`. `TrailingBytes` needs a record that grows between its
@@ -307,5 +314,10 @@ One message remains. `src/adapters/unsupported_filesystem.rs` returns
 
 Type it when a job builds a platform without a production adapter.
 
-[#248](https://github.com/flyingrobots/keep/issues/248) still owns the
-`observe_linked` classification.
+[#248](https://github.com/flyingrobots/keep/issues/248) fixed the
+`observe_linked` classification. The function now lives in
+`src/adapters/store_initialization/initialization_marker_link.rs` and
+reports a failed observation as `StoreInitializationError::Io` at
+`ObservePrefix` with the filesystem's error as its source. This supersedes
+the last paragraph of "What remains" above, which describes the
+misclassification.

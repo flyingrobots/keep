@@ -47,14 +47,15 @@ fn a_stream_consumer_reads_the_missing_chunk_refusal_the_source_also_returns()
         .err()
         .ok_or("a layout with no chunks was read to its end")?;
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
-    assert!(
-        matches!(
-            refused
-                .get_ref()
-                .and_then(|payload| payload.downcast_ref::<ChunkVerificationError>()),
-            Some(ChunkVerificationError::Missing { layout, index: 0, requested })
-                if *layout == layout_id && *requested == chunk
-        ),
+    assert_eq!(
+        refused
+            .get_ref()
+            .and_then(|payload| payload.downcast_ref::<ChunkVerificationError>()),
+        Some(&ChunkVerificationError::Missing {
+            layout: layout_id,
+            index: 0,
+            requested: chunk,
+        }),
         "expected the missing-chunk payload with exact coordinates, observed {refused:?}"
     );
     assert!(

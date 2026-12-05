@@ -61,8 +61,10 @@ impl TargetScratch {
 
 impl Drop for TargetScratch {
     fn drop(&mut self) {
-        // A volume still attached here makes this removal fail; the next run
-        // of the law then fails at `create` instead of passing over it.
+        // Nothing can be reported from here. The path carries the process
+        // id, so a later run uses another directory and is not affected by
+        // what this leaves. After a hard kill neither drop runs: the image
+        // stays attached until someone detaches it.
         let _removed = fs::remove_dir_all(&self.path);
     }
 }

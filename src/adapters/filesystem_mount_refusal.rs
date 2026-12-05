@@ -17,6 +17,9 @@ use std::{error::Error, fmt};
 /// Both numbers are diagnostic evidence for one observation, not a stable
 /// store identity: device and mount identifiers are physical, host-local, and
 /// may be reassigned when a volume is detached and attached again.
+///
+/// This is evidence, not a capability: Keep never accepts one from a caller
+/// as proof of anything, and a value's existence proves nothing about a store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FilesystemMountRefusal {

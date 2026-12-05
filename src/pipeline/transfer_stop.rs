@@ -15,6 +15,9 @@ use std::fmt;
 ///
 /// The reason carries no evidence. The sink's own error and the applied
 /// counts belong to the transfer's caller and reach it in `TransferError`.
+///
+/// This is evidence, not a capability: Keep never accepts one from a caller
+/// as proof of anything, and a value's existence proves nothing about a store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum TransferStop {
