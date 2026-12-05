@@ -224,4 +224,7 @@ pub use verification::{
 pub use adapters::{RangeReadError, ReconstructionError};
 pub use authenticated_read::{RangeReadReceipt, ReconstructionReceipt};
 
-pub use adapters::{FilesystemEntryKind, FilesystemNamespaceRefusal};
+pub use adapters::{
+    FilesystemEntryIdentity, FilesystemEntryKind, FilesystemNamespaceRefusal,
+    FilesystemOperationRefusal, ReaderFenceRefusal,
+};
