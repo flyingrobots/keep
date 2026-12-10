@@ -126,8 +126,8 @@ future change should move.
 
 ### Throwaway experiment
 
-I hashed the checked-in records with a scratch program (not committed;
-BLAKE3 over the specification's preimage, in my scratch area). It reproduced
+I hashed the checked-in records with BLAKE3 over the specification's
+preimage; "Reproduce the experiment" below has the steps. It reproduced
 the golden digest for `empty` and `one-zero`
 (`539516cc52fe7433e3a984a4e2a4877676673bb62d6203a88dfe1ce253c2c0f8` and
 `887da23f1a7483359a78fc9a7fde80030ec2c4690603803f0ab7d0edb56575b8`), which
@@ -246,3 +246,31 @@ grep -n "1_u16" tests/layout_oracle/support.rs
 git grep -n "IDENTITY_VERSION\|FORMAT_VERSION\|LAYOUT_CODEC\|\"v1\"" -- \
   src/adapters/layout_*.rs src/adapters/retention/root_anchor_prefix.rs
 ```
+
+### Reproduce the experiment
+
+Run from the repository root with `b3sum` installed. The script reads a
+checked-in record fixture and builds the preimage `magic || u16be(envelope)
+|| u16be(1) || P || u64be(length(P))`, where `P` is the whole record. It
+hashes the preimage. With `flip` as third argument it first sets the low byte
+of the header `format_version` (a big-endian `u16` at offset 16, so byte 17)
+to `2`.
+
+```bash
+set -eu
+fixture=$1; envelope=$2; flip=${3:-keep}
+rec=$(mktemp); trap 'rm -f "$rec"' EXIT
+xxd -r -p "conformance/layout/v1/$fixture" > "$rec"
+if [ "$flip" = flip ]; then
+  printf '\002' | dd of="$rec" bs=1 seek=17 conv=notrunc 2>/dev/null
+fi
+len=$(wc -c < "$rec" | tr -d ' ')
+{ printf 'KEEP:LAYOUT:ID\0\0'; printf "\\x00\\x0$envelope"; printf '\000\001'
+  cat "$rec"; printf '%016x' "$len" | xxd -r -p; } | b3sum --no-names
+```
+
+Arguments `empty.layout.hex 1`, `empty.layout.hex 2` and `empty.layout.hex 1
+flip` give the three `empty` digests in the table; the same with
+`one-zero.layout.hex` give the `one-zero` column. I checked all six by
+feeding the same bytes to the repository's `blake3` crate, because `b3sum`
+was not installed where I ran this.

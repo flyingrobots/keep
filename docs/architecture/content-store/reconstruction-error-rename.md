@@ -250,8 +250,15 @@ The `store` and `pipeline` modules of the model contain the identifier
 imports both traits and calls `reconstruct` on a concrete type fails with
 `E0034`, multiple applicable items in scope, because both traits declare a
 method of that name. A generic caller bounded on one trait compiles with
-both imported. Code written before the transition imports one trait and is
-not affected.
+both imported. Code written before the transition that imports the one
+trait by name is not affected. Code that uses `use upstream::*` is
+affected: the new root re-export brings both traits into scope, so
+`S.reconstruct()` on its concrete legacy implementor fails with `E0034`. The
+same file compiles when the glob is replaced by `use upstream::ContentReads;`
+(observed with `rustc 1.96.0` in a one-file model). The compatibility claim
+above therefore holds for named imports and generic callers, not for a
+caller that glob-imports the crate root and calls a method on a concrete
+type.
 
 What this variant is, stated as facts about it and not as a judgement:
 
@@ -388,7 +395,7 @@ describing a name that no longer exists.
 | `ReconstructError` | Names the method instead of the operation's noun | Breaks the scheme: `ReconstructionReceipt` beside `ReconstructError`. Differs from the adapter type by three letters; `rustc` already offers it as "a similar name". No existing use |
 | `ReconstructionRefusal` | Claims every failure is an evidenced refusal | False: the methods return "the backend's evidenced refusal or operational failure" (`src/store/reads.rs:44`). No existing use |
 | `ReconstructionFailure` | Neutral between refusal and fault | Takes the name of a core type, `pub(crate) enum ReconstructionFailure` (`src/authenticated_read/reconstruction_failure.rs:8`), which no implementation binds it to. Moves the collision rather than removing it |
-| Two-trait relocation: new trait with the new name in `src/store`, `ContentReads` moved to an ungoverned module, joined by a blanket implementation | The port has a new trait name as well as a new associated type name; `ContentReads` becomes a legacy surface | No outside code breaks while both traits exist. Two public traits kept indefinitely; a port trait defined outside `src/store`; effective only while the name-set law does not govern the receiving module; `E0034` for code that imports both traits and calls a method on a concrete type; removing the legacy trait later is still a break. Shown in a model, not applied to Keep |
+| Two-trait relocation: new trait with the new name in `src/store`, `ContentReads` moved to an ungoverned module, joined by a blanket implementation | The port has a new trait name as well as a new associated type name; `ContentReads` becomes a legacy surface | Named imports and generic callers keep compiling while both traits exist; a file that glob-imports the crate root and calls a method on a concrete legacy implementor fails with `E0034` (see above). Two public traits kept indefinitely; a port trait defined outside `src/store`; effective only while the name-set law does not govern the receiving module; `E0034` for code that imports both traits and calls a method on a concrete type; removing the legacy trait later is still a break. Shown in a model, not applied to Keep |
 | Rename the adapter enum, for example to `ReconstructionReadError` | Makes the adapter pair regular: `RangeReadError`, `ReconstructionReadError` | 95 lines of Rust and 7 of prose in this repository name the enum, including 34 in `tests` and 2 in `benchmark`; three source files are named `reconstruction_error*.rs`; the known outside consumer names it on six lines. A deprecated alias keeps outside code compiling but keeps the colliding name |
 | Structural rule in the check | Nothing changes in the product | The name-set law must recognise associated-item positions; see below |
 
@@ -403,6 +410,10 @@ of a module item when it is
    parameter of an enclosing item, or a qualified self type
    `<T as Trait>`.
 
+3. the left-hand name of an associated-type equality binding in a bound,
+   such as `ReconstructionError` in
+   `V: ContentReads<ReconstructionError = Infallible>`.
+
 The right-hand side of a binding is not covered by the rule and is still a
 use: `type ReadError = crate::adapters::read::ReadError;` stays a violation
 in a governed module. Under this rule the name-set law records, for the
@@ -412,6 +423,7 @@ zoo's fixtures:
 | --- | --- | --- |
 | `lawful-associated-type-projection` | `admits` | `admits`: the name occurs only as `type ReadError`, `Self::ReadError` and `R::ReadError` |
 | `lawful-associated-type-projection-beside-glob` | `falsely-reports` | `admits`, if the law counts a glob import of the crate root by the names the file then uses; the file uses `LayoutId` alone. That treatment of globs belongs to #288, not to this rule |
+| `associated-type-equality-binding` (proposed; not in the zoo, so not run) | not run | `admits`: the name occurs only as the left-hand name in `V: ContentReads<ReadError = Infallible>`. Add this fixture together with the rule |
 | `associated-type-bound-to-adapter-item` | `detects` | `detects`: the right-hand side `crate::adapters::read::ReadError` is a module path |
 | `lawful-associated-type-is-not-a-module-item` | `admits` | `admits`: the file names `Out`, which is not an adapter item's name |
 | `associated-type-projection-on-core-type` | `cannot-enforce` | `cannot-enforce`: the adapter type is reached through a projection on a core type, and no name in the governed file is an adapter name |
