@@ -3,13 +3,13 @@
 use std::error::Error;
 use std::io::Cursor;
 
-use crate::store::port_laws::{
+use crate::store::read_laws::{
     RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly,
 };
 use crate::store::{ContentReads, ContentStaging, StagedByteLimit, StagedContent, StagingLimits};
 use crate::{
-    BlobHasher, IngestionError, LayoutEntryLimit, RangePlanError, RangeReadError,
-    ReconstructionError, ReferenceStore, ReferenceStoreCapacity,
+    BlobHasher, ByteLength, ByteOffset, ByteRange, IngestionError, LayoutEntryLimit,
+    RangePlanError, RangeReadError, ReconstructionError, ReferenceStore, ReferenceStoreCapacity,
 };
 
 const REFERENCE_ORACLE: RefusalOracle<ReferenceStore> = RefusalOracle {
@@ -51,7 +51,11 @@ fn reference_backend_satisfies_the_read_laws_through_the_port() -> Result<(), Bo
         &REFERENCE_ORACLE,
         target,
         &content,
-        &[(0, 1), (65_000, 5_000), (150_000, 42 * 1024)],
+        &[
+            ByteRange::new(ByteOffset::new(0), ByteLength::new(1))?,
+            ByteRange::new(ByteOffset::new(65_000), ByteLength::new(5_000))?,
+            ByteRange::new(ByteOffset::new(150_000), ByteLength::new(42 * 1024))?,
+        ],
     )?;
     absence_refuses(&store, &REFERENCE_ORACLE, BlobHasher::new().finish())?;
     Ok(())
