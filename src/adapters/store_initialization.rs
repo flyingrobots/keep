@@ -27,6 +27,8 @@ mod initialization_refusal;
 #[cfg(test)]
 mod initialization_resume_link_tests;
 #[cfg(test)]
+mod initialization_resume_stage_tests;
+#[cfg(test)]
 mod initialization_resume_tests;
 #[cfg(test)]
 mod initialization_test_fixture;
