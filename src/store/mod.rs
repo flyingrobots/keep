@@ -20,8 +20,8 @@
 //! ```
 
 mod limits;
-#[cfg(test)]
-pub(crate) mod port_laws;
+#[cfg(any(test, feature = "adapter-conformance"))]
+pub mod read_laws;
 mod reads;
 mod staging;
 mod transfer_source;

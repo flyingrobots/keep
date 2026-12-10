@@ -67,6 +67,8 @@ mod authenticated_read;
 mod blob;
 mod catalog;
 mod chunk;
+#[cfg(any(test, feature = "adapter-conformance"))]
+pub mod conformance;
 mod gc;
 mod layout;
 mod pipeline;
