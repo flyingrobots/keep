@@ -1,15 +1,16 @@
-# Dependency Admission: serde 1.0.229 and serde_json 1.0.154
+# Dependency Admission: serde 1.0.230 and serde_json 1.0.157
 
 - Status: Accepted for repository-task JSON admission only
 - Date: 2026-07-28
 - serde_json version updated: 2026-10-20 (#186)
+- serde, serde_core, serde_derive and serde_json versions updated: 2026-12-10 (#413). serde 1.0.229 was yanked; serde_json 1.0.154 is affected by RUSTSEC-2026-0649, RUSTSEC-2026-0650 (fixed in 1.0.157) and RUSTSEC-2026-0659 (fixed in 1.0.156). The resolved transitive graph is otherwise unchanged.
 - Owner: Keep repository verification
 - Upstream:
   [serde-rs/json](https://github.com/serde-rs/json)
 
 ## Admitted use
 
-Keep admits the exactly pinned `serde_json` 1.0.154 and `serde` 1.0.229
+Keep admits the exactly pinned `serde_json` 1.0.157 and `serde` 1.0.230
 packages only behind the `xtask` crate's `repository-tasks` feature. They parse
 the committed Node documentation-tool manifest and lockfile so the Rust
 documentation integrity task can validate their structure and reviewed
@@ -41,10 +42,10 @@ The active normal dependency graph introduced for this boundary consists of:
 
 - `itoa` 1.0.18;
 - `memchr` 2.8.3;
-- `serde` and `serde_core` 1.0.229; and
+- `serde` and `serde_core` 1.0.230; and
 - `zmij` 1.0.23.
 
-Cargo's all-target resolution also retains `serde_derive` 1.0.229 and `syn`
+Cargo's all-target resolution also retains `serde_derive` 1.0.230 and `syn`
 3.0.3. Their procedural-macro dependencies were already present in the
 workspace lockfile.
 
