@@ -90,12 +90,12 @@ Option A. A refusal carries a typed stage.
 
 | Stage | Meaning |
 | --- | --- |
-| `Framing` | Magic, version, lengths, bounds, flags, reserved bytes, canonical encoding and order, trailing bytes, file kind and length, and the admission of each field's value. Fails before any checksum is trusted. |
+| `Framing` | Magic, version, lengths, bounds, flags, reserved bytes, canonical encoding and order, trailing bytes, file kind and length, and the admission of each field's value. A fault in the encoding itself, whenever the decoder detects it: some decoders verify a checksum or digest before admitting fields. |
 | `Checksum` | An integrity code over the encoded bytes disagrees with the bytes it covers. |
 | `Identity` | Canonical bytes admit, but the identity they claim or that a caller requested disagrees with the identity recomputed from them. |
 | `Binding` | A record or view that should select exactly one subject selects none, several, or a conflicting one; or a self-consistent record disagrees with the record that names it. Absence of a subject named directly by a publication or catalog is `Binding`. |
 | `Closure` | A self-consistent, correctly bound subject names a dependency that is absent or refused in the admitted view. |
-| `Collection` | The evidence could not be collected as one consistent view: the store moved between every collection attempt. No evidence was examined and found wrong. |
+| `Collection` | The observed view moved, or could not be held consistent, while evidence was being collected. No evidence was examined and found wrong. |
 
 The rule separating `Binding` from `Closure` for `Missing`: absence of the
 requested subject itself, or of what a head, catalog or namespace selects,
@@ -105,11 +105,26 @@ subject (a layout or chunk of a blob, a member of a root's closure) is
 
 **Precedence.** A cause that meets more than one definition takes the
 first of them in this order: `Framing`, `Checksum`, `Identity`, `Binding`,
-`Closure`. The order follows admission: each check trusts only what the
-checks before it established, so the earliest failed check names the
-evidence that was wrong. `Collection` is outside the order: it applies only
-to `Ambiguous`, where no check ran. Every cause listed below appears under
-exactly one stage.
+`Closure`. This is a classification rule, not a claim about the order in
+which a decoder runs its checks. Decoders differ: the layout decoder
+verifies its checksum before it admits the target, profile and entries
+(`src/adapters/layout_record_decoder.rs` L18–37), and the retention root
+decoder checks the anchor-set digest before it admits the header,
+namespace and anchors (`src/adapters/retention/root_decoder.rs` L31–48).
+The order ranks fault kinds from the narrowest scope to the widest: a
+fault in one encoding, then in its integrity code, then in the identity
+derived from it, then in the agreement between two records, then in a
+dependency reached through them. The narrowest fault that explains a
+refusal names the evidence that is wrong without blaming the records
+around it. For example, one strict-order comparison in
+`src/adapters/catalog_entry_sequence.rs` L46–55 produces both
+`CatalogDecodeError::DuplicateIdentity` and `IdentityOrder`; both are a
+fault in the catalog's canonical encoding, so both are `Framing`.
+
+`Collection` is outside the order. It applies when no check found
+evidence wrong because the view did not hold still. Today only
+`Ambiguous` produces it. Every cause listed below appears under exactly
+one stage.
 
 ### Stage by subject
 
@@ -124,9 +139,9 @@ refusal and has no stage.
 | Subject variants | Meaning of each stage, with causes |
 | --- | --- |
 | Segment: `SegmentInput`, `Segment` | `Framing`: header, seal, record header or length malformed, trailing record bytes. `Checksum`: seal or record checksum mismatch. `Identity`: `SegmentRecordAdmissionError::ChunkIdentityMismatch`. `Binding`: `SegmentReadError::DuplicateRecordIdentity` (one identity selects two records; nothing is recomputed), `Missing{Segment}` for a segment the catalog names but the store lacks, `CatalogAdmissionError::MissingSegment`. |
-| Catalog: `PublishedCatalog`, `Catalog` | `Framing`: `CatalogDecodeError` variants other than those below, including `Generation`, `UnexpectedPredecessor`, `MissingPredecessor` and `IdentityOrder`; `CatalogRestartError::{NotRegular, Length, Snapshot}`; store namespace or format-marker `InvalidData`, including `FilesystemNamespaceRefusal::WrongKind`. `Checksum`: `CatalogDecodeError::ChecksumMismatch`. `Identity`: `CatalogDecodeError::DigestMismatch`, `CatalogRestartError::CatalogCoordinate`. `Binding`: `CatalogDecodeError::DuplicateIdentity`; `CatalogAdmissionError::{SegmentCountOutOfBounds, DuplicateSegment, UnreferencedSegment, LocationNotTopLevel, RecordIdentityMismatch, RecordChecksumMismatch}`; `SegmentCoordinate`. Nested segment causes keep their own stage. |
-| Publication head: `PublishedCatalog`, `PublishedView` | `Framing`: every `PublicationHeadDecodeError` except `ChecksumMismatch`; manifest bytes malformed, trailing record bytes. `Checksum`: `PublicationHeadDecodeError::ChecksumMismatch`, manifest checksum mismatch. `Binding`: `Missing{PublishedCatalog}`, `Missing{PublishedView}`. `Collection`: `Ambiguous`. |
-| Retention record: `RetentionRootInput`, `RetentionRoot`, `RetentionNamespace` | `Framing`: `RetentionRootDecodeError` variants other than those below, including `Generation`, `Namespace`, `Profile`, `BlobId`, `LayoutId`, `NonCanonicalAnchorOrder` and `Semantic`; `RetentionSelectedRootRefusal::Length`; `ExactRecordRefusal::{LengthOverflow, KindOrLength, KindLengthOrIdentity, TrailingBytes}`; `FilesystemNamespaceRefusal::WrongKind`. `Checksum`: `RetentionRootDecodeError::ChecksumMismatch`. `Identity`: `RetentionRootDecodeError::{AnchorSetDigestMismatch, RootDigestMismatch}`. `Binding`: `Missing{RetentionNamespace}`, including `RetentionSelectedRootRefusal::Absent`; `RetentionSelectedRootRefusal::Namespace` (the namespace selects a root that authenticates as another namespace); `RetentionSelectedRootRefusal::Coordinate` (the selected generation and digest disagree with the authenticated root); `ExactRecordRefusal::{Bytes, RemainedVisible}`. `Closure`: a closure member absent or refused in the catalog. |
+| Catalog: `PublishedCatalog`, `Catalog` | `Framing`: `CatalogDecodeError` variants other than those below, including `Generation`, `UnexpectedPredecessor`, `MissingPredecessor`, `DuplicateIdentity` and `IdentityOrder`; `CatalogRestartError::{NotRegular, Length}`; store namespace or format-marker `InvalidData`, including `FilesystemNamespaceRefusal::WrongKind`. `Checksum`: `CatalogDecodeError::ChecksumMismatch`. `Identity`: `CatalogDecodeError::DigestMismatch`. `Binding`: `CatalogRestartError::{Snapshot, CatalogCoordinate, SegmentCoordinate}` (the head or name selects one coordinate and the verified content has another); `CatalogAdmissionError::{SegmentCountOutOfBounds, DuplicateSegment, UnreferencedSegment, LocationNotTopLevel, RecordIdentityMismatch, RecordChecksumMismatch}`. Nested segment causes keep their own stage. |
+| Publication head: `PublishedCatalog`, `PublishedView` | `Framing`: every `PublicationHeadDecodeError` except `ChecksumMismatch`; the retention head and manifest decode causes nested in `HeadRefused` and `ManifestRefused` other than those below; `RetentionCurrentStateRefusal::{RecordKindOrLength, RecordTrailingBytes}`. `Checksum`: `PublicationHeadDecodeError::ChecksumMismatch`, `RetentionHeadDecodeError::ChecksumMismatch`, `RetentionManifestDecodeError::ChecksumMismatch`. `Identity`: `RetentionManifestDecodeError::{EntrySetDigestMismatch, ManifestDigestMismatch}`. `Binding`: `Missing{PublishedCatalog}`; `Missing{PublishedView}` from `ManifestAbsent` or `CatalogAbsent`; `RetentionCurrentStateRefusal::{ManifestDisagreed, HeadPredecessorDisagreed, CatalogChanged}`. `CatalogHeadRefused` and `CatalogRefused` take the stage of their nested catalog decode cause. `Collection`: `Ambiguous`. |
+| Retention record: `RetentionRootInput`, `RetentionRoot`, `RetentionNamespace` | `Framing`: `RetentionRootDecodeError` variants other than those below, including `Generation`, `Namespace`, `Profile`, `BlobId`, `LayoutId`, `NonCanonicalAnchorOrder` and `Semantic`; `RetentionSelectedRootRefusal::Length`; `ExactRecordRefusal::{LengthOverflow, KindOrLength, KindLengthOrIdentity, TrailingBytes}`; `FilesystemNamespaceRefusal::WrongKind`. `Checksum`: `RetentionRootDecodeError::ChecksumMismatch`. `Identity`: `RetentionRootDecodeError::{AnchorSetDigestMismatch, RootDigestMismatch}`; `RetentionClosureVerificationError::{BlobIdentityMismatch, ProfileBoundaryMismatch}`. `Binding`: `Missing{RetentionNamespace}`, including `RetentionSelectedRootRefusal::Absent`; `RetentionSelectedRootRefusal::Namespace` (the namespace selects a root that authenticates as another namespace); `RetentionSelectedRootRefusal::Coordinate` (the selected generation and digest disagree with the authenticated root); `RetentionClosureVerificationError::AnchorTargetMismatch`. `Closure`: `Missing` for a closure `MissingMember`. The three closure mismatches are explained below. `RetentionClosureVerificationError::LayoutDecode` takes the stage of its nested `LayoutDecodeError`, by rule 4. |
 | Layout: `LayoutInput`, `Layout` | `Framing`: `LayoutDecodeError` variants other than those below, including `BlobId` (a noncanonical embedded coordinate), `StorageProfile`, `ZeroChunkLength` and `Validation`. `Checksum`: `ChecksumMismatch`. `Identity`: `LayoutIdentity`. `Closure`: `Missing{Layout}` from a closure `MissingMember`, including a blob's own layout. |
 | Blob: `Blob`, `Chunk` | `Identity`: profile replay or logical hash disagrees with `BlobId`. `Binding`: `Missing{Blob}`, the blob absent from the catalog. `Closure`: `Missing{Chunk}` from a closure `MissingMember`. Nested layout causes keep their own stage. |
 
@@ -151,6 +166,49 @@ Reasons for the cells most likely to be read two ways:
   Its arm in `src/adapters/verification_failure_class.rs` L67 exists for
   exhaustiveness. If a future read path reaches it, it is `Framing`.
 
+- The three closure mismatches built by `closure` in
+  `src/adapters/verification_admission.rs` L22–43 meet the `Closure`
+  definition only loosely ("a dependency refused"), and each meets an
+  earlier definition exactly, so precedence places them there.
+  `AnchorTargetMismatch` is `Binding`: the anchor names one blob and the
+  self-consistent layout it selects names another
+  (`src/adapters/retention/closure_error.rs` L45). `BlobIdentityMismatch`
+  and `ProfileBoundaryMismatch` are `Identity`: the blob identity or the
+  chunk boundaries are recomputed from the content and disagree with what
+  the anchor or layout claims (`closure_error.rs` L68 and L85–93). This
+  matches the blob row's "profile replay or logical hash disagrees with
+  `BlobId`". `Closure` keeps the absent members.
+- `RetentionCurrentStateRefusal::CatalogChanged` is `Binding`, not
+  `Collection`. Its only producer
+  (`src/adapters/retention/filesystem_retention_catalog.rs` L69–87) opens
+  the pool entry named by the head's generation and digest, decodes it, and
+  refuses when the decoded generation or digest differs. That is a named
+  record that disagrees with its name, not a view that moved. The
+  published-view causes built in
+  `src/adapters/retention/verification_observation_error.rs` L22–24 and
+  L59–69 are each placed in the publication-head row. The motion causes
+  `CommittedRootChanged` and `PredecessorRootChanged` map to no refusal
+  (L25–58), so they need no stage.
+- `CatalogRestartError::{Snapshot, CatalogCoordinate, SegmentCoordinate}`
+  share `Binding`. `Snapshot` wraps `CatalogSnapshotError::{Generation,
+  CatalogLength, CatalogDigest}`, where the head names one value and the
+  verified catalog has another (`src/adapters/catalog_snapshot_error.rs`
+  L8–31). `CatalogCoordinate` is the same disagreement, and
+  `SegmentCoordinate` is a verified segment digest that disagrees with its
+  selected name (`src/adapters/catalog_restart_error.rs` L105–128).
+- Three causes are left out because no verification path reaches them.
+  `ExactRecordRefusal::Bytes` and `RemainedVisible` come only from
+  `verify_named` and `require_absent`
+  (`src/adapters/filesystem_exact_record.rs` L200–224). Only staging,
+  recovery, initialization and catalog publication call those. The
+  verified root read uses `read_exact_optional`
+  (`src/adapters/retention/filesystem_retention_snapshot.rs` L271).
+  `RetentionRootDecodeError::PrefixByteMismatch` comes only from
+  interrupted-stage admission (`root_integrity::verify_prefix` and
+  `stage_prefix_admission.rs`, reached from
+  `recovery_stage_assessment.rs`). `AdmittedRetentionRoot::decode` does not
+  produce it.
+
 An empty cell means that no producer of that stage exists for that subject
 at this decision's head: a blob's own `Framing` and `Checksum` arrive only
 through nested layout causes, a publication head claims no recomputed
@@ -163,7 +221,7 @@ are not produced by its current producers. Where a cell and a decoder
 variant disagree, the vocabulary, the precedence rule and rule 4 govern,
 and the cell is corrected in the same change.
 
-### Classifying `Ambiguous`
+### Classifying `Ambiguous` and the `Collection` stage
 
 `Ambiguous` gets its own stage, `Collection`, because it reports that a
 consistent view could not be collected, not that any evidence failed a
@@ -177,6 +235,15 @@ check. Two alternatives were rejected:
   for normal absence. `None` already means "a refusal of the request"
   (`Unsupported`), and a second meaning would make absence an implicit
   signal that every consumer must decode by variant.
+
+`Collection` is defined by its meaning, not as an alias for `Ambiguous`.
+It covers any refusal that says the observed view moved, or could not be
+held consistent, while evidence was being collected. A later refusal of
+that kind, for example from published-view observation, then joins an
+existing stage. It does not force a new receipt version after #365. Today
+`Ambiguous` is its only producer: the one published-view cause that
+sounds like motion, `CatalogChanged`, is a name-versus-content
+disagreement, as explained above.
 
 ### Ledger mapping
 
