@@ -10,17 +10,17 @@ use std::path::PathBuf;
 
 use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 
+use super::initialization_entries::MarkerStage;
 use super::{
     StoreInitializationDirectory as Directory, StoreInitializationError as Error,
     StoreInitializationPhase as Phase, StoreInitializationPrefix as Prefix,
     StoreInitializationRefusal as Refusal, initialization_marker_link,
     initialization_namespace as names,
 };
-use super::initialization_entries::MarkerStage;
 use crate::adapters::filesystem_exact_record as exact_record;
-use cap_std::fs::File;
 use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 use crate::adapters::{CanonicalStoreFormatMarker, FORMAT_MARKER_LENGTH};
+use cap_std::fs::File;
 
 /// Classifies `root` as exactly one lawful prefix, or refuses it.
 ///

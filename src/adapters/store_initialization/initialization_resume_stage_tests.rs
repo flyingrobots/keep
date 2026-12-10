@@ -87,7 +87,11 @@ fn refuses_at_resume(
         other => return Err(format!("{name}: expected {expected:?}, got {other:?}").into()),
     }
     assert_eq!(boundaries, [], "{name}: a phase ran after the refusal");
-    assert_eq!(witness(sandbox.path())?, before, "{name}: the refusal mutated the root");
+    assert_eq!(
+        witness(sandbox.path())?,
+        before,
+        "{name}: the refusal mutated the root"
+    );
     Ok(())
 }
 
@@ -106,10 +110,16 @@ fn missing_stage_fails_at_resume(name: &str, prefix: Prefix) -> TestResult<()> {
             phase: Phase::ObservePrefix,
             source,
         }) => assert_eq!(source.kind(), io::ErrorKind::NotFound, "{name}: {source:?}"),
-        other => return Err(format!("{name}: expected ObservePrefix NotFound, got {other:?}").into()),
+        other => {
+            return Err(format!("{name}: expected ObservePrefix NotFound, got {other:?}").into());
+        }
     }
     assert_eq!(boundaries, [], "{name}: a phase ran after the failure");
-    assert_eq!(witness(sandbox.path())?, before, "{name}: the failure mutated the root");
+    assert_eq!(
+        witness(sandbox.path())?,
+        before,
+        "{name}: the failure mutated the root"
+    );
     Ok(())
 }
 
@@ -136,7 +146,12 @@ fn stage_mismatch(observed_length: usize) -> TestResult<Refusal> {
 fn a_noncanonical_stage_at_resume_from_marker_staged_is_a_stage_mismatch_refusal() -> TestResult<()>
 {
     let expected = stage_mismatch(FORMAT_MARKER_LENGTH)?;
-    refuses_at_resume("init-resume-stage-bytes-staged", MARKER_STAGED, flip_last_byte, &expected)
+    refuses_at_resume(
+        "init-resume-stage-bytes-staged",
+        MARKER_STAGED,
+        flip_last_byte,
+        &expected,
+    )
 }
 
 // Size: medium. Oracle: as above, from the reader-fenced prefix.
@@ -144,14 +159,24 @@ fn a_noncanonical_stage_at_resume_from_marker_staged_is_a_stage_mismatch_refusal
 fn a_noncanonical_stage_at_resume_from_reader_fenced_is_a_stage_mismatch_refusal() -> TestResult<()>
 {
     let expected = stage_mismatch(FORMAT_MARKER_LENGTH)?;
-    refuses_at_resume("init-resume-stage-bytes-fenced", READER_FENCED, flip_last_byte, &expected)
+    refuses_at_resume(
+        "init-resume-stage-bytes-fenced",
+        READER_FENCED,
+        flip_last_byte,
+        &expected,
+    )
 }
 
 // Size: medium. Oracle: as above, from a directories prefix.
 #[test]
 fn a_noncanonical_stage_at_resume_from_directories_is_a_stage_mismatch_refusal() -> TestResult<()> {
     let expected = stage_mismatch(FORMAT_MARKER_LENGTH)?;
-    refuses_at_resume("init-resume-stage-bytes-dirs", DIRECTORIES, flip_last_byte, &expected)
+    refuses_at_resume(
+        "init-resume-stage-bytes-dirs",
+        DIRECTORIES,
+        flip_last_byte,
+        &expected,
+    )
 }
 
 // Size: medium. Oracle: a canonical byte prefix one byte short is not the
@@ -263,7 +288,11 @@ mod failed_open {
         require_denied_observation(resumed)?;
         assert_eq!(boundaries, [], "a phase ran after the failed reopen");
         fs::set_permissions(&entry, fs::Permissions::from_mode(0o644))?;
-        assert_eq!(witness(sandbox.path())?, before, "the failed reopen mutated the root");
+        assert_eq!(
+            witness(sandbox.path())?,
+            before,
+            "the failed reopen mutated the root"
+        );
         Ok(())
     }
 }
