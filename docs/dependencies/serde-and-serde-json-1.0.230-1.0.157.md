@@ -3,7 +3,7 @@
 - Status: Accepted for repository-task JSON admission only
 - Date: 2026-07-28
 - serde_json version updated: 2026-10-20 (#186)
-- serde, serde_core, serde_derive and serde_json versions updated: 2026-12-10 (#413). serde 1.0.229 was yanked; serde_json 1.0.154 is affected by RUSTSEC-2026-0649, RUSTSEC-2026-0650 (fixed in 1.0.157) and RUSTSEC-2026-0659 (fixed in 1.0.156). The resolved transitive graph is otherwise unchanged.
+- serde, serde_core, serde_derive and serde_json versions updated: 2026-12-10 (#413). serde, serde_core and serde_derive 1.0.229 were yanked; serde_json 1.0.154 is affected by RUSTSEC-2026-0649, RUSTSEC-2026-0650 (fixed in 1.0.157) and RUSTSEC-2026-0659 (fixed in 1.0.156). The resolved transitive graph is otherwise unchanged.
 - Owner: Keep repository verification
 - Upstream:
   [serde-rs/json](https://github.com/serde-rs/json)
