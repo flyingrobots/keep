@@ -112,7 +112,7 @@ names; use those in code, tests, and commits.
 - [ ] [F-18 Retention publication](#f-18-retention-publication) — Partial (bounded recovery and the `KEEP-CRASH-036`–`052` matrix via #99; orphan disposition, T-22.5, is not on `main`; incomplete-stage disposition deferred to #155)
 - [x] [F-19 Reader fence and immutable version-2 snapshots](#f-19-reader-fence-and-immutable-version-2-snapshots) — Done (#99; process-death evidence via #160 and #175)
 - [x] [F-20 Model-based retention transition evidence](#f-20-model-based-retention-transition-evidence) — Done (#99; release and restore model via #159)
-- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; corruption ledgers, T-21.2, and durable receipts, T-21.3, are not on `main`)
+- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; the Worldline `keep.verification.precise-refusal/v1` capability is `required` via #361 for its four refusal classes; per-field corruption ledgers, T-21.2 (#115), and durable receipts, T-21.3, are not on `main`)
 - [ ] [F-22 Garbage collection, compaction, and recovery dispositions](#f-22-garbage-collection-compaction-and-recovery-dispositions) — Planned (#21; codecs, planner, disposition, retirement, and compaction exist only on the archived #107 branch)
 - [ ] [F-23 Durable authenticated reads and refusal receipts](#f-23-durable-authenticated-reads-and-refusal-receipts) — Partial (#109; `DurableStore` reads via #164; durable refusal receipts, T-21.3, are not on `main`)
 - [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; not on `main`; port and pipeline salvage in progress)
@@ -973,7 +973,10 @@ clocks, paths, environment, and caller identity out of the core.
 
 **Status:** Partial (#20, P1, M4). The report types and durable
 subject-specific depths (T-21.1; `KEEP-VERIFY-006`) are on `main`
-through #165 (#114). The permanent corruption ledgers (T-21.2) and durable
+through #165 (#114). The Worldline capability `keep.verification.precise-refusal/v1` is
+`required` on `main` through #361 for the four refusal classes (`Corrupt`,
+`Missing`, `Unsupported`, `Ambiguous`) over the Worldline store. The
+per-field corruption ledgers (T-21.2, #115) and durable
 receipts (T-21.3; `KEEP-VERIFY-007`) exist only on the archived #107
 branch. `SnapshotBinding` refuses as unsupported until its separate
 protocol exists. The most-cited open blocker: F-22,
@@ -1042,14 +1045,13 @@ quarantines, or rewrites physical state.
   `keep.verification.precise-refusal/v1` is `required` from #361 for its
   four refusal classes over the Worldline store; this box stays open until
   the per-field ledgers are asserted through reports (#115). The
-  following exists only on the archived #107 branch
+  per-field ledgers exist only on the archived #107 branch
   (`feature/roadmap-m4-tasks` at `57b6c37`; salvage tracked in the #107 salvage ledger):
   `conformance/segment-store/v1/mutations.tsv` (105 rows) and
   `v2/mutations.tsv` (150 rows) with exact first refusal, verification
   stage, and requirement per row; `tests/segment_store_mutations.rs`
   reproduces every row through the public decoders; `cargo xtask
-  conformance-check` admits the ledgers' shape; the Worldline capability
-  `keep.verification.precise-refusal/v1` is `required`. Depth is asserted
+  conformance-check` admits the ledgers' shape. Depth is asserted
   as the ledger stage (`framing`/`checksum` are `VerificationDepth::Framing`
   and `::Checksum`; `identity` and `binding` are content identity and
   cross-record contradiction) because no durable `VerificationReport`
