@@ -87,4 +87,4 @@ Raw layout/root decoder errors also convert into `VerificationError` without los
 
 ## Refusal stage
 
-A refusal names the stage of evidence it is about with `VerificationStage`; the vocabulary, its per-subject meaning and its mapping onto conformance ledgers are decided in [ADR-0014](../../adr/0014-verification-refusal-stage.md).
+ADR-0014 decides that a refusal will name the stage of evidence it is about with `VerificationStage`, and issue #360 implements it. The vocabulary, its per-subject meaning and its mapping onto conformance ledgers are decided in [ADR-0014](../../adr/0014-verification-refusal-stage.md).

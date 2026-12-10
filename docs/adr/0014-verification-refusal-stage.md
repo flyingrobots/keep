@@ -52,9 +52,15 @@ Option A. A refusal carries a typed stage.
    required field `stage: VerificationStage`. It is not optional: every
    construction site states which check failed.
 3. `VerificationRefusal::stage(&self) -> Option<VerificationStage>` returns
-   the field for `Corrupt` and `Missing`, `Some(Binding)` for `Ambiguous`,
-   and `None` for `Unsupported`, which is a refusal of the request, not of
-   evidence.
+   the field for `Corrupt` and `Missing`, `Some(Collection)` for
+   `Ambiguous`, and `None` for `Unsupported`, which is a refusal of the
+   request, not of evidence. `Ambiguous` has one producer,
+   `src/adapters/retention/verification_view_collector.rs` L79–83, which
+   builds it from `RetentionViewError::AttemptsExhausted`: "the heads moved
+   between every collection within the attempt limit"
+   (`src/adapters/retention/retention_view_collector.rs` L40–44). No
+   evidence was examined and found wrong, so the stage is `Collection`, not
+   an evidence stage. See "Classifying `Ambiguous`" below.
 4. The stage classifies the failed check, not the subject. A refusal whose
    cause is nested under another subject (a layout decode failure refused
    as `Blob`, a root decode failure refused as `RetentionNamespace`, a
@@ -65,13 +71,18 @@ Option A. A refusal carries a typed stage.
    decoder enum it does so exhaustively without wildcards, so a new
    decoder variant fails to compile until it is classified. Every path
    that picks its refusal from an `io::Error` kind or downcast, or behind
-   a wildcard arm, cannot have that guarantee. Today these include
-   `store_admission_class`, the `NotFound` paths in
-   `src/adapters/verification_ingress.rs`, `admission_is_corrupt` and
-   `root_error` in `src/adapters/retention/filesystem_retention_verification.rs`,
-   `src/adapters/retention/verification_observation_error.rs`, and the
-   wildcard arm in `src/adapters/retention/verification_view_collector.rs`, and the partial `matches!` in `From<RetentionRootDecodeError>` in
-   `src/adapters/verification_decode_error.rs`. Such a
+   a wildcard arm, cannot have that guarantee. Today these sites are:
+   - `store_admission_class` in `src/adapters/verification_failure_class.rs`;
+   - the `NotFound` paths in `src/adapters/verification_ingress.rs`;
+   - `admission_is_corrupt` and `root_error` in
+     `src/adapters/retention/filesystem_retention_verification.rs`;
+   - `src/adapters/retention/verification_observation_error.rs`;
+   - the wildcard arm in
+     `src/adapters/retention/verification_view_collector.rs`;
+   - the partial `matches!` in `From<RetentionRootDecodeError>` in
+     `src/adapters/verification_decode_error.rs`.
+
+   Such a
    site states its stage literally at construction, and issue #360 adds a
    test that observes the stage for each one.
 
@@ -79,11 +90,12 @@ Option A. A refusal carries a typed stage.
 
 | Stage | Meaning |
 | --- | --- |
-| `Framing` | Magic, version, lengths, bounds, flags, reserved bytes, canonical encoding, trailing bytes, file kind and length. Fails before any checksum is trusted. |
+| `Framing` | Magic, version, lengths, bounds, flags, reserved bytes, canonical encoding and order, trailing bytes, file kind and length, and the admission of each field's value. Fails before any checksum is trusted. |
 | `Checksum` | An integrity code over the encoded bytes disagrees with the bytes it covers. |
 | `Identity` | Canonical bytes admit, but the identity they claim or that a caller requested disagrees with the identity recomputed from them. |
 | `Binding` | A record or view that should select exactly one subject selects none, several, or a conflicting one; or a self-consistent record disagrees with the record that names it. Absence of a subject named directly by a publication or catalog is `Binding`. |
 | `Closure` | A self-consistent, correctly bound subject names a dependency that is absent or refused in the admitted view. |
+| `Collection` | The evidence could not be collected as one consistent view: the store moved between every collection attempt. No evidence was examined and found wrong. |
 
 The rule separating `Binding` from `Closure` for `Missing`: absence of the
 requested subject itself, or of what a head, catalog or namespace selects,
@@ -91,24 +103,80 @@ is `Binding`; absence of a dependency reached by traversing an admitted
 subject (a layout or chunk of a blob, a member of a root's closure) is
 `Closure`.
 
-What each stage means for each subject that #359 names (segment, catalog,
-publication head, retention record, layout, blob), with representative
-causes. Because rule 4 classifies by cause, any subject that carries a
-nested decoder cause can carry that cause's `Framing`, `Checksum` or
-`Identity` stage; the table does not limit that.
+**Precedence.** A cause that meets more than one definition takes the
+first of them in this order: `Framing`, `Checksum`, `Identity`, `Binding`,
+`Closure`. The order follows admission: each check trusts only what the
+checks before it established, so the earliest failed check names the
+evidence that was wrong. `Collection` is outside the order: it applies only
+to `Ambiguous`, where no check ran. Every cause listed below appears under
+exactly one stage.
 
-| Subject variants | Meaning of each stage, with representative causes |
+### Stage by subject
+
+What each stage means for each subject that #359 names (segment, catalog,
+publication head, retention record, layout, blob), with the causes that
+produce it. Because rule 4 classifies by cause, any subject that carries a
+nested decoder cause can carry that cause's stage; the table does not limit
+that. A cause the classifier treats as operational (allocation, host-width
+and arithmetic failures, I/O other than the ones named) produces no
+refusal and has no stage.
+
+| Subject variants | Meaning of each stage, with causes |
 | --- | --- |
-| Segment: `SegmentInput`, `Segment` | `Framing`: header, seal, record header or length malformed, trailing record bytes. `Checksum`: seal or record checksum mismatch. `Identity`: `SegmentRecordAdmissionError::{ChunkIdentityMismatch, PayloadLengthMismatch}`, `SegmentReadError::DuplicateRecordIdentity`. `Binding`: `Missing{Segment}` for a segment the catalog names but the store lacks, `CatalogAdmissionError::MissingSegment`. |
-| Catalog: `PublishedCatalog`, `Catalog` | `Framing`: catalog bytes malformed, `CatalogRestartError::{NotRegular, Length, Snapshot}`, store namespace or format-marker `InvalidData`. `Checksum`: catalog checksum mismatch. `Identity`: `CatalogDecodeError::DigestMismatch`, `CatalogRestartError::CatalogCoordinate`. `Binding`: `CatalogAdmissionError::{SegmentCountOutOfBounds, DuplicateSegment, UnreferencedSegment, LocationNotTopLevel, RecordIdentityMismatch, RecordChecksumMismatch}`, `SegmentCoordinate`. Nested segment causes keep their own stage. |
-| Publication head: `PublishedCatalog`, `PublishedView` | `Framing`: head or manifest bytes malformed, trailing record bytes. `Checksum`: head or manifest checksum mismatch. `Binding`: `Missing{PublishedCatalog}`, `Missing{PublishedView}`, every `Ambiguous`. |
-| Retention record: `RetentionRootInput`, `RetentionRoot`, `RetentionNamespace` | `Framing`: root bytes malformed. `Checksum`: root checksum mismatch. `Identity`: root digest, namespace or generation disagrees with the request. `Binding`: `Missing{RetentionNamespace}`, or the namespace selects a conflicting root. `Closure`: a closure member absent or refused in the catalog. |
-| Layout: `LayoutInput`, `Layout` | `Framing`: `LayoutDecodeError` corrupt variants other than those below. `Checksum`: `ChecksumMismatch`. `Identity`: `LayoutIdentity`, `BlobId`. `Closure`: `Missing{Layout}` from a closure `MissingMember`. |
+| Segment: `SegmentInput`, `Segment` | `Framing`: header, seal, record header or length malformed, trailing record bytes. `Checksum`: seal or record checksum mismatch. `Identity`: `SegmentRecordAdmissionError::ChunkIdentityMismatch`. `Binding`: `SegmentReadError::DuplicateRecordIdentity` (one identity selects two records; nothing is recomputed), `Missing{Segment}` for a segment the catalog names but the store lacks, `CatalogAdmissionError::MissingSegment`. |
+| Catalog: `PublishedCatalog`, `Catalog` | `Framing`: `CatalogDecodeError` variants other than those below, including `Generation`, `UnexpectedPredecessor`, `MissingPredecessor` and `IdentityOrder`; `CatalogRestartError::{NotRegular, Length, Snapshot}`; store namespace or format-marker `InvalidData`, including `FilesystemNamespaceRefusal::WrongKind`. `Checksum`: `CatalogDecodeError::ChecksumMismatch`. `Identity`: `CatalogDecodeError::DigestMismatch`, `CatalogRestartError::CatalogCoordinate`. `Binding`: `CatalogDecodeError::DuplicateIdentity`; `CatalogAdmissionError::{SegmentCountOutOfBounds, DuplicateSegment, UnreferencedSegment, LocationNotTopLevel, RecordIdentityMismatch, RecordChecksumMismatch}`; `SegmentCoordinate`. Nested segment causes keep their own stage. |
+| Publication head: `PublishedCatalog`, `PublishedView` | `Framing`: every `PublicationHeadDecodeError` except `ChecksumMismatch`; manifest bytes malformed, trailing record bytes. `Checksum`: `PublicationHeadDecodeError::ChecksumMismatch`, manifest checksum mismatch. `Binding`: `Missing{PublishedCatalog}`, `Missing{PublishedView}`. `Collection`: `Ambiguous`. |
+| Retention record: `RetentionRootInput`, `RetentionRoot`, `RetentionNamespace` | `Framing`: `RetentionRootDecodeError` variants other than those below, including `Generation`, `Namespace`, `Profile`, `BlobId`, `LayoutId`, `NonCanonicalAnchorOrder` and `Semantic`; `RetentionSelectedRootRefusal::Length`; `ExactRecordRefusal::{LengthOverflow, KindOrLength, KindLengthOrIdentity, TrailingBytes}`; `FilesystemNamespaceRefusal::WrongKind`. `Checksum`: `RetentionRootDecodeError::ChecksumMismatch`. `Identity`: `RetentionRootDecodeError::{AnchorSetDigestMismatch, RootDigestMismatch}`. `Binding`: `Missing{RetentionNamespace}`, including `RetentionSelectedRootRefusal::Absent`; `RetentionSelectedRootRefusal::Namespace` (the namespace selects a root that authenticates as another namespace); `RetentionSelectedRootRefusal::Coordinate` (the selected generation and digest disagree with the authenticated root); `ExactRecordRefusal::{Bytes, RemainedVisible}`. `Closure`: a closure member absent or refused in the catalog. |
+| Layout: `LayoutInput`, `Layout` | `Framing`: `LayoutDecodeError` variants other than those below, including `BlobId` (a noncanonical embedded coordinate), `StorageProfile`, `ZeroChunkLength` and `Validation`. `Checksum`: `ChecksumMismatch`. `Identity`: `LayoutIdentity`. `Closure`: `Missing{Layout}` from a closure `MissingMember`, including a blob's own layout. |
 | Blob: `Blob`, `Chunk` | `Identity`: profile replay or logical hash disagrees with `BlobId`. `Binding`: `Missing{Blob}`, the blob absent from the catalog. `Closure`: `Missing{Chunk}` from a closure `MissingMember`. Nested layout causes keep their own stage. |
 
-Issue #360 tests one refusal per row and stage above. Where a cell and a
-decoder variant disagree, the vocabulary and rule 4 govern, and the cell
-is corrected in the same change.
+Reasons for the cells most likely to be read two ways:
+
+- `CatalogAdmissionError::RecordChecksumMismatch` is `Binding`, not
+  `Checksum`. Its observed value is the selected record's verified
+  checksum (`src/adapters/catalog_admission.rs` L118–122), so the record is
+  self-consistent; it disagrees with the catalog entry that names it.
+- The retention namespace mismatch has one check,
+  `src/adapters/retention/filesystem_retention_verification.rs` L87–98,
+  which raises `RetentionSelectedRootRefusal::Namespace`. It compares the
+  namespace that selected the root with the namespace authenticated from
+  the root, which is a selection, not a recomputed identity, so it is
+  `Binding` only.
+- `SegmentRecordAdmissionError::PayloadLengthMismatch` is absent from the
+  table because no verification path reaches it. It is raised only by
+  `validate_payload_length` (`src/adapters/segment_record_admission.rs`
+  L70–84), called only from `prepare` (L53–68), which serves the write-side
+  constructors `from_chunk` and `from_layout` (L26–42). Verification admits
+  a decoded record through `admit` (L11–24), which never calls `prepare`.
+  Its arm in `src/adapters/verification_failure_class.rs` L67 exists for
+  exhaustiveness. If a future read path reaches it, it is `Framing`.
+
+An empty cell means that no producer of that stage exists for that subject
+at this decision's head: a blob's own `Framing` and `Checksum` arrive only
+through nested layout causes, a publication head claims no recomputed
+identity and names no dependency, and a layout selects nothing. A change
+that adds such a producer adds the cell in the same change.
+
+Issue #360 tests one refusal per row and stage above, and adds "not used"
+assertions: for each subject, a test that the stages missing from its row
+are not produced by its current producers. Where a cell and a decoder
+variant disagree, the vocabulary, the precedence rule and rule 4 govern,
+and the cell is corrected in the same change.
+
+### Classifying `Ambiguous`
+
+`Ambiguous` gets its own stage, `Collection`, because it reports that a
+consistent view could not be collected, not that any evidence failed a
+check. Two alternatives were rejected:
+
+- **Classify it as `Binding`.** Rejected: nothing was examined, so
+  `Binding` would record a binding failure where the store only moved.
+  Once #363 and #365 freeze receipts, that false stage would become
+  durable.
+- **Return no stage (`None`) for it.** Rejected: Keep reserves `Option`
+  for normal absence. `None` already means "a refusal of the request"
+  (`Unsupported`), and a second meaning would make absence an implicit
+  signal that every consumer must decode by variant.
 
 ### Ledger mapping
 
@@ -121,9 +189,11 @@ The #349 ledger `stage` column maps value by value:
 | `identity` | `Identity` |
 | `binding` | `Binding` |
 
-`Closure` has no ledger value yet: byte mutations of one record cannot
-remove a dependency. A ledger row that needs it adds the value `closure`
-under a new ledger schema version, as #349 already permits.
+`Closure` and `Collection` have no ledger value yet: byte mutations of one
+record cannot remove a dependency or move the store between collections. A
+ledger row that needs one adds its value (`closure`, `collection`) under a
+new ledger schema version. #349 states that a later stage mapping is "a
+README and column-value change under a new schema version".
 
 ### Achieved depth for a refused mutation
 
