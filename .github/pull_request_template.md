@@ -68,7 +68,7 @@ mark irrelevant fields not applicable with a reason. -->
 
 - [ ] I read `AGENTS.md`, the Keep Rust Engineering Standard, and the Keep Testing Standards.
 - [ ] I recorded any decision affecting a governed boundary — as that
-      concept's colocated `rationale.md`, or as a numbered ADR with a descriptive slug under
+      concept's colocated `rationale.md`, or as a slugged ADR under
       `docs/adr/` if it cuts across subsystems.
 - [ ] I added tests appropriate to the actual failure modes.
 - [ ] I declared change kind, evidence subjects and independent oracles, and linked relevant calibration/RED receipts.

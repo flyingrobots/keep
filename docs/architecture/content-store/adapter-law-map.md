@@ -9,6 +9,16 @@ are [#270](https://github.com/flyingrobots/keep/issues/270), the staging laws
 are [#272](https://github.com/flyingrobots/keep/issues/272), and the first
 read-law revision is [#311](https://github.com/flyingrobots/keep/issues/311).
 
+What is pinned and what is current: the counts, the line numbers and the
+statements about what exists are pinned to `99f8084e`. The reference store was
+moved from `src/reference/` to `src/adapters/reference/` by
+[#306](https://github.com/flyingrobots/keep/pull/306) (#289), after that
+commit. Paths below name the current location; file names did not change, and
+the line numbers were not re-checked against the moved files. The
+`src/store/port_laws.rs` citations name a file that exists at the pin and is
+removed by the read-law publication in
+[#307](https://github.com/flyingrobots/keep/pull/307).
+
 ## Answer
 
 No area of the six is fully neutral today. Each verdict is in the table.
@@ -26,7 +36,7 @@ No area of the six is fully neutral today. Each verdict is in the table.
 - **The reference store can never exercise three of the six**: interruption
   recovery after process death, retention, and durability. Its module states
   that "no API makes a retention, crash-recovery, or durability claim"
-  (module docs of `reference`, `src/reference/mod.rs:3-5`). It can exercise
+  (module docs of `reference`, `src/adapters/reference/mod.rs:3-5`). It can exercise
   identity, staging and read refusals. Corrupt stored bytes reach it only
   through crate-private fields in its own unit tests. A corrupt or unbacked
   record reaches it through a public inherent method, not through the port
@@ -90,7 +100,7 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   `StagedContent::commit(self)` (`src/store/staging.rs:41`). `CommitReceipt`
   does expose `target()` and `layout_id()` (`src/store/staging.rs:13`).
 - `ReferenceStore` implements `ContentReads` and `ContentStaging`
-  (`src/reference/port.rs:30`, `:76`). `DurableSnapshot` implements
+  (`src/adapters/reference/port.rs:30`, `:76`). `DurableSnapshot` implements
   `ContentReads` (`src/adapters/durable/port.rs:14`). `DurableStore` does not.
   One more type implements `ContentReads`: `TwoWrites` in
   `tests/refusal_payload/transfer_stop_laws.rs:42`, whose header calls the
@@ -98,19 +108,19 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
   deliberately non-conforming view that writes two slices, so a wrong outside
   adapter already exists. The search is
   `git grep -n 'impl.*ContentReads\|impl.*ContentStaging' -- src tests xtask`.
-- The published read laws are in flight, not on `main` at this commit:
-  [#307](https://github.com/flyingrobots/keep/pull/307) (pending, open when
-  read) carries `tests/read_law_conformance/` with 18 deliberately wrong
+- The published read laws were not on `main` at the pinned commit:
+  [#307](https://github.com/flyingrobots/keep/pull/307) (open when this page
+  was revised) carries `tests/read_law_conformance/` with 18 deliberately wrong
   adapters. This page did not read it. Such an adapter shows that a suite
   notices wrong bytes. It does not show that an adapter detects corruption of
   its own stored bytes, which needs the adapter to hold bytes that something
   alters.
 - The generic read laws are `#[cfg(test)] pub(crate)`
-  (`src/store/mod.rs:23-24`), so no code outside the crate can call them
-  until #270.
+  (`src/store/mod.rs:23-24`), so at the pinned commit no code outside the crate
+  can call them. #307, which has not merged to `main`, publishes them.
 - Both adapters run the three read laws once each:
   `reference_backend_satisfies_the_read_laws_through_the_port`
-  (`src/reference/port_law_tests.rs:38`) and
+  (`src/adapters/reference/port_law_tests.rs:38`) and
   `a_durable_snapshot_satisfies_the_generic_read_laws_through_the_port`
   (`src/adapters/retention/durable_port_law_tests.rs:33`). The reference run
   uses 192 KiB of content and three ranges. The durable run uses the one byte
@@ -202,8 +212,8 @@ refusals. The existing read laws are the model: `reconstructs_exactly`,
 ### Facts: process death
 
 - The reference store has no law and no state that survives a process. The
-  contract says so (module docs of `reference`, `src/reference/mod.rs:3-5`;
-  `ReferenceStore` type docs, `src/reference/store.rs:12-15`).
+  contract says so (module docs of `reference`, `src/adapters/reference/mod.rs:3-5`;
+  `ReferenceStore` type docs, `src/adapters/reference/store.rs:12-15`).
 - Durable evidence is the crash matrix, `cargo xtask durability-crash-matrix`.
   It has 7 sequences (`xtask/src/durability_crash_point.rs:26`), 62 crash
   points (`:193`), three positions per point
@@ -275,7 +285,7 @@ that line.
 - The verification policy is shared and crate-private: `ChunkSource`
   (`src/authenticated_read/chunk_verification.rs`, `pub(crate)`), implemented
   for both stores (`impl ChunkSource for ReferenceStore`,
-  `src/reference/chunk_source.rs:6`; `impl ChunkSource for CatalogChunks`,
+  `src/adapters/reference/chunk_source.rs:6`; `impl ChunkSource for CatalogChunks`,
   `src/adapters/durable/snapshot.rs:66`).
 
 Corruption of stored bytes:
@@ -283,10 +293,10 @@ Corruption of stored bytes:
 - Reference tests inject faults through crate-private fields, `store.chunks`
   and `store.blob_layouts` (compiled only under `cfg(test)`):
   `corrupted_stored_chunk_refuses_before_output`
-  (`src/reference/reconstruction_tests.rs:9`),
+  (`src/adapters/reference/reconstruction_tests.rs:9`),
   `a_corrupt_selected_chunk_refuses_before_output`
-  (`src/reference/range_read_tests.rs:62`), and the four state-corruption
-  laws in `src/reference/staged_blob_tests.rs` (`:18`, `:103` and two others)
+  (`src/adapters/reference/range_read_tests.rs:62`), and the four state-corruption
+  laws in `src/adapters/reference/staged_blob_tests.rs` (`:18`, `:103` and two others)
   that require a committed state with a missing chunk or a missing index to
   refuse repair. That is 6 tests.
 - Durable tests inject faults by rewriting a segment file:
@@ -296,7 +306,7 @@ Corruption of stored bytes:
   2 tests.
 - The same fault is refused differently. A flipped payload byte is
   `ReconstructionError::ChunkIdentityMismatch` at read time on the
-  reference store (`src/reference/reconstruction_tests.rs`, asserted after
+  reference store (`src/adapters/reference/reconstruction_tests.rs`, asserted after
   the read). On the durable store the same flip is
   `SegmentRecordDecodeError::ChecksumMismatch`, raised when the snapshot is
   pinned (`durable_corruption_laws.rs:57-64`). A durable chunk-identity
@@ -330,7 +340,7 @@ A supplied corrupt record:
 - Each adapter has a public inherent route that takes a layout or record the
   caller supplies, outside the port. Reference:
   `ReferenceStore::reconstruct_admitted_layout(&AdmittedLayout, ..)`
-  (`src/reference/reconstruction.rs:83`), used from outside the crate by
+  (`src/adapters/reference/reconstruction.rs:83`), used from outside the crate by
   `whole_blob_mismatch_refuses_before_writing_any_bytes`
   (`tests/streaming_cas/reconstruction_laws.rs:35`, a wrong target) and
   `missing_chunk_refuses_before_writing_any_bytes` (`:71`, a layout no chunk
@@ -387,7 +397,7 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
 - Does the durable store detect a corrupted chunk that a range read does not
   select? The reference store does not, by design
   (`an_interior_range_loads_only_its_single_overlapping_chunk`,
-  `src/reference/range_read_tests.rs:12`). By the reading cited
+  `src/adapters/reference/range_read_tests.rs:12`). By the reading cited
   above, yes: the pin refuses it. What remains open is only that no test
   exercises this through a store read ([#343](https://github.com/flyingrobots/keep/issues/343)).
 - How does a neutral law inject a fault into a backend it knows nothing about?
@@ -399,10 +409,10 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
 ### Facts about staging
 
 - Implementors of `ContentStaging`: one, `ReferenceStore`
-  (`src/reference/port.rs:76`).
+  (`src/adapters/reference/port.rs:76`).
 - Reference tests that touch the port or its laws: 4 in
   `tests/content_store_port.rs`, 1 refusal law in
-  `src/reference/port_law_tests.rs:61`, 4 frozen-identity laws in
+  `src/adapters/reference/port_law_tests.rs:61`, 4 frozen-identity laws in
   `tests/adapter_layout_identity/staging_laws.rs`. Of these, the three
   limit and identity refusals at `tests/content_store_port.rs` name
   `IngestionError` and `LayoutValidationError` directly. Only `round_trip`
@@ -412,7 +422,7 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
   `tests/streaming_cas_memory.rs`, 3 in
   `tests/streaming_cas/reconstruction_laws.rs`, 5 in
   `tests/streaming_cas/refusal_laws.rs`, 1 in
-  `tests/streaming_cas/model_laws.rs`, 1 in `src/reference/chunk_staging.rs`.
+  `tests/streaming_cas/model_laws.rs`, 1 in `src/adapters/reference/chunk_staging.rs`.
   Several are reference-specific by name: capacity refusals,
   deduplication, allocation counts.
 - `staged_content_is_invisible_until_explicit_commit`
@@ -423,7 +433,7 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
   read view can coexist with a staging. The port-level invisibility law
   is observable only after the staging is dropped:
   `the_byte_limit_refuses_at_the_read_that_would_cross_it`
-  (`src/reference/port_law_tests.rs:61`) does that.
+  (`src/adapters/reference/port_law_tests.rs:61`) does that.
 - Durable "staging" is a different thing: the `staging/` directory of the
   filesystem store, segment stages and catalog stages. Path-matched counts (each an upper bound):
   `tests/catalog_writer` 16, `tests/catalog_filesystem_publication` 14,
@@ -464,7 +474,7 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
   view "can fail to answer even a membership question"
   (`src/store/reads.rs:16-18`).
 - Reference: no retention concept. `contains_blob` documents "Presence is not
-  retention or durability" (`ReferenceStore::contains_blob`, `src/reference/store.rs:72`). The one test that
+  retention or durability" (`ReferenceStore::contains_blob`, `src/adapters/reference/store.rs:72`). The one test that
   names retention asserts the absence of a claim:
   `identical_chunks_are_deduplicated_without_a_retention_claim`
   (`tests/streaming_cas/ingestion_laws.rs:48`).
@@ -519,7 +529,7 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
 
 - The oracle is two function pointers, `past_end` and `absent`
   (`src/store/port_laws.rs:18-22`). The reference oracle is at
-  `src/reference/port_law_tests.rs:15-23` and the durable one at
+  `src/adapters/reference/port_law_tests.rs:15-23` and the durable one at
   `src/adapters/retention/durable_port_law_tests.rs:24-31`.
 - The shapes differ. Past the end: `RangeReadError::RangePlan(OutOfBounds)`
   on the reference store; the same value wrapped in
@@ -537,7 +547,7 @@ bound): `tests/segment*` 77 in 25 files; `tests/catalog*` plus
   (`tests/content_store_port.rs`). No staging oracle exists.
 - Refusal tests by adapter, from the files read: reference, 5 in
   `tests/streaming_cas/refusal_laws.rs`, 1 in
-  `src/reference/range_read_tests.rs` (`:37`), 3 in
+  `src/adapters/reference/range_read_tests.rs` (`:37`), 3 in
   `tests/content_store_port.rs`, 9 in all; durable, 5 in
   `durable_refusal_laws.rs`, 4 in `durable_layout_laws.rs`, 2 in
   `durable_namespace_laws.rs`, 1 in `durable_closure_refusal.rs`, and 8 in
@@ -603,7 +613,8 @@ It asserts:
 - the suite version and the laws that version contains, by name;
 - the commit, the platform and the date of the run, as recorded by the
   run's output;
-- that each law either passed or the run records a typed violation.
+- that every law of that suite version passed. A run that records a typed
+  violation is not a certification; its violations are a report of failure.
 
 It does not assert:
 
@@ -635,7 +646,7 @@ evidence it names (`tests/blob_verification.rs`).
 | F7. `ContentStaging::commit` and `contains_blob` leave open whether a durable commit must retain; `BlobMissing` carries two meanings | #341; touches #82 |
 | F8. Three planned refusal vocabularies (#270, #272, #273) with no single owner; classes versus variants is undecided | #346 |
 | F9. No single test runs one corpus case through both adapters; the Worldline and layout laws run per adapter | #120 |
-| F10. #270 and #272 cite `src/store/reference_port_tests.rs`, which does not exist at this commit; the file is `src/reference/port_law_tests.rs` | Correction only; no card |
+| F10. #270 and #272 cite `src/store/reference_port_tests.rs`, which does not exist at this commit; the file is `src/adapters/reference/port_law_tests.rs` | Correction only; no card |
 
 Seven findings (F1 to F5, F7 and F8) name a filed task. F6 and F9 name an
 existing card, and F10 needs none.
@@ -650,7 +661,8 @@ existing card, and F10 needs none.
   upper bounds for "tests about this area".
 - The crash matrix was not run, so no case total is stated.
 - No code was built or run. Nothing here is a test result.
-- The line `src/reference/mod.rs:3-5` is the reference store's own contract.
+- The line `src/adapters/reference/mod.rs:3-5` is the reference store's own contract.
   This page did not check that every reference API honours it.
-- The open pull request that moves `src/reference` to `src/adapters/reference`
-  was not read. Paths here are those at the pinned commit.
+- The move to `src/adapters/reference` (#306) is on `main` and was not read.
+  Paths here name the moved files; line numbers are those at the pinned
+  commit.
