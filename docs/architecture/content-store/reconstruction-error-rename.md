@@ -15,8 +15,10 @@ not design the name-set law (#288).
   spells the name, and stable Rust 1.96 has no alias, default or deprecation
   step that lets both spellings compile on one trait. A compiled experiment
   confirms each point ([Experiment](#experiment-what-rust-allows)).
-- **One transition keeps unchanged outside code compiling, and it is not a
-  rename in place.** A second trait carries the new name in `src/store`, and
+- **One transition keeps named-import and generic outside code compiling, and
+  it is not a rename in place.** A file that glob-imports the crate root and
+  calls a method on a concrete legacy implementor still breaks with `E0034`
+  (see [the two-trait relocation](#the-two-trait-relocation)). A second trait carries the new name in `src/store`, and
   the trait named `ContentReads` moves, with the old name, to a module the
   import-direction law does not govern. It was compiled in a model only. It
   keeps two public traits, defines a port trait outside the port module, and
@@ -213,8 +215,10 @@ What the table establishes:
 - `#[deprecated]` on an associated type is accepted and warns at each use,
   but a second associated type with no default is itself a break for every
   implementor.
-- The only transitions in which unchanged outside code keeps compiling add a
-  second trait. The old trait still declares `type ReconstructionError`
+- The only transitions in which unchanged outside code keeps compiling, for
+  named imports and generic callers, add a second trait; a glob import of the
+  crate root that calls a method on a concrete legacy implementor fails with
+  `E0034`. The old trait still declares `type ReconstructionError`
   until it is removed, and removing it is the same break, postponed.
 - Whether the collision stays during such a transition depends on where the
   old trait is defined. The two rows above model both traits in one module.
@@ -408,11 +412,10 @@ of a module item when it is
    `trait` or `impl` block, or
 2. the last segment of a path whose qualifier is `Self`, a generic type
    parameter of an enclosing item, or a qualified self type
-   `<T as Trait>`.
-
+   `<T as Trait>`, or
 3. the left-hand name of an associated-type equality binding in a bound,
-   such as `ReconstructionError` in
-   `V: ContentReads<ReconstructionError = Infallible>`.
+   such as `ReadError` in
+   `V: ContentReads<ReadError = Infallible>`.
 
 The right-hand side of a binding is not covered by the rule and is still a
 use: `type ReadError = crate::adapters::read::ReadError;` stays a violation
@@ -454,7 +457,8 @@ name-set law can decide that at its intended size is a question for #288.
 - The 332 adapter names were extracted from the 12 `pub use adapters::`
   items of `src/lib.rs` by text, not from `rustdoc` output.
 - The two-trait relocation was compiled in two small models, the review's
-  and the one in the appendix. Neither has Keep's five associated types,
+  and the one in the appendix, and the glob-import case in one more file
+  (`shim2_glob.rs` in the appendix). None has Keep's five associated types,
   its receipts in public return types, or its two implementations inside
   the crate.
 - The name-set law does not exist on `main`. Statements about what it would
@@ -477,8 +481,9 @@ name-set law can decide that at its intended size is a question for #288.
    `falsely-reports` record that blocks the law, and retaining the resolver,
    which admits the real tree and the plain fixture.
 3. **Is the two-trait relocation an acceptable shape for the port?** It is
-   the one route found that changes the name in `src/store` without breaking
-   outside code. It costs a second public trait with no planned end, and it
+   the one route found that changes the name in `src/store` while named imports and generic
+   callers keep compiling. A glob import of the crate root that calls a method
+   on a concrete legacy implementor breaks with `E0034`. It costs a second public trait with no planned end, and it
    defines the trait named `ContentReads` in the adapter layer. Whether the
    hexagonal rules admit a legacy port trait there, and whether a
    compatibility surface is wanted at version `0.0.0`, are decisions this
@@ -514,7 +519,7 @@ rustc --edition 2024 --crate-type rlib --crate-name consumer "${CONSUMER}.rs" \
 
 `v0` to `v8` were each built with `implementor`, `caller`,
 `inferred_caller` and `enum_user`. `shim2` was built with `shim2_user`,
-`shim2_both` and `shim2_concrete`.
+`shim2_both`, `shim2_concrete` and `shim2_glob`.
 
 ### Upstream variants
 
@@ -766,4 +771,19 @@ impl ContentReads for Local {
 }
 pub fn concrete_call(local: &Local) -> bool { local.reconstruct().is_ok() }
 pub fn new_name<V: ContentReadsNext>(view: &V) -> Result<V::Receipt, V::ReconstructError> { view.reconstruct() }
+```
+
+`shim2_glob.rs`, which fails with `E0034` through a glob import of the crate
+root; replacing the glob with `use upstream::ContentReads;` makes it compile:
+
+```rust
+use upstream::*;
+use std::convert::Infallible;
+pub struct Local;
+impl ContentReads for Local {
+    type Receipt = u8;
+    type ReconstructionError = Infallible;
+    fn reconstruct(&self) -> Result<u8, Infallible> { Ok(1) }
+}
+pub fn glob_call(local: &Local) -> bool { local.reconstruct().is_ok() }
 ```

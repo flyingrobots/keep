@@ -249,7 +249,8 @@ git grep -n "IDENTITY_VERSION\|FORMAT_VERSION\|LAYOUT_CODEC\|\"v1\"" -- \
 
 ### Reproduce the experiment
 
-Run from the repository root with `b3sum` installed. The script reads a
+Run from the repository root with `bash`, `xxd`, `dd` and `b3sum` installed, as `bash repro.sh empty.layout.hex 1`. The script refuses to run under
+another shell, because other shells print the escape sequences as text. It reads a
 checked-in record fixture and builds the preimage `magic || u16be(envelope)
 || u16be(1) || P || u64be(length(P))`, where `P` is the whole record. It
 hashes the preimage. With `flip` as third argument it first sets the low byte
@@ -257,15 +258,18 @@ of the header `format_version` (a big-endian `u16` at offset 16, so byte 17)
 to `2`.
 
 ```bash
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
+[ -n "${BASH_VERSION:-}" ] || { echo "run with bash" >&2; exit 2; }
 fixture=$1; envelope=$2; flip=${3:-keep}
+case $envelope in [0-7]) ;; *) echo "envelope must be one digit 0-7" >&2; exit 2;; esac
 rec=$(mktemp); trap 'rm -f "$rec"' EXIT
 xxd -r -p "conformance/layout/v1/$fixture" > "$rec"
 if [ "$flip" = flip ]; then
   printf '\002' | dd of="$rec" bs=1 seek=17 conv=notrunc 2>/dev/null
 fi
 len=$(wc -c < "$rec" | tr -d ' ')
-{ printf 'KEEP:LAYOUT:ID\0\0'; printf "\\x00\\x0$envelope"; printf '\000\001'
+{ printf 'KEEP:LAYOUT:ID\0\0'; printf "\\000\\00$envelope"; printf '\000\001'
   cat "$rec"; printf '%016x' "$len" | xxd -r -p; } | b3sum --no-names
 ```
 
@@ -273,4 +277,4 @@ Arguments `empty.layout.hex 1`, `empty.layout.hex 2` and `empty.layout.hex 1
 flip` give the three `empty` digests in the table; the same with
 `one-zero.layout.hex` give the `one-zero` column. I checked all six by
 feeding the same bytes to the repository's `blake3` crate, because `b3sum`
-was not installed where I ran this.
+was not installed where I ran this, so the script itself was never run with `b3sum`.
