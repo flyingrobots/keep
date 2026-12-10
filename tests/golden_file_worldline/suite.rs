@@ -265,3 +265,19 @@ mod durable_writer_failures;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "durable_closure_refusal.rs"]
 mod durable_closure_refusal;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_store_bytes.rs"]
+mod durable_store_bytes;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_verification_contradiction.rs"]
+mod durable_verification_contradiction;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_verification_laws.rs"]
+mod durable_verification_laws;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_verification_view_law.rs"]
+mod durable_verification_view_law;

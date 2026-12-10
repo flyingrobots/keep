@@ -6,7 +6,11 @@
 use std::error::Error;
 
 use super::durable_sandbox::TestDirectory;
-use super::populated_store::{self, FirstCatalogRecords, StoreAdmission};
+use keep::{
+    AdmittedLayout, AdmittedSegmentRecord, BlobId, LayoutEntryLimit, RegisteredStorageProfile,
+};
+
+use super::populated_store::{self, FirstCatalogRecords, StoreAdmission, select_records};
 pub(super) use super::populated_store::{identify, policy};
 
 type TestResult<T> = Result<T, Box<dyn Error>>;
@@ -40,6 +44,43 @@ pub(super) fn build_selected_chunk(
         .ok_or("selected chunk absent")?
         .id();
     created(name, &[content], FirstCatalogRecords::OnlyChunk(selected))
+}
+
+/// An unretained store holding `neighbour` completely, plus correctly framed
+/// chunks of `realized` under a canonical layout that claims `claimed` instead.
+///
+/// Every record passes framing, checksum and identity admission; only the
+/// complete blob hash can expose the contradiction.
+pub(super) fn build_contradicting(
+    name: &str,
+    claimed: BlobId,
+    realized: &[u8],
+    neighbour: &[u8],
+) -> TestResult<TestDirectory> {
+    let neighbour_identity = identify(neighbour)?;
+    let realized_spans = identify(realized)?.spans;
+    let forged = AdmittedLayout::from_spans(
+        claimed,
+        RegisteredStorageProfile::FAST_CDC_64K_V1,
+        realized_spans.clone(),
+        LayoutEntryLimit::MAXIMUM,
+    )?
+    .encode_record()?;
+    let mut records = select_records(
+        [(neighbour, &neighbour_identity)],
+        FirstCatalogRecords::Complete,
+    )?;
+    for span in &realized_spans {
+        let start = usize::try_from(span.offset().get())?;
+        let end = usize::try_from(span.end().get())?;
+        let chunk = realized.get(start..end).ok_or("chunk outside source")?;
+        records.push(AdmittedSegmentRecord::for_chunk(chunk)?);
+    }
+    records.push(AdmittedSegmentRecord::for_layout(&forged)?);
+    let sandbox = TestDirectory::create(name)?;
+    let _created =
+        populated_store::create_from_records(sandbox.path(), StoreAdmission::PLATFORM, records)?;
+    Ok(sandbox)
 }
 
 fn created(

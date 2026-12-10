@@ -125,6 +125,70 @@ not a skipped or passing test. Promotion to `required` needs separate
 executable evidence at the named milestone; it does not enlarge M1's proof
 boundary retroactively.
 
+### `capability-evidence.tsv`
+
+Each row names a capability, a repository file under `tests/`, and a test law
+in that file that evidences the capability. `cargo xtask conformance-check`
+refuses a row whose capability is not `required` in `capabilities.tsv`, and a
+row whose file does not define that law as a `#[test]` function, and a row
+whose file is not a module of its test crate: the walk follows `mod`
+declarations, including `#[path]` ones, from `tests/<crate>.rs`, where
+`<crate>` is the first path component under `tests/`. The check is
+text-level: it proves the law is spelled in a file the crate declares, not that
+`cfg` admits that module, or that the law compiles, runs or asserts what its
+name says; the test suites prove that. Moving an evidenced capability back to
+`declared-future`, deleting or renaming one of its laws, or removing its
+module's `mod` line therefore fails the check. A `required` capability
+with no evidence row is refused, so every `required` row names at least one law.
+
+Each capability that was `required` before #361 is bound to laws that test its
+own claim, not to one shared scenario:
+
+- `keep.identity.canonical/v1`: every golden vector's public `BlobId`.
+- `keep.identity.partition-invariant/v1`: identity across input partitions.
+- `keep.model.exact-immutable-map/v1`: the Worldline over the public reference
+  store (exact admitted bytes, refused mutations) and its capacity bound with
+  atomic refusal.
+- `keep.cdc.profile.canonical/v1`: the frozen profile coordinate, and that
+  correct bytes do not certify boundaries the profile would not cut. No bound
+  law yet shows chunk boundaries unchanged by input partitioning; the identity
+  partition law does not prove that.
+- `keep.content.exact-public-read/v1`: reads over the durable store, the
+  production backend, after reopen: every Worldline identity and range
+  reconstructs exactly, and an absent blob or a corrupt selected chunk refuses
+  before output. The reference store laws no longer evidence it, since that
+  store is not a production read.
+- `keep.ingest.bounded-stream/v1`: detector peak heap independent of length.
+- `keep.range.minimal-overlap/v1`: range planning selects the minimal ordered
+  overlap.
+
+`keep.verification.precise-refusal/v1` is `required` from #361 for exactly
+this evidence, through the public durable verification entry points over the
+Worldline store holding state A and state B:
+
+- before any mutation, both states verify at every supported blob depth;
+- a flipped payload byte in a selected segment refuses the whole store as
+  `Corrupt` for the published catalog, for every blob, including one whose own
+  chunks are intact, with the exact record checksum cause preserved; per-blob
+  attribution with partial catalog admission is deliberately not offered;
+- a correctly framed layout whose target contradicts its chunks is `Corrupt`
+  for that `BlobId` with the expected and observed `BlobId`s, and the other
+  state still verifies completely;
+- a removed selected segment is `Missing` naming that segment digest;
+- an unsupported depth is `Unsupported` with the exact supported set;
+- after each of those refusals the store's files are byte-identical;
+- a Worldline view that moves between the store holding state A and the store
+  holding states A and B is `Ambiguous` with exactly those two observed
+  catalog and retention coordinates, decoded from the stores' own `HEAD` and
+  `retention/HEAD` bytes, and both stores stay byte-identical. The schedule is
+  replayed through `collect_verification_view` at the observation port: a
+  filesystem view that keeps moving can only be produced by racing a writer,
+  whose interleaving the public API cannot make deterministic.
+
+This does not claim that every durable structural field has a corruption
+mutation asserted through verification reports. That coverage belongs to the
+mutation ledgers and to #115.
+
 ## Partition plans
 
 Golden vectors use exact bytes, independent of input partitioning. The M1 Rust

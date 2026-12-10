@@ -27,6 +27,16 @@ production `BlobId` code. Its in-process digest path uses the locked `blake3`
 crate, while the external `b3sum` path independently checks the algorithm
 boundary.
 
+`capability-evidence.tsv` binds a `required` capability to the test laws that
+evidence it. The checker refuses evidence for a capability that is not
+`required`, evidence naming a `#[test]` function its file does not define,
+evidence in a file its test crate does not declare as a module, and a
+`required` capability with no evidence row;
+this is a text-level existence check, not a test run. The specification's
+`capability-evidence.tsv` section states the exact scope of each evidenced
+capability, including what `keep.verification.precise-refusal/v1` leaves to
+issue #115.
+
 The TSV files are protocol inputs. Do not reorder rows, normalize source files,
 or regenerate expected values with production `BlobId` code. Tables and named
 source files must be regular files reached without following a final symlink.
