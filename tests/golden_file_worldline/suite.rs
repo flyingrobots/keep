@@ -31,6 +31,9 @@ mod durable_fixture;
 #[path = "durable_layout_laws.rs"]
 mod durable_layout_laws;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "durable_layout_selection_laws.rs"]
+mod durable_layout_selection_laws;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "durable_namespace_laws.rs"]
 mod durable_namespace_laws;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
