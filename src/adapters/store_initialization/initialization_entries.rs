@@ -43,18 +43,29 @@ impl MarkerStage {
         })
     }
 
-    /// Reopens an existing `FORMAT.next` that holds exactly the canonical marker.
-    pub(super) fn reopen(root: &Dir) -> io::Result<Self> {
-        let marker = CanonicalStoreFormatMarker::version_two();
-        let file = exact_record::open_regular(root, MARKER_STAGE)?;
+    /// Binds an open `FORMAT.next` to the inode of that handle, read by `fstat`.
+    ///
+    /// Invariant: the identity is the handle's own. It is held by
+    /// construction, because no caller can pass an identity in: one taken from
+    /// the path could name a different inode if the entry were replaced
+    /// between the open and the lookup, a race no law can provoke
+    /// deterministically. The caller verifies the stage before using it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the `fstat` failure of the handle.
+    pub(super) fn admitted(file: File) -> io::Result<Self> {
         let identity = EntryIdentity::of_file(&file)?;
-        let stage = Self {
-            marker,
+        Ok(Self {
+            marker: CanonicalStoreFormatMarker::version_two(),
             identity,
             file,
-        };
-        stage.verify(root, MARKER_STAGE)?;
-        Ok(stage)
+        })
+    }
+
+    /// The inode of this stage's own handle.
+    pub(super) const fn identity(&self) -> EntryIdentity {
+        self.identity
     }
 
     /// Synchronizes the stage's bytes and reverifies its name, bytes, and inode.
@@ -74,7 +85,7 @@ impl MarkerStage {
     }
 
     /// Requires `FORMAT` and `FORMAT.next` to both name this stage's inode.
-    pub(super) fn verify_linked(&self, root: &Dir) -> io::Result<()> {
+    fn verify_linked(&self, root: &Dir) -> io::Result<()> {
         self.verify(root, MARKER_STAGE)?;
         self.verify(root, MARKER)
     }

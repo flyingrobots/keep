@@ -174,11 +174,35 @@ its kind was observed. Nothing is retried. A name that vanishes between the
 root listing and its verification is also the I/O failure, with `NotFound`:
 the listing no longer holds, and what replaced it was not observed.
 
+Resume from the marker-linked prefix reopens `FORMAT.next` and verifies both
+names again under the same rule, because the root can change after the locked
+classification: the reopen of `FORMAT.next` is itself preceded by its kind
+observation. A demonstrated disagreement at either name found there is
+`MarkerLinkMismatch`, and a verification the filesystem failed is the I/O
+failure at `ObservePrefix` with its source. Either returns before
+`SynchronizeRootAfterMarker` and mutates nothing.
+
+Resume from the marker-staged, reader-fence, and directory prefixes reopens
+`FORMAT.next` alone under the rule of its classification, for the same
+reason. It reads the kind without following the name, then opens and reads
+the stage through that one handle. A stage that is not a regular file is
+`WrongKind`, and one that is not exactly the 96 canonical bytes, a canonical
+prefix that became shorter included, is `MarkerStageMismatch` with expected
+and observed lengths. A failed kind observation, open, metadata read, or read
+is the I/O failure at `ObservePrefix` with its source, as is a stage that
+vanished, with `NotFound`. Either returns before `SynchronizeMarkerStage` and
+mutates nothing. The stage is then bound to the inode that open returned.
+
 The failure is returned before any later phase runs. At the first
 classification the root is untouched. At the second, nothing follows the lock
 phase. A retry classifies the root again. `initialization_marker_link_tests`
-holds the laws for both outcomes. Its permission laws cannot run as root and
-fail there.
+holds the laws for both outcomes at classification, and
+`initialization_resume_link_tests` and `initialization_resume_stage_tests`
+hold them at resume. The resume laws enter
+resume through a test-only seam with the classified prefix, because no public
+entry point exposes the window between the locked classification and resume:
+nothing runs there that an observer could use to change the root. The
+permission laws cannot run as root and fail there.
 
 The marker-linked state admits a populated committed namespace, not only an
 empty one. Process death cannot produce one, because admission refuses

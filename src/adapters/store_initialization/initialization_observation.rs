@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 
+use super::initialization_entries::MarkerStage;
 use super::{
     StoreInitializationDirectory as Directory, StoreInitializationError as Error,
     StoreInitializationPhase as Phase, StoreInitializationPrefix as Prefix,
@@ -19,6 +20,7 @@ use super::{
 use crate::adapters::filesystem_exact_record as exact_record;
 use crate::adapters::filesystem_namespace_refusal::FilesystemEntryKind;
 use crate::adapters::{CanonicalStoreFormatMarker, FORMAT_MARKER_LENGTH};
+use cap_std::fs::File;
 
 /// Classifies `root` as exactly one lawful prefix, or refuses it.
 ///
@@ -166,6 +168,37 @@ fn require_membership(root: &Dir, directory: Directory) -> Result<(), Error> {
 
 /// Returns the stage length after proving it is a canonical byte prefix.
 fn observe_marker_stage(root: &Dir) -> Result<usize, Error> {
+    let (_file, length) = open_marker_stage(root)?;
+    usize::try_from(length).map_err(|_| stage_mismatch(length))
+}
+
+/// Opens the complete `FORMAT.next` that a staged prefix resumes from.
+///
+/// The rule of observation, which resume from `MarkerStaged`, `ReaderFenced`
+/// or `Directories` applies again because the root can change after the
+/// locked classification: a stage observed not to be a regular file is
+/// [`Refusal::WrongKind`], one read and found not to be the complete
+/// canonical marker is [`Refusal::MarkerStageMismatch`], and an observation
+/// the filesystem failed is [`Error::Io`] at `ObservePrefix` with its source.
+/// The returned stage is bound to the inode this call opened and read.
+pub(super) fn open_complete_stage(root: &Dir) -> Result<MarkerStage, Error> {
+    let (file, length) = open_marker_stage(root)?;
+    if usize::try_from(length) != Ok(FORMAT_MARKER_LENGTH) {
+        return Err(stage_mismatch(length));
+    }
+    MarkerStage::admitted(file).map_err(observation)
+}
+
+const fn stage_mismatch(observed_length: u64) -> Error {
+    Error::refused(Refusal::MarkerStageMismatch {
+        expected_length: FORMAT_MARKER_LENGTH,
+        observed_length,
+    })
+}
+
+/// Opens `FORMAT.next` without following it and proves its bytes a canonical
+/// prefix, returning the handle and the length read through it.
+fn open_marker_stage(root: &Dir) -> Result<(File, u64), Error> {
     let entry = root
         .symlink_metadata(names::MARKER_STAGE)
         .map_err(observation)?;
@@ -173,24 +206,20 @@ fn observe_marker_stage(root: &Dir) -> Result<usize, Error> {
     let file = exact_record::open_regular(root, names::MARKER_STAGE).map_err(observation)?;
     let metadata = file.metadata().map_err(observation)?;
     require_kind(names::MARKER_STAGE, &metadata, FilesystemEntryKind::File)?;
-    let mismatch = || {
-        Error::refused(Refusal::MarkerStageMismatch {
-            expected_length: FORMAT_MARKER_LENGTH,
-            observed_length: metadata.len(),
-        })
-    };
+    let mismatch = || stage_mismatch(metadata.len());
     let length = usize::try_from(metadata.len()).map_err(|_| mismatch())?;
     if length > FORMAT_MARKER_LENGTH {
         return Err(mismatch());
     }
     let bound = u64::try_from(FORMAT_MARKER_LENGTH).map_err(|_| mismatch())?;
     let mut bytes = Vec::with_capacity(FORMAT_MARKER_LENGTH);
-    file.take(bound.saturating_add(1))
+    (&file)
+        .take(bound.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(observation)?;
     let canonical = CanonicalStoreFormatMarker::version_two();
     if bytes.len() == length && canonical.encoded().starts_with(&bytes) {
-        Ok(length)
+        Ok((file, metadata.len()))
     } else {
         Err(mismatch())
     }
