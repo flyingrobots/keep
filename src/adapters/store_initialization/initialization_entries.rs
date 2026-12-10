@@ -43,20 +43,6 @@ impl MarkerStage {
         })
     }
 
-    /// Reopens an existing `FORMAT.next` that holds exactly the canonical marker.
-    pub(super) fn reopen(root: &Dir) -> io::Result<Self> {
-        let marker = CanonicalStoreFormatMarker::version_two();
-        let file = exact_record::open_regular(root, MARKER_STAGE)?;
-        let identity = EntryIdentity::of_file(&file)?;
-        let stage = Self {
-            marker,
-            identity,
-            file,
-        };
-        stage.verify(root, MARKER_STAGE)?;
-        Ok(stage)
-    }
-
     /// Binds an open `FORMAT.next` to the inode of that handle, read by `fstat`.
     ///
     /// Invariant: the identity is the handle's own. It is held by

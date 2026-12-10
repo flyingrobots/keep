@@ -131,7 +131,10 @@ impl Execution<'_, '_, '_> {
                 self.phase(Phase::WriteMarkerStage, MarkerStage::create)?
             }
             Prefix::MarkerStaged | Prefix::ReaderFenced | Prefix::Directories { .. } => {
-                reopen(self.root)?
+                // The rule of the locked classification, applied again to the
+                // stage it reopens: a mismatch is a refusal, a failed check an
+                // I/O failure.
+                initialization_observation::open_complete_stage(self.root)?
             }
             Prefix::MarkerLinked => {
                 // The rule of the locked classification, applied again to the
@@ -167,10 +170,6 @@ impl Execution<'_, '_, '_> {
         self.phase(Phase::RemoveMarkerStage, |root| stage.remove(root))?;
         self.synchronize(Phase::SynchronizeRootAfterCleanup)
     }
-}
-
-fn reopen(root: &Dir) -> Result<MarkerStage, Error> {
-    MarkerStage::reopen(root).map_err(|source| Error::io(Phase::ObservePrefix, source))
 }
 
 /// Resumes from `prefix` as if the locked classification had just returned it.
