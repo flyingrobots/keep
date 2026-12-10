@@ -71,7 +71,7 @@ jobs:
         with:
           tool: cargo-deny@0.18.9,cargo-audit@0.22.0
       - name: Check dependency policy
-        run: cargo deny check
+        run: cargo deny --workspace check
 ";
 
 /// Splits the fixture into its quality and dependency-policy sections.
