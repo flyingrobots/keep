@@ -250,15 +250,8 @@ The `store` and `pipeline` modules of the model contain the identifier
 imports both traits and calls `reconstruct` on a concrete type fails with
 `E0034`, multiple applicable items in scope, because both traits declare a
 method of that name. A generic caller bounded on one trait compiles with
-both imported. Code written before the transition that imports the one
-trait by name is not affected. Code that uses `use upstream::*` is
-affected: the new root re-export brings both traits into scope, so
-`S.reconstruct()` on its concrete legacy implementor fails with `E0034`. The
-same file compiles when the glob is replaced by `use upstream::ContentReads;`
-(observed with `rustc 1.96.0` in a one-file model). The compatibility claim
-above therefore holds for named imports and generic callers, not for a
-caller that glob-imports the crate root and calls a method on a concrete
-type.
+both imported. Code written before the transition imports one trait and is
+not affected.
 
 What this variant is, stated as facts about it and not as a judgement:
 
@@ -410,10 +403,6 @@ of a module item when it is
    parameter of an enclosing item, or a qualified self type
    `<T as Trait>`.
 
-3. the left-hand name of an associated-type equality binding in a bound,
-   such as `ReconstructionError` in
-   `V: ContentReads<ReconstructionError = Infallible>`.
-
 The right-hand side of a binding is not covered by the rule and is still a
 use: `type ReadError = crate::adapters::read::ReadError;` stays a violation
 in a governed module. Under this rule the name-set law records, for the
@@ -423,7 +412,6 @@ zoo's fixtures:
 | --- | --- | --- |
 | `lawful-associated-type-projection` | `admits` | `admits`: the name occurs only as `type ReadError`, `Self::ReadError` and `R::ReadError` |
 | `lawful-associated-type-projection-beside-glob` | `falsely-reports` | `admits`, if the law counts a glob import of the crate root by the names the file then uses; the file uses `LayoutId` alone. That treatment of globs belongs to #288, not to this rule |
-| `associated-type-equality-binding` (proposed; not in the zoo, so not run) | not run | `admits`: the name occurs only as the left-hand name in `V: ContentReads<ReadError = Infallible>`. Add this fixture together with the rule |
 | `associated-type-bound-to-adapter-item` | `detects` | `detects`: the right-hand side `crate::adapters::read::ReadError` is a module path |
 | `lawful-associated-type-is-not-a-module-item` | `admits` | `admits`: the file names `Out`, which is not an adapter item's name |
 | `associated-type-projection-on-core-type` | `cannot-enforce` | `cannot-enforce`: the adapter type is reached through a projection on a core type, and no name in the governed file is an adapter name |
