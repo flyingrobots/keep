@@ -128,9 +128,12 @@ fn deduplicated_staging_high_water(
         0,
         "fixture is not fully deduplicated"
     );
-    // Retained heap is exactly the compacted entry list: one 48-byte entry
-    // per chunk, no growth slack. Without the final compaction, 513 chunks
-    // would retain a 1,024-slot list.
+    // Retained heap is exactly one 48-byte entry per chunk, so a retained
+    // copy of the entries (or any other per-chunk structure kept after
+    // staging) fails here. Growth slack never survives either way: the final
+    // compaction shrinks the list through an allocation that can refuse with
+    // a typed error, where `into_boxed_slice` alone would shrink it through
+    // an infallible reallocation.
     let exact_entries = std::mem::size_of::<LayoutEntry>()
         .checked_mul(chunks)
         .ok_or("retained formula overflow")?;
