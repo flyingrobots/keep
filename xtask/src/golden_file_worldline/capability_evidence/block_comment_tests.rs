@@ -38,6 +38,16 @@ fn a_module_declaration_inside_a_nested_block_comment_is_refused() -> Result<(),
 }
 
 #[test]
+fn a_block_commented_declaration_after_a_raw_string_is_refused() -> Result<(), GoldenError> {
+    let tree = nested_tree(
+        "evidence-raw-string-then-comment",
+        "const PATH: &str = r#\"C:\\ \"quoted\"#;\n/*\nmod nested_laws;\n*/\nmod other;\n",
+    )?;
+    assert_eq!(violation(tree.check()), Some(String::from(UNREGISTERED)));
+    Ok(())
+}
+
+#[test]
 fn a_declaration_after_a_closed_block_comment_is_admitted() -> Result<(), GoldenError> {
     let tree = nested_tree(
         "evidence-after-block-comment",

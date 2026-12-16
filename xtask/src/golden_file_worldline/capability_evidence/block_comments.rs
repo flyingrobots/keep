@@ -6,11 +6,12 @@
 //! a space and every newline is kept, so line numbers and line structure do not
 //! change. Block comments nest, as they do in Rust.
 //!
-//! A `/*` opens nothing inside a `//` line comment, an ordinary `"..."` string
-//! literal or a character literal, so those are copied through unchanged. Raw
-//! strings are not recognised. A `/*` inside one blanks the text after it, and
-//! an unterminated block comment blanks the rest of the file. Both errors can
-//! only hide a declaration, so they refuse evidence rather than admit it.
+//! A `/*` opens nothing inside a `//` line comment, a string literal (ordinary,
+//! or raw `r"…"`/`br#"…"#`/`cr##"…"##` with any number of `#`) or a character
+//! literal, so those are copied through unchanged. An unterminated block
+//! comment blanks the rest of the file; that can only hide a declaration, so
+//! it refuses evidence rather than admitting it. The view is lexical, not a
+//! parser: it does not evaluate macros or `#[cfg]`.
 
 use std::iter::Peekable;
 use std::str::Chars;
@@ -34,8 +35,10 @@ pub(super) fn without_block_comments(text: &str) -> String {
             depth = 1;
             continue;
         }
+        let raw_prefix = current == 'r' && starts_literal_prefix(&output);
         output.push(current);
         match current {
+            'r' if raw_prefix => copy_raw_string(&mut chars, &mut output),
             '/' if chars.peek() == Some(&'/') => copy_line(&mut chars, &mut output),
             '"' => copy_string(&mut chars, &mut output),
             '\'' => copy_char_literal(&mut chars, &mut output),
@@ -53,6 +56,9 @@ fn comment_step(
     output: &mut String,
 ) -> usize {
     match (current, chars.peek()) {
+        // Depth cannot overflow: each level consumes two input characters and
+        // the input is bounded by `MAX_SOURCE_BYTES`, so saturation never
+        // engages; Clippy requires the saturating form over checked fallbacks.
         ('*', Some('/')) => {
             chars.next();
             output.push_str("  ");
@@ -93,6 +99,58 @@ fn copy_string(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
     }
 }
 
+/// True when an `r` pushed after `output` begins a literal prefix: it follows
+/// no identifier character, or follows a lone `b` or `c` prefix (`br`, `cr`).
+fn starts_literal_prefix(output: &str) -> bool {
+    let mut before = output.chars().rev();
+    match before.next() {
+        None => true,
+        Some('b' | 'c') => before
+            .next()
+            .is_none_or(|previous| !is_identifier(previous)),
+        Some(previous) => !is_identifier(previous),
+    }
+}
+
+fn is_identifier(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+/// Copies a raw string after its `r`: `#`*N, `"`, body, `"`, `#`*N. Copies
+/// nothing when no `"` follows the hashes, as in an identifier `r#name`.
+fn copy_raw_string(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
+    let mut look = chars.clone();
+    let mut hashes: usize = 0;
+    while look.next_if_eq(&'#').is_some() {
+        hashes = hashes.checked_add(1).unwrap_or(hashes);
+    }
+    if look.next() != Some('"') {
+        return;
+    }
+    for _ in 0..=hashes {
+        output.extend(chars.next());
+    }
+    while let Some(next) = chars.next() {
+        output.push(next);
+        if next == '"' && closes_raw_string(chars, hashes) {
+            for _ in 0..hashes {
+                output.extend(chars.next());
+            }
+            return;
+        }
+    }
+}
+
+/// True when the next `hashes` characters are all `#`.
+fn closes_raw_string(chars: &Peekable<Chars<'_>>, hashes: usize) -> bool {
+    let closing = chars
+        .clone()
+        .take(hashes)
+        .filter(|next| *next == '#')
+        .count();
+    closing == hashes
+}
+
 /// Copies a character literal after its opening quote; a lifetime copies nothing.
 fn copy_char_literal(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
     let mut look = chars.clone().take(MAX_CHAR_ESCAPE.saturating_add(1));
@@ -125,5 +183,44 @@ mod tests {
     fn comment_openers_inside_literals_and_line_comments_open_nothing() {
         let source = "let s = \"/*\"; let c = '\"'; // /* note\nmod law;\n";
         assert_eq!(without_block_comments(source), String::from(source));
+    }
+
+    const COMMENTED_LAW: &str = "/*\nmod law;\n*/\n";
+
+    fn hides_commented_law(prefix: &str) -> bool {
+        !without_block_comments(&format!("{prefix}{COMMENTED_LAW}")).contains("mod law")
+    }
+
+    #[test]
+    fn a_raw_string_ending_in_a_backslash_does_not_expose_a_later_comment() {
+        assert!(hides_commented_law("let path = r\"C:\\\";\n"));
+    }
+
+    #[test]
+    fn a_hashed_raw_string_holding_quotes_does_not_expose_a_later_comment() {
+        assert!(hides_commented_law("let s = r#\"say \"hi\"#;\n"));
+        assert!(hides_commented_law("let s = br##\"a \"# b\"##;\n"));
+    }
+
+    #[test]
+    fn a_comment_opener_inside_a_raw_string_opens_nothing() {
+        let source = "let s = r#\"/*\"#;\nmod law;\n";
+        assert_eq!(without_block_comments(source), String::from(source));
+    }
+
+    #[test]
+    fn an_unterminated_comment_blanks_the_rest_of_the_file() {
+        assert_eq!(
+            without_block_comments("mod a;\n/* open\nmod law;\n"),
+            String::from("mod a;\n       \n        \n")
+        );
+    }
+
+    #[test]
+    fn quote_and_lifetime_literals_do_not_expose_a_later_comment() {
+        assert!(hides_commented_law(
+            "fn f<'a>(x: &'a str) { let q = '\\''; }\n"
+        ));
+        assert!(hides_commented_law("let q = b'\"';\n"));
     }
 }
