@@ -1,6 +1,9 @@
 //! Admitted semantic flat layout.
 
-use super::{LayoutEntry, LayoutEntryLimit, LayoutValidationError, validation::validate_entries};
+use super::{
+    LayoutEntries, LayoutEntry, LayoutEntryLimit, LayoutValidationError,
+    validation::validate_entries,
+};
 use crate::{BlobId, ChunkSpan, RegisteredStorageProfile};
 
 /// A structurally valid flat layout under one registered storage profile.
@@ -67,10 +70,29 @@ impl AdmittedLayout {
         self.profile
     }
 
-    /// Returns the canonical ordered semantic entries.
+    /// Returns the canonical ordered semantic entries as one contiguous slice.
+    ///
+    /// Deprecated by ADR-0015: a contiguous entry array cannot be built from a
+    /// one-pass stream without a second live copy of the entries, so this
+    /// accessor is removed when entry storage becomes segmented. Use
+    /// [`entry_view`](Self::entry_view), which yields the same entries in the
+    /// same order without promising contiguity.
+    #[deprecated(
+        note = "use `AdmittedLayout::entry_view`; ADR-0015 removes the contiguous accessor"
+    )]
     #[must_use]
     pub const fn entries(&self) -> &[LayoutEntry] {
         &self.entries
+    }
+
+    /// Returns a read-only view of the canonical ordered semantic entries.
+    ///
+    /// The view yields exactly the entries of this layout, in canonical order,
+    /// and does not promise that they are stored contiguously (ADR-0015). It
+    /// performs no I/O and does not allocate.
+    #[must_use]
+    pub const fn entry_view(&self) -> LayoutEntries<'_> {
+        LayoutEntries::new(&self.entries)
     }
 }
 

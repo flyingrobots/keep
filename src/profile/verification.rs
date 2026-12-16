@@ -1,6 +1,8 @@
 //! This module owns streaming replay of one admitted storage profile.
 
-use crate::{AdmittedLayout, ChunkSpan, FastCdc, LayoutEntry, RegisteredStorageProfile};
+use crate::{
+    AdmittedLayout, ChunkSpan, FastCdc, LayoutEntries, LayoutEntry, RegisteredStorageProfile,
+};
 
 use super::{ProfileBoundary, StorageProfileVerificationError};
 
@@ -24,7 +26,7 @@ impl<'a> StorageProfileVerifier<'a> {
         }
         Ok(Self {
             detector: FastCdc::new(),
-            observation: BoundaryObservation::new(layout.entries()),
+            observation: BoundaryObservation::new(layout.entry_view()),
         })
     }
 
@@ -51,13 +53,13 @@ impl<'a> StorageProfileVerifier<'a> {
 }
 
 struct BoundaryObservation<'a> {
-    expected: &'a [LayoutEntry],
+    expected: LayoutEntries<'a>,
     next: usize,
     mismatch: Option<StorageProfileVerificationError>,
 }
 
 impl<'a> BoundaryObservation<'a> {
-    const fn new(expected: &'a [LayoutEntry]) -> Self {
+    const fn new(expected: LayoutEntries<'a>) -> Self {
         Self {
             expected,
             next: 0,
@@ -70,11 +72,11 @@ impl<'a> BoundaryObservation<'a> {
             return;
         }
         let observed = LayoutEntry::from(span);
-        let expected = self.expected.get(self.next).copied();
+        let expected = self.expected.get(self.next);
         if expected == Some(observed)
-            && let Some(accepted) = self.expected.get(..=self.next)
+            && let Some(advanced) = self.next.checked_add(1)
         {
-            self.next = accepted.len();
+            self.next = advanced;
             return;
         }
         self.mismatch = Some(StorageProfileVerificationError::BoundaryMismatch {
@@ -90,7 +92,7 @@ impl<'a> BoundaryObservation<'a> {
 
     fn finish(mut self) -> Result<(), StorageProfileVerificationError> {
         self.check()?;
-        if let Some(expected) = self.expected.get(self.next).copied() {
+        if let Some(expected) = self.expected.get(self.next) {
             return Err(StorageProfileVerificationError::BoundaryMismatch {
                 index: self.next,
                 expected: Some(ProfileBoundary::from(expected)),

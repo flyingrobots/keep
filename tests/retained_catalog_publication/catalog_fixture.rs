@@ -98,9 +98,8 @@ pub fn dropped_identity(candidate: Candidate) -> Result<SegmentRecordIdentity, B
         }
         Candidate::SubstitutedChunk => {
             let entry = layout
-                .entries()
-                .first()
-                .copied()
+                .entry_view()
+                .get(0)
                 .ok_or("one-zero layout omits its chunk")?;
             Ok(SegmentRecordIdentity::Chunk(entry.chunk_id()))
         }
