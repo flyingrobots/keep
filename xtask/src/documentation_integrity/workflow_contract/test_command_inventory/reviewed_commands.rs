@@ -2,7 +2,7 @@
 //! pre-split workflow with its profile and filesystem.
 //!
 //! The pre-split workflow is the committed `ci.yml` at main
-//! `d67f0a798d2d8cfb10eb009c297ff79406c2e7b3`, kept as the fixture
+//! `7495d7a0747b51a2d1ae1dc3b3ec2fb7011007f3`, kept as the fixture
 //! `pre_split_ci.yml`; a law proves this table lists exactly its commands.
 
 /// The Cargo build profile a reviewed command compiles and runs its code in.
@@ -136,7 +136,12 @@ pub(in super::super) const REVIEWED_COMMANDS: &[ReviewedCommand] = &[
         LinuxRunner,
     ),
     row(
-        "cargo test --workspace --all-features --release --locked",
+        concat!(
+            "cargo test --workspace --release --locked --features keep/adapter-conformance,",
+            "keep/repository-tasks,keep-benchmark/transfer-sample-fuzz,",
+            "xtask/architecture-witness-fuzz,xtask/benchmark-report-fuzz,",
+            "xtask/golden-protocol-fuzz,xtask/repository-json-fuzz,xtask/repository-tasks",
+        ),
         Release,
         LinuxRunner,
     ),
@@ -190,7 +195,7 @@ pub(in super::super) const REVIEWED_COMMANDS: &[ReviewedCommand] = &[
         DefaultApfs,
     ),
     row(
-        "cargo test --all-features --release --locked",
+        "cargo test --release --locked --features adapter-conformance,repository-tasks",
         Release,
         DefaultApfs,
     ),
@@ -271,6 +276,11 @@ pub(in super::super) const REVIEWED_COMMANDS: &[ReviewedCommand] = &[
     row(
         "cargo audit --file fuzz/Cargo.lock",
         ToolSelected,
+        LinuxRunner,
+    ),
+    row(
+        "cargo test --release --locked --features large-input-lane --test large_input_lane --no-run",
+        Release,
         LinuxRunner,
     ),
 ];

@@ -1,7 +1,7 @@
 //! This module owns the test-command inventory laws.
 //!
 //! Oracle: `pre_split_ci.yml` is the committed workflow at main
-//! `d67f0a798d2d8cfb10eb009c297ff79406c2e7b3`, before the #460 job split. The
+//! `7495d7a0747b51a2d1ae1dc3b3ec2fb7011007f3`, before the #460 job split. The
 //! first law proves the reviewed table is exactly that workflow's commands;
 //! the second binds the table to the committed workflow.
 
@@ -16,7 +16,8 @@ const CASE_SENSITIVE_TEST: &str = concat!(
     "KEEP_TEST_SCRATCH_ROOT=\"$RUNNER_TEMP/keep-cs\" ",
     "KEEP_TEST_EXPECT_APFS_VARIANT=case-sensitive cargo test --all-features --locked",
 );
-const DEFAULT_RELEASE_TEST: &str = "cargo test --all-features --release --locked";
+const DEFAULT_RELEASE_TEST: &str =
+    "cargo test --release --locked --features adapter-conformance,repository-tasks";
 
 #[test]
 fn the_reviewed_inventory_is_exactly_the_pre_split_workflow_commands()
