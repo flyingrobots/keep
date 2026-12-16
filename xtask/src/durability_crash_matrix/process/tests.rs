@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 
 use rustix::process::Signal;
 
-use super::{await_readiness, listener};
+use super::{await_readiness, listener, spawn, start_capture};
 use crate::durability_crash_matrix::DurabilityCrashMatrixError;
 use crate::durability_crash_matrix::child_diagnostic::{ChildDiagnostic, RETAINED_BYTES};
 use crate::durability_crash_matrix::child_exit::ChildExit;
@@ -210,5 +210,29 @@ fn an_oversized_stderr_is_drained_while_the_child_runs_and_retained_only_as_a_bo
     assert_eq!(diagnostic.retained().len(), RETAINED_BYTES);
     assert!(diagnostic.retained().ends_with(cause));
     assert!(diagnostic.truncated());
+    Ok(())
+}
+
+/// A capture that cannot start still terminates and reaps the child, and the
+/// refusal keeps both the capture error and the child's observed exit.
+#[test]
+fn a_capture_that_cannot_start_reports_its_error_and_the_reaped_child() -> Result<(), Box<dyn Error>>
+{
+    let mut command = shell("exit 0");
+    command.stderr(Stdio::null());
+    let (mut child, group) = spawn(command)?;
+    let error = start_capture(group, &mut child)
+        .err()
+        .ok_or("a capture started on a child without a piped standard error")?;
+
+    let rendered = error.to_string();
+    assert!(
+        rendered.contains("crash-child standard error was not piped"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("the child exited with code 0"),
+        "{rendered}"
+    );
     Ok(())
 }
