@@ -7,7 +7,9 @@
 //! is enforced and none is proposed: `cargo test` is the runner, no sandbox
 //! confines these laws, and no measurement on an execution profile exists to
 //! set a number from. The suite has no latency budget. Each of these is a gap
-//! for these five laws, recorded under flyingrobots/keep#238.
+//! for these five laws: flyingrobots/keep#180 owns the resource profile
+//! (deadlines, memory limits, suite latency) for the golden laws, and
+//! flyingrobots/keep#238 owns the decision on the sandbox mechanism.
 //! Oracle: the normative v1 record framing, an independently assembled record
 //! checksum preimage, and `ChunkId::hash_bytes` over the altered payload.
 //! Source implies: pinning decodes every record of every catalog-named segment
