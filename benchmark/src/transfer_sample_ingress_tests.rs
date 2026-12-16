@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
 
-use super::read;
+use super::{read, read_bounded};
 use crate::{TransferSampleDefect, TransferSampleError, TransferSampleRecord};
 
 const HEADER: &str = "order\tinput_bytes\toperation\tpath\tpair\telapsed_ns\tprocess_cpu_ns\n";
@@ -96,6 +96,15 @@ fn each_malformed_field_is_refused_with_its_line_and_kind() {
             "pipeline-first\t1048576\tread-to-write\tpipeline\t0\t+100\t90\n",
             TransferSampleDefect::Number,
         ),
+        // The pair and process CPU columns share `decimal` with elapsed time.
+        (
+            "pipeline-first\t1048576\tread-to-write\tpipeline\t01\t100\t90\n",
+            TransferSampleDefect::Number,
+        ),
+        (
+            "pipeline-first\t1048576\tread-to-write\tpipeline\t0\t100\t9x\n",
+            TransferSampleDefect::Number,
+        ),
     ];
     for (line, kind) in cases {
         assert_eq!(
@@ -121,5 +130,85 @@ fn a_repeated_pair_index_is_refused() {
     assert_eq!(
         refusal(&format!("{HEADER}{LINE}{LINE}")),
         Some((3, TransferSampleDefect::DuplicatePair))
+    );
+}
+
+/// BLAKE3 digests of the committed raw sample files, run 1 to 5. They were
+/// computed from the committed bytes after those bytes matched the SHA-256
+/// digests recorded at measurement time (evidence README, `f46b161a`).
+const SAMPLE_BLAKE3: [&str; 5] = [
+    "c012efc4aeda18f57a2416d7e4f047f7865a8f3254f7c65315c7ef404923b1a3",
+    "7d847cdf3ce2f4ea65f813e8f0c4dc26b04f399c5aa22d949d155ded1786ac8d",
+    "ffa1a83dc876e9823f454476d0a69253c1de9c72fbdbb00bbe0254e8af9548f3",
+    "7cac17965d16027e4e6448924e9e01dd2342c58ec7c51a7dba0d487fbd5b814f",
+    "0ee3f39be7ae36fe0582ce03fefef6fceb0d8ac31321e0a1ea107dd4ce18962b",
+];
+
+#[test]
+fn the_committed_raw_samples_are_the_recorded_bytes() -> Result<(), Box<dyn Error>> {
+    let mut changed = Vec::new();
+    for (run, expected) in (1..=5).zip(SAMPLE_BLAKE3) {
+        let bytes = fs::read(evidence().join(format!("run-{run}/samples.tsv")))?;
+        let observed = blake3::hash(&bytes).to_hex();
+        if observed.as_str() != expected {
+            changed.push((run, observed.to_string()));
+        }
+    }
+
+    assert_eq!(
+        changed,
+        [],
+        "committed samples.tsv differs from its pinned BLAKE3 digest (run, observed)"
+    );
+    Ok(())
+}
+
+#[test]
+fn input_past_the_byte_bound_is_refused_without_being_admitted() {
+    let text = format!("{HEADER}{LINE}");
+    let exact = u64::try_from(text.len()).unwrap_or(u64::MAX);
+
+    let within = read_bounded(text.as_bytes(), exact);
+    let beyond = read_bounded(text.as_bytes(), exact.saturating_sub(1));
+
+    assert!(within.is_ok(), "{within:?}");
+    assert!(
+        matches!(beyond, Err(TransferSampleError::InputTooLarge { limit }) if limit == exact.saturating_sub(1)),
+        "{beyond:?}"
+    );
+}
+
+/// A reader that fails after its header line.
+struct FailingReader {
+    header_sent: bool,
+}
+
+impl std::io::Read for FailingReader {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.header_sent {
+            return Err(std::io::Error::other("disk went away"));
+        }
+        self.header_sent = true;
+        let header = HEADER.as_bytes();
+        let length = header.len().min(buffer.len());
+        buffer
+            .get_mut(..length)
+            .zip(header.get(..length))
+            .map_or(Ok(0), |(target, source)| {
+                target.copy_from_slice(source);
+                Ok(length)
+            })
+    }
+}
+
+#[test]
+fn a_read_failure_is_refused_with_its_source() {
+    let input = BufReader::with_capacity(HEADER.len(), FailingReader { header_sent: false });
+
+    let outcome = read(input);
+
+    assert!(
+        matches!(&outcome, Err(TransferSampleError::Input { source }) if source.to_string() == "disk went away"),
+        "{outcome:?}"
     );
 }
