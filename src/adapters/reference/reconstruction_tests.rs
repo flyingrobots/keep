@@ -17,8 +17,8 @@ fn corrupted_stored_chunk_refuses_before_output() -> Result<(), Box<dyn Error>> 
         .layout(published.layout_id())
         .ok_or("published layout is absent")?;
     let identity = layout
-        .entries()
-        .first()
+        .entry_view()
+        .get(0)
         .ok_or("published layout has no chunk")?
         .chunk_id();
     let byte = store
@@ -55,9 +55,9 @@ fn every_chunk_is_hashed_exactly_once_per_reconstruction() -> Result<(), Box<dyn
     let entries: Vec<_> = store
         .layout(published.layout_id())
         .ok_or("published layout is absent")?
-        .entries()
+        .entry_view()
         .iter()
-        .map(|entry| entry.chunk_id())
+        .map(crate::LayoutEntry::chunk_id)
         .collect();
     assert!(entries.len() >= 2, "the law needs a multi-chunk blob");
     store.observed_chunk_hashes.borrow_mut().clear();

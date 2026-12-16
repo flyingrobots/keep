@@ -41,7 +41,7 @@ pub(super) struct LayoutRecordPlan {
 impl LayoutRecordPlan {
     /// Checks that `layout`'s entry count and record length fit the grammar.
     pub(super) fn of(layout: &AdmittedLayout) -> Result<Self, LayoutEncodeError> {
-        let observed = layout.entries().len();
+        let observed = layout.entry_view().len();
         let entry_count = u32::try_from(observed)
             .map_err(|source| LayoutEncodeError::EntryCountOutOfRange { observed, source })?;
         let record_length = record_length(entry_count)
@@ -75,8 +75,8 @@ pub(super) fn emit_record_body(
     plan: LayoutRecordPlan,
 ) {
     emit_header(sink, layout, plan);
-    for entry in layout.entries() {
-        emit_entry(sink, *entry);
+    for entry in layout.entry_view() {
+        emit_entry(sink, entry);
     }
 }
 
