@@ -189,6 +189,27 @@ fn streaming_refuses_the_first_entry_beyond_the_limit() -> Result<(), String> {
 }
 
 #[test]
+fn the_push_of_the_first_entry_beyond_the_limit_refuses() -> Result<(), String> {
+    let mut admission = LayoutAdmission::new(PROFILE, limit(2)?);
+    admission
+        .push(entry(0, MINIMUM))
+        .map_err(|error| format!("{error:?}"))?;
+    admission
+        .push(entry(u64::from(MINIMUM), MINIMUM))
+        .map_err(|error| format!("{error:?}"))?;
+    let third = admission.push(entry(u64::from(MINIMUM).saturating_mul(2), 1));
+    let expected = LayoutValidationError::EntryLimitExceeded {
+        maximum: 2,
+        observed: 3,
+    };
+    assert_eq!(
+        third.err().map(|refusal| format!("{refusal:?}")),
+        Some(format!("{expected:?}"))
+    );
+    Ok(())
+}
+
+#[test]
 fn incremental_admission_refuses_exactly_as_batch_validation() -> Result<(), String> {
     let mut tally = WitnessTally::default();
     let mut generator = CaseGenerator::new(SEED);
