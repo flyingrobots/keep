@@ -7,6 +7,8 @@ use std::error::Error;
 use std::io;
 use std::time::Duration;
 
+use super::child_diagnostic::ChildDiagnostic;
+use super::child_exit::ChildExit;
 use keep::StoreInitializationPrefix;
 use xtask::protocol_admission::HexError;
 use xtask::{
@@ -33,8 +35,11 @@ pub(crate) enum DurabilityCrashMatrixError {
         expected: &'static str,
         observed: &'static str,
     },
-    ChildExitedEarly {
-        code: Option<i32>,
+    ChildExitedEarly,
+    ChildNotReady {
+        readiness: Box<Self>,
+        exit: ChildExit,
+        diagnostic: Result<ChildDiagnostic, io::Error>,
     },
     ChildSurvivedTermination {
         code: Option<i32>,
@@ -148,13 +153,14 @@ impl Error for DurabilityCrashMatrixError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Case { source, .. } => Some(source.as_ref()),
+            Self::ChildNotReady { readiness, .. } => Some(readiness.as_ref()),
             Self::Fixture { source, .. } => Some(source),
             Self::InvalidCase(error) => Some(error),
             Self::Io { source, .. } => Some(source),
             Self::Verification { source, .. } => Some(source.as_ref()),
             Self::ArtifactBytesMismatch { .. }
             | Self::ArtifactClassificationMismatch { .. }
-            | Self::ChildExitedEarly { .. }
+            | Self::ChildExitedEarly
             | Self::ChildSurvivedTermination { .. }
             | Self::FixtureLength { .. }
             | Self::FixtureRange

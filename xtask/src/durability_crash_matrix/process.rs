@@ -1,23 +1,21 @@
 //! This module owns deadline-bounded crash-child execution and termination.
 
 use std::fs;
-use std::io::Read;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{Child, Command};
-use std::time::{Duration, Instant};
+use std::process::{Child, Command, ExitStatus, Stdio};
 
 use crate::bounded_process::ProcessGroup;
 use crate::test_directory::TestDirectory;
 
 use super::DurabilityCrashMatrixError;
 use super::child::marker;
+use super::child_diagnostic::StderrCapture;
+use super::child_exit::ChildExit;
+use super::readiness;
 use super::restart;
 use xtask::DurabilityCrashCase;
-
-const DEADLINE: Duration = Duration::from_secs(10);
-const READY: u8 = b'r';
 
 pub(super) fn run(
     repository_root: &Path,
@@ -73,19 +71,55 @@ fn child_command(
 ///
 /// The readiness stream stays open until the group is terminated, so the
 /// child cannot observe the parent's departure before it dies. The whole wait
-/// is bounded by [`DEADLINE`].
+/// is bounded by [`readiness::DEADLINE`]. The child's standard error is read
+/// from spawn onward. When readiness fails, the child may exit by itself until
+/// the deadline, and the refusal carries the readiness error, the child's exit
+/// status or signal, and the bounded tail of that stream. A child that becomes
+/// ready and is killed reports nothing.
 fn await_readiness(
     listener: &UnixListener,
-    command: Command,
+    mut command: Command,
 ) -> Result<(), DurabilityCrashMatrixError> {
-    let deadline = Instant::now()
-        .checked_add(DEADLINE)
-        .ok_or(DurabilityCrashMatrixError::Timeout { duration: DEADLINE })?;
+    let deadline = readiness::deadline()?;
+    command.stderr(Stdio::piped());
     let (mut child, group) = spawn(command)?;
-    let readiness_stream = wait_for_ready(listener, &mut child, deadline);
-    let termination = terminate(group, &mut child);
-    let _readiness_stream = readiness_stream?;
-    termination
+    let capture = start_capture(group, &mut child)?;
+    let readiness = readiness::wait_for_ready(listener, &mut child, deadline);
+    if readiness.is_err() {
+        readiness::await_exit(&mut child, deadline);
+    }
+    let status = terminate(group, &mut child);
+    // Every member of the group is dead, so the pipe's write ends are closed.
+    let diagnostic = capture.collect();
+    match readiness {
+        Ok(_readiness_stream) => {
+            admit_killed(status?)?;
+            diagnostic.map(drop).map_err(|source| {
+                DurabilityCrashMatrixError::io("collect crash-child standard error", source)
+            })
+        }
+        Err(readiness) => Err(DurabilityCrashMatrixError::ChildNotReady {
+            readiness: Box::new(readiness),
+            exit: ChildExit::from_wait(status),
+            diagnostic,
+        }),
+    }
+}
+
+fn start_capture(
+    group: ProcessGroup,
+    child: &mut Child,
+) -> Result<StderrCapture, DurabilityCrashMatrixError> {
+    let started = child
+        .stderr
+        .take()
+        .ok_or_else(|| std::io::Error::other("crash-child standard error was not piped"))
+        .and_then(StderrCapture::start);
+    started.or_else(|source| {
+        let refusal = DurabilityCrashMatrixError::io("capture crash-child standard error", source);
+        terminate(group, child)?;
+        Err(refusal)
+    })
 }
 
 /// Spawns the child, then drops the command.
@@ -114,81 +148,11 @@ fn spawn(mut command: Command) -> Result<(Child, ProcessGroup), DurabilityCrashM
     }
 }
 
-fn wait_for_ready(
-    listener: &UnixListener,
+/// Kills the child's process group and reaps the child, returning its status.
+fn terminate(
+    group: ProcessGroup,
     child: &mut Child,
-    deadline: Instant,
-) -> Result<UnixStream, DurabilityCrashMatrixError> {
-    loop {
-        match listener.accept() {
-            Ok((stream, _address)) => return read_ready(stream, child, deadline),
-            Err(source) if source.kind() == std::io::ErrorKind::WouldBlock => {
-                admit_running(child)?;
-                admit_deadline(deadline)?;
-                std::thread::yield_now();
-            }
-            Err(source) => {
-                return Err(DurabilityCrashMatrixError::io(
-                    "accept crash-child readiness",
-                    source,
-                ));
-            }
-        }
-    }
-}
-
-fn read_ready(
-    mut stream: UnixStream,
-    child: &mut Child,
-    deadline: Instant,
-) -> Result<UnixStream, DurabilityCrashMatrixError> {
-    stream
-        .set_nonblocking(true)
-        .map_err(|source| DurabilityCrashMatrixError::io("configure child readiness", source))?;
-    let mut signal = [0_u8; 1];
-    loop {
-        match stream.read_exact(&mut signal) {
-            Ok(()) if signal == [READY] => return Ok(stream),
-            Ok(()) => {
-                return Err(DurabilityCrashMatrixError::InvalidReadinessSignal {
-                    observed: signal[0],
-                });
-            }
-            Err(source) if source.kind() == std::io::ErrorKind::WouldBlock => {
-                admit_running(child)?;
-                admit_deadline(deadline)?;
-                std::thread::yield_now();
-            }
-            Err(source) => {
-                return Err(DurabilityCrashMatrixError::io(
-                    "read crash-child readiness",
-                    source,
-                ));
-            }
-        }
-    }
-}
-
-fn admit_running(child: &mut Child) -> Result<(), DurabilityCrashMatrixError> {
-    child
-        .try_wait()
-        .map_err(|source| DurabilityCrashMatrixError::io("poll crash child", source))?
-        .map_or(Ok(()), |status| {
-            Err(DurabilityCrashMatrixError::ChildExitedEarly {
-                code: status.code(),
-            })
-        })
-}
-
-fn admit_deadline(deadline: Instant) -> Result<(), DurabilityCrashMatrixError> {
-    if Instant::now() >= deadline {
-        Err(DurabilityCrashMatrixError::Timeout { duration: DEADLINE })
-    } else {
-        Ok(())
-    }
-}
-
-fn terminate(group: ProcessGroup, child: &mut Child) -> Result<(), DurabilityCrashMatrixError> {
+) -> Result<ExitStatus, DurabilityCrashMatrixError> {
     if let Err(group_error) = group.terminate() {
         child
             .kill()
@@ -201,9 +165,13 @@ fn terminate(group: ProcessGroup, child: &mut Child) -> Result<(), DurabilityCra
             group_error,
         ));
     }
-    let status = child
+    child
         .wait()
-        .map_err(|source| DurabilityCrashMatrixError::io("reap crash child", source))?;
+        .map_err(|source| DurabilityCrashMatrixError::io("reap crash child", source))
+}
+
+/// Requires a ready child to have died by the parent's signal.
+fn admit_killed(status: ExitStatus) -> Result<(), DurabilityCrashMatrixError> {
     if status.signal().is_some() {
         Ok(())
     } else {

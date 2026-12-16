@@ -147,6 +147,8 @@ reaps the child, and only then begins restart inspection. A ten-second
 deadline bounds failure handling; successful synchronization does not depend
 on elapsed time, sleeps, or test ordering.
 
+The parent reads the child's standard error on its own thread from spawn onward and keeps the last 16,384 bytes. A child that exits or closes its connection without the readiness byte may still exit by itself until the same deadline, so the cause it writes on its way out is not lost; the parent then kills the process group as before. The parent's error carries the readiness error, the child's exit code or signal, and that standard-error tail, marked as truncated when earlier output was discarded. A child that reaches readiness reports nothing, so a passing case stays silent.
+
 The production protocol driver and expected-state model are separate
 implementations. The segment, catalog, head, and recovery-discard rows run on
 a store created by direct initialization and published through the
