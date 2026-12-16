@@ -7,7 +7,7 @@
 
 ## Admitted use
 
-Keep admits the exactly pinned `toml` 1.2.3 (`1.2.3+spec-1.1.0`) only as a dev-dependency of the `xtask` crate. One test target uses it: `xtask/tests/dependency_policy_contract.rs`. That target parses `deny.toml`, `Cargo.lock` and `fuzz/Cargo.lock` into `toml::Table` values. It then checks `bans.multiple-versions`, `bans.skip`, `licenses.unused-license-exception`, every `licenses.exceptions` entry, and every exception's `crate@version` against the locked packages (#424).
+Keep admits the exactly pinned `toml` 1.2.3 (`1.2.3+spec-1.1.0`) only as a dev-dependency of the `xtask` crate. One test target uses it: `xtask/tests/dependency_policy_contract.rs`. That target parses `deny.toml`, `Cargo.lock` and `fuzz/Cargo.lock` into `toml::Table` values. It then checks `bans.multiple-versions`, `bans.skip`, `licenses.unused-license-exception`, every `licenses.exceptions` entry, and every exception's `crate@version` against the locked packages (#424). A second test target, `xtask/tests/unsafe_admission_contract.rs`, parses each workspace and fuzz member manifest that `cargo metadata` names, plus the workspace root, into `toml::Table` values. It checks that only the two admitted unsafe crates leave the workspace lints and that every fuzz member forbids `unsafe_code` (#443). It adds no feature and no package.
 
 The dependency is absent from Keep's published library graph, the `xtask` binary, the fuzz workspace, public API, identity preimages, durable formats and production behavior. Its types never leave the test target.
 
