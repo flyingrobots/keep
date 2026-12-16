@@ -1,0 +1,56 @@
+keep.changelog.release-inputs/v1
+version 0.1.0
+date 2026-12-16
+from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+to bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+pull-requests 6
+pr 504
+merge-commit 4444444444444444444444444444444444444444
+merged-at 2026-12-12T00:00:00Z
+section-sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+section-bytes 0
+
+end
+pr 505
+merge-commit 5555555555555555555555555555555555555555
+merged-at 2026-12-11T09:00:00Z
+section-sha256 a99fee5a8ba05528bb1b426b3c3f2c6455373f9055c5c962d136ca4dee24843f
+section-bytes 81
+Measure the transfer pipeline.
+No product change.
+
+The raw samples are committed.
+end
+pr 503
+merge-commit 3333333333333333333333333333333333333333
+merged-at 2026-12-11T09:00:00Z
+section-sha256 ec6d1e3b9ce905cb4b9fa65bbff4f91fe9d5da5480950d91260f1f54cff20791
+section-bytes 16
+none: tests only
+end
+pr 502
+merge-commit 2222222222222222222222222222222222222222
+merged-at 2026-12-11T09:00:00Z
+section-sha256 4d16f27f1edef58910031c7b93e89ba8c69345c618f80d0c907f8caa9e6fd0d9
+section-bytes 80
+Read layout entries through a view.
+
+```rust
+let view = layout.entry_view();
+```
+end
+pr 501
+merge-commit 1111111111111111111111111111111111111111
+merged-at 2026-12-10T10:00:00Z
+section-sha256 e068222d2d07389688d2e0e85dbd5ae4d8ddf7bcbf2a899137dec17955bb846e
+section-bytes 97
+- Add `cargo xtask changelog release`.
+- Refuse `CHANGELOG.md` edits in the `PR Changelog` check.
+end
+pr 506
+merge-commit 6666666666666666666666666666666666666666
+merged-at 2026-12-09T08:30:00Z
+section-sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+section-bytes 0
+
+end

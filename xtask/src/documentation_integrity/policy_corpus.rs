@@ -9,7 +9,7 @@ use super::node_toolchain;
 use super::repository_text::RepositoryText;
 use super::workflow_contract;
 
-const POLICY_SOURCE_COUNT: usize = 7;
+const POLICY_SOURCE_COUNT: usize = 8;
 
 /// The fixed policy files whose admitted identities govern one complete check.
 pub(super) struct FixedPolicyCorpus {
@@ -26,6 +26,7 @@ impl FixedPolicyCorpus {
         let [manifest, lock, installer] = node_toolchain::check(repository_root)?;
         let dependabot = dependabot::check(repository_root, process_directory)?;
         let workflow = workflow_contract::check(repository_root)?;
+        let pr_changelog = workflow_contract::check_pr_changelog(repository_root)?;
         Ok(Self {
             sources: [
                 contributing,
@@ -35,6 +36,7 @@ impl FixedPolicyCorpus {
                 installer,
                 dependabot,
                 workflow,
+                pr_changelog,
             ],
         })
     }

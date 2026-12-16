@@ -182,10 +182,7 @@ Each PR must state:
 * recovery implications;
 * security implications.
 
-Write an optional `## Changelog` section, last in the PR description, as a
-paragraph or list describing the user-visible change; leave it out when there
-is none. Never edit `CHANGELOG.md`: CI refuses that, and only
-`cargo xtask changelog release` writes it.
+Write an optional `## Changelog` section, last in the PR description, as a paragraph or list describing the user-visible change; leave it out when there is none. Never edit `CHANGELOG.md`: the `PR Changelog` check refuses that, and only `cargo xtask changelog release` writes it, copying each merged PR's section as written. When an open PR still edits `CHANGELOG.md`, move its entry into its `## Changelog` section and drop the edit. Never add generated or AI-written text to `CHANGELOG.md` or to a release; see CONTRIBUTING.md, "Changelog".
 
 Do not mix semantic changes with unrelated refactoring.
 

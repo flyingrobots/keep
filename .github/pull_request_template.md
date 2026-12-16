@@ -79,6 +79,4 @@ mark irrelevant fields not applicable with a reason. -->
 
 ## Changelog
 
-<!-- Optional. A paragraph or list describing the user-visible change, for the
-release notes. Leave it out or empty when there is none. Keep this section last. -->
-
+<!-- Optional. A paragraph or list describing the user-visible change, copied as written into the release notes. Leave it out, leave it empty or write `none: <reason>` when there is none. Keep this section last. -->
