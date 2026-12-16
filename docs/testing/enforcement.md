@@ -141,7 +141,7 @@ This section is the execution-profile record for the large-input lane, the alloc
 
 | Field | Value |
 | --- | --- |
-| Command | `cargo test --release --locked --features large-input-lane --test large_input_lane`. CI adds `-- --test-threads=1` and wraps it in `/usr/bin/time --verbose`. |
+| Command | `cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1`, which CI wraps in `/usr/bin/time --verbose`. Every figure below is measured with this serial form; `xtask/tests/large_input_lane_contract.rs` holds this row, pipeline.md and the CI step to the same command. |
 | Switch | The `large-input-lane` cargo feature, the only selector. The target is `required-features`, so without it an unfiltered run leaves the target out silently and naming it with `--test` is an error naming the feature. In a debug build each lane law is ignored with the command as its reason. |
 | CI stage | The `Large-input release lane` job (`large-input-lane`) in [CI](../../.github/workflows/ci.yml), on `ubuntu-latest`, on every pull request and every push to `main`. A `Build the large-input lane` step compiles it first, so the lane step's deadline does not include compilation. |
 | Test set | Every test in `tests/large_input_lane.rs`; each is one `lane_law!` line. |

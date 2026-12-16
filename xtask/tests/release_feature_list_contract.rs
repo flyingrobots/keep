@@ -19,12 +19,16 @@ use yaml_rust2::YamlLoader;
 const CI_WORKFLOW: &str = include_str!("../../.github/workflows/ci.yml");
 const ROOT_MANIFEST: &str = include_str!("../../Cargo.toml");
 /// Each workspace member's path and committed manifest.
-const MEMBER_MANIFESTS: [(&str, &str); 4] = [
+const MEMBER_MANIFESTS: [(&str, &str); 5] = [
     (".", ROOT_MANIFEST),
     ("benchmark", include_str!("../../benchmark/Cargo.toml")),
     (
         "repository-process-spawn",
         include_str!("../../repository-process-spawn/Cargo.toml"),
+    ),
+    (
+        "working-memory-meter",
+        include_str!("../../working-memory-meter/Cargo.toml"),
     ),
     ("xtask", include_str!("../../xtask/Cargo.toml")),
 ];
@@ -86,15 +90,67 @@ fn release_features(job: &str, step: &str) -> Result<BTreeSet<String>, Box<dyn E
         .find(|candidate| candidate["name"].as_str() == Some(step))
         .and_then(|found| found["run"].as_str())
         .ok_or_else(|| format!("job {job} has no `{step}` run step"))?;
-    if run.contains("--all-features") {
-        return Err(format!("`{step}` enables every feature, the lane's included").into());
+    requested_features(run).map_err(|error| format!("`{step}`: {error}").into())
+}
+
+/// The union of every feature a cargo command line enables: each
+/// `--features`/`-F` argument in its spaced, `=` or attached form, so a
+/// later argument cannot add a feature the check does not see. Refuses
+/// `--all-features`, a feature flag with no value, and a command that names
+/// no feature at all.
+fn requested_features(run: &str) -> Result<BTreeSet<String>, String> {
+    let mut requested = BTreeSet::new();
+    let mut words = run.split_whitespace();
+    while let Some(word) = words.next() {
+        if word == "--all-features" {
+            return Err("it enables every feature, the lane's included".to_owned());
+        }
+        let list = if word == "--features" || word == "-F" {
+            words.next().ok_or("a feature flag has no value")?
+        } else if let Some(list) = word.strip_prefix("--features=") {
+            list
+        } else if let Some(list) = word.strip_prefix("-F").filter(|list| !list.is_empty()) {
+            list.strip_prefix('=').unwrap_or(list)
+        } else {
+            continue;
+        };
+        requested.extend(
+            list.split(',')
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
+        );
     }
-    let list = run
-        .split_whitespace()
-        .skip_while(|word| *word != "--features")
-        .nth(1)
-        .ok_or_else(|| format!("`{step}` names no feature list"))?;
-    Ok(list.split(',').map(str::to_owned).collect())
+    if requested.is_empty() {
+        return Err("it names no feature list".to_owned());
+    }
+    Ok(requested)
+}
+
+fn set(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+#[test]
+fn every_feature_argument_of_a_step_counts() {
+    assert_eq!(
+        requested_features("cargo test --features a,b --features c -F d --features=e -Ff"),
+        Ok(set(&["a", "b", "c", "d", "e", "f"]))
+    );
+    assert_eq!(
+        requested_features("cargo test --features a --release --features large-input-lane"),
+        Ok(set(&["a", "large-input-lane"]))
+    );
+}
+
+#[test]
+fn a_step_enabling_every_feature_or_none_is_refused() {
+    for run in [
+        "cargo test --features a --all-features",
+        "cargo test --release",
+        "cargo test --features",
+    ] {
+        assert!(requested_features(run).is_err(), "{run} was admitted");
+    }
 }
 
 #[test]

@@ -11,10 +11,13 @@
 
 use std::error::Error;
 
+use toml::{Table, Value};
 use yaml_rust2::{Yaml, YamlLoader};
 
 const CI_WORKFLOW: &str = include_str!("../../.github/workflows/ci.yml");
 const MANIFEST: &str = include_str!("../../Cargo.toml");
+const PIPELINE_DOCUMENT: &str = include_str!("../../docs/architecture/content-store/pipeline.md");
+const ENFORCEMENT_DOCUMENT: &str = include_str!("../../docs/testing/enforcement.md");
 
 const JOB_KEY: &str = "large-input-lane";
 const JOB_NAME: &str = "Large-input release lane";
@@ -23,9 +26,8 @@ const LANE_STEP_TIMEOUT_MINUTES: i64 = 5;
 const BUILD_COMMAND: &str =
     "cargo test --release --locked --features large-input-lane --test large_input_lane --no-run";
 const LANE_COMMAND: &str = "/usr/bin/time --verbose cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1";
-const MANIFEST_TARGET: &str =
-    "[[test]]\nname = \"large_input_lane\"\nrequired-features = [\"large-input-lane\"]\n";
-const MANIFEST_FEATURE: &str = "\nlarge-input-lane = []\n";
+const LANE_TARGET: &str = "large_input_lane";
+const LANE_FEATURE: &str = "large-input-lane";
 
 fn workflow() -> Result<Yaml, Box<dyn Error>> {
     let mut documents = YamlLoader::load_from_str(CI_WORKFLOW)?;
@@ -111,8 +113,72 @@ fn the_lane_job_builds_then_runs_the_lane_once_in_release_under_its_step_deadlin
     Ok(())
 }
 
+/// Whether the parsed manifest declares the lane feature with no
+/// dependencies and exactly one `[[test]]` named `large_input_lane` whose
+/// only required feature is that feature.
+fn lane_target_is_gated(manifest: &str) -> Result<bool, Box<dyn Error>> {
+    let parsed = manifest.parse::<Table>()?;
+    let feature_declared = parsed
+        .get("features")
+        .and_then(|features| features.get(LANE_FEATURE))
+        .and_then(Value::as_array)
+        .is_some_and(Vec::is_empty);
+    let lane_targets: Vec<&Value> = parsed
+        .get("test")
+        .and_then(Value::as_array)
+        .map(|targets| {
+            targets
+                .iter()
+                .filter(|target| target.get("name").and_then(Value::as_str) == Some(LANE_TARGET))
+                .collect()
+        })
+        .unwrap_or_default();
+    let gated = matches!(
+        lane_targets.as_slice(),
+        [target] if target
+            .get("required-features")
+            .and_then(Value::as_array)
+            .is_some_and(|required| {
+                matches!(required.as_slice(), [only] if only.as_str() == Some(LANE_FEATURE))
+            })
+    );
+    Ok(feature_declared && gated)
+}
+
 #[test]
-fn the_lane_target_exists_only_with_its_feature() {
-    assert_eq!(MANIFEST.matches(MANIFEST_TARGET).count(), 1);
-    assert_eq!(MANIFEST.matches(MANIFEST_FEATURE).count(), 1);
+fn the_lane_target_exists_only_with_its_feature() -> Result<(), Box<dyn Error>> {
+    assert!(lane_target_is_gated(MANIFEST)?);
+    Ok(())
+}
+
+#[test]
+fn the_gate_reader_admits_a_spaceless_gate() -> Result<(), Box<dyn Error>> {
+    let manifest = "[package]\nname=\"p\"\n[features]\nlarge-input-lane=[]\n\
+                    [[test]]\nname=\"large_input_lane\"\nrequired-features=[\"large-input-lane\"]\n";
+    assert!(lane_target_is_gated(manifest)?);
+    Ok(())
+}
+
+#[test]
+fn the_gate_reader_refuses_a_gate_written_inside_a_string() -> Result<(), Box<dyn Error>> {
+    let manifest = "[package]\nname = \"p\"\ndescription = \"\"\"\n[features]\nlarge-input-lane = []\n\
+                    [[test]]\nname = \"large_input_lane\"\nrequired-features = [\"large-input-lane\"]\n\"\"\"\n";
+    assert!(!lane_target_is_gated(manifest)?);
+    Ok(())
+}
+
+#[test]
+fn the_documented_lane_command_is_the_one_ci_measures() {
+    let measured = LANE_COMMAND
+        .strip_prefix("/usr/bin/time --verbose ")
+        .unwrap_or(LANE_COMMAND);
+    for (path, document) in [
+        ("pipeline.md", PIPELINE_DOCUMENT),
+        ("enforcement.md", ENFORCEMENT_DOCUMENT),
+    ] {
+        assert!(
+            document.contains(measured),
+            "{path} does not document the measured lane command `{measured}`"
+        );
+    }
 }

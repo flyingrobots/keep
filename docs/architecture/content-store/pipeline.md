@@ -185,8 +185,10 @@ obligation transfers to #422.
 The large-input lane runs the allocation laws at sizes too large for the default suite. It is the `Large-input release lane` job in [CI](../../../.github/workflows/ci.yml), on every pull request and every push to `main`, and its budget, owner and enforcement are in the [enforcement profile](../../testing/enforcement.md#large-input-release-lane). One switch selects it, the `large-input-lane` cargo feature:
 
 ```text
-cargo test --release --locked --features large-input-lane --test large_input_lane
+cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1
 ```
+
+This is the command CI runs and the budget is measured with; CI only wraps it in `/usr/bin/time --verbose` to report wall time and peak memory. `--test-threads=1` is part of the budget profile, not of the selection: without it the laws run in parallel, finish sooner and peak at 2.38–3.47 GB instead of about 1.4 GB locally, so measurements taken that way are not comparable with the budget.
 
 Without the feature the target `tests/large_input_lane.rs` does not exist: named explicitly, cargo refuses with the feature it requires, and an unfiltered `cargo test` does not build it, so it never reports as zero passing tests. In a debug build every lane law is ignored with that command as its reason, so `cargo test --all-features` in debug lists them as ignored. The release test steps of the `Rust quality gates` and `Native macOS storage` jobs name every feature except this one, so only the lane job runs the laws in CI.
 
