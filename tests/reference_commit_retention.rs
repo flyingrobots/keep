@@ -28,7 +28,8 @@ const COMMITS: u32 = 10_000;
 /// Measured on 2026-12-16 at `56db0407` (`main` before #449), debug and
 /// release, Apple M1 Pro: 8,991,640 bytes retained over 10,000 commits,
 /// 899 bytes per commit (rounded down). The same harness on the #449
-/// generation chain (`8bf21acc`) measured 1,436 bytes per commit.
+/// generation chain (`8bf21acc`) measured 1,436 bytes per commit, and the
+/// #459 tree of boxed nodes measures 546.
 const MAIN_RETAINED_PER_COMMIT: usize = 899;
 
 #[test]

@@ -53,8 +53,7 @@ fn committed_layout_without_its_blob_index_is_never_silently_repaired() -> Resul
     let published = publish_fixture(&mut store, source)?;
     let removed = store
         .blob_layouts
-        .get_mut(&published.target())
-        .is_some_and(|layouts| layouts.remove(&published.layout_id()));
+        .remove(published.target(), published.layout_id());
     assert!(removed);
     let mut second_source = Cursor::new(source);
     let staged = store.stage(&mut second_source, LayoutEntryLimit::MAXIMUM)?;
@@ -108,14 +107,11 @@ fn layout_indexed_under_the_wrong_blob_is_never_silently_extended() -> Result<()
     store.layouts.remove(&published.layout_id());
     let removed = store
         .blob_layouts
-        .get_mut(&published.target())
-        .is_some_and(|layouts| layouts.remove(&published.layout_id()));
+        .remove(published.target(), published.layout_id());
     assert!(removed);
     store
         .blob_layouts
-        .entry(wrong_target)
-        .or_default()
-        .insert(published.layout_id());
+        .insert(wrong_target, published.layout_id());
     let mut second_source = Cursor::new(source);
     let staged = store.stage(&mut second_source, LayoutEntryLimit::MAXIMUM)?;
 

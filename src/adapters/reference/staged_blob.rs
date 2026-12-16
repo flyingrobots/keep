@@ -1,9 +1,8 @@
 //! Owned work awaiting an explicit reference-store publication.
 
-use std::collections::BTreeMap;
+use crate::{AdmittedLayout, BlobId, LayoutId};
 
-use crate::{AdmittedLayout, BlobId, ChunkId, LayoutId};
-
+use super::chunk_index::StagedChunks;
 use super::{PublishError, PublishedBlob, ReferenceStore};
 
 /// Validated reference-store work that is not yet visible.
@@ -21,7 +20,7 @@ use super::{PublishError, PublishedBlob, ReferenceStore};
 pub struct StagedBlob {
     layout: AdmittedLayout,
     layout_id: LayoutId,
-    chunks: BTreeMap<ChunkId, Box<[u8]>>,
+    chunks: StagedChunks,
     pending_bytes: usize,
 }
 
@@ -29,7 +28,7 @@ impl StagedBlob {
     pub(super) const fn new(
         layout: AdmittedLayout,
         layout_id: LayoutId,
-        chunks: BTreeMap<ChunkId, Box<[u8]>>,
+        chunks: StagedChunks,
         pending_bytes: usize,
     ) -> Self {
         Self {
@@ -60,7 +59,7 @@ impl StagedBlob {
 
     /// Returns the number of new unique chunk values materialized by staging.
     #[must_use]
-    pub fn pending_chunk_count(&self) -> usize {
+    pub const fn pending_chunk_count(&self) -> usize {
         self.chunks.len()
     }
 
@@ -93,7 +92,7 @@ impl StagedBlob {
         validate_pending_chunks(self, store)
     }
 
-    pub(super) fn into_parts(self) -> (AdmittedLayout, BTreeMap<ChunkId, Box<[u8]>>) {
+    pub(super) fn into_parts(self) -> (AdmittedLayout, StagedChunks) {
         (self.layout, self.chunks)
     }
 }
@@ -103,14 +102,14 @@ fn validate_pending_chunks(
     store: &ReferenceStore,
 ) -> Result<usize, PublishError> {
     let mut attempted = store.materialized_bytes;
-    for (identity, bytes) in &staged.chunks {
+    staged.chunks.try_for_each(|identity, bytes| {
         if let Some(existing) = store.chunks.get(identity) {
             if existing != bytes.as_ref() {
                 return Err(PublishError::ConflictingChunk {
                     identity: *identity,
                 });
             }
-            continue;
+            return Ok(());
         }
         attempted =
             attempted
@@ -119,7 +118,8 @@ fn validate_pending_chunks(
                     capacity: store.capacity.get(),
                     attempted: usize::MAX,
                 })?;
-    }
+        Ok(())
+    })?;
     if attempted > store.capacity.get() {
         return Err(PublishError::CapacityExceeded {
             capacity: store.capacity.get(),
@@ -173,8 +173,7 @@ fn validate_layout_index(
 ) -> Result<(), PublishError> {
     let indexed = store
         .blob_layouts
-        .get(&staged.target())
-        .is_some_and(|layouts| layouts.contains(&staged.layout_id));
+        .contains(staged.target(), staged.layout_id);
     match (existing, indexed) {
         (Some(_layout), false) => Err(PublishError::CommittedLayoutIndexMissing {
             layout: staged.layout_id,

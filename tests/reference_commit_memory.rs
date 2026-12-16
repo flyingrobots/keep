@@ -5,9 +5,10 @@
 //! Before #449 the commit moved every staged chunk into a second map and
 //! freed the staging map, so for a moment it held two copies of the
 //! per-unique-chunk index and allocated one new map entry per unique chunk.
-//! The store now adopts the staged map as one generation of its chunk index
-//! (`src/adapters/reference/chunk_index.rs`), and this law observes that the
-//! commit's allocation no longer depends on the unique chunk count.
+//! Staging now builds its chunk set from individually boxed tree nodes and
+//! commit moves those nodes into the store's index without allocating
+//! (`src/adapters/reference/chunk_index.rs`, #459), and this law observes
+//! that the commit's allocation no longer depends on the unique chunk count.
 //!
 //! Oracle (class 1, specified): the acceptance of flyingrobots/keep#449 sets
 //! the sizes (16, 64 and 256 MiB of unique deterministic bytes, which chunk to
@@ -44,13 +45,13 @@ const CASES: [(usize, usize); 3] = [
 
 /// The most one commit into an empty store may allocate, in bytes.
 ///
-/// Oracle: adoption allocates one generation box for the staged map, one
-/// leaf node of the layout map and one leaf node each of the blob index and
-/// its layout set; none of those depends on the chunk count. Measured on
+/// Oracle: commit moves the staged chunk nodes without allocating, then
+/// allocates one leaf node of the layout map and one node in each direction
+/// of the blob index; none of those depends on the chunk count. Measured on
 /// 2026-12-16 (debug and release, Apple M1 Pro) the commit allocated
-/// 2,808 bytes at every size; before adoption it allocated 24,280, 91,224 and
-/// 356,472 bytes. The bound is 4,096 bytes:
-/// about one and a half times the measurement, and far below the 24,280
+/// 1,808 bytes at every size (2,808 with the interim #449 generation chain);
+/// before #449 it allocated 24,280, 91,224 and 356,472 bytes. The bound is
+/// 4,096 bytes: above both measurements, and far below the 24,280
 /// bytes of the smallest case before adoption, so a commit that rebuilds the
 /// chunk index entry by entry fails it at every size, as does one whose
 /// allocation grows with the chunk count.

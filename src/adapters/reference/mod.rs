@@ -12,6 +12,7 @@
 //! before it moved here. Using one would be a deliberate change that needs review,
 //! not a consequence of where the module lives.
 
+mod blob_layout_index;
 mod capacity;
 mod chunk_index;
 mod chunk_source;
@@ -20,6 +21,9 @@ mod ingestion;
 mod ingestion_error;
 #[cfg(test)]
 mod layout_selection_law_tests;
+#[cfg(test)]
+mod lookup_cost_law_tests;
+mod ordered_node_tree;
 #[cfg(test)]
 mod pipeline_law_tests;
 mod port;

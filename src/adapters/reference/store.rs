@@ -1,12 +1,13 @@
 //! Visible state of the non-durable reference adapter.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 use std::cell::RefCell;
 
 use crate::{AdmittedLayout, BlobId, ChunkId, LayoutId};
 
+use super::blob_layout_index::BlobLayoutIndex;
 use super::chunk_index::ReferenceChunkIndex;
 use super::{PublishError, PublishedBlob, ReferenceStoreCapacity, StagedBlob};
 
@@ -43,7 +44,7 @@ pub struct ReferenceStore {
     pub(super) capacity: ReferenceStoreCapacity,
     pub(super) chunks: ReferenceChunkIndex,
     pub(super) layouts: BTreeMap<LayoutId, AdmittedLayout>,
-    pub(super) blob_layouts: BTreeMap<BlobId, BTreeSet<LayoutId>>,
+    pub(super) blob_layouts: BlobLayoutIndex,
     pub(super) materialized_bytes: usize,
     #[cfg(test)]
     pub(super) observed_chunk_reads: RefCell<Vec<ChunkId>>,
@@ -59,7 +60,7 @@ impl ReferenceStore {
             capacity,
             chunks: ReferenceChunkIndex::new(),
             layouts: BTreeMap::new(),
-            blob_layouts: BTreeMap::new(),
+            blob_layouts: BlobLayoutIndex::new(),
             materialized_bytes: 0,
             #[cfg(test)]
             observed_chunk_reads: RefCell::new(Vec::new()),
@@ -73,27 +74,21 @@ impl ReferenceStore {
     /// Presence is not retention or durability.
     #[must_use]
     pub fn contains_blob(&self, target: BlobId) -> bool {
-        self.blob_layouts
-            .get(&target)
-            .is_some_and(|layouts| !layouts.is_empty())
+        self.blob_layouts.first_layout(target).is_some()
     }
 
     pub(super) fn publish(&mut self, staged: StagedBlob) -> Result<PublishedBlob, PublishError> {
         let materialized_bytes = staged.validate_for(self)?;
         let target = staged.target();
         let layout_id = staged.layout_id();
-        let (layout, mut chunks) = staged.into_parts();
+        let (layout, chunks) = staged.into_parts();
         // Validation compared every already-held identity equal byte for byte,
-        // so dropping them only frees memory and keeps each identity in one
-        // generation. Adoption then links the remaining map in whole.
-        chunks.retain(|identity, _bytes| !self.chunks.contains(identity));
+        // so adoption drops those staged nodes and moves the rest, allocating
+        // nothing per chunk.
         self.chunks.adopt(chunks);
         self.materialized_bytes = materialized_bytes;
         self.layouts.entry(layout_id).or_insert(layout);
-        self.blob_layouts
-            .entry(target)
-            .or_default()
-            .insert(layout_id);
+        self.blob_layouts.insert(target, layout_id);
         Ok(PublishedBlob::new(target, layout_id))
     }
 
@@ -102,16 +97,11 @@ impl ReferenceStore {
     }
 
     pub(super) fn first_layout_id(&self, target: BlobId) -> Option<LayoutId> {
-        self.blob_layouts
-            .get(&target)
-            .and_then(BTreeSet::first)
-            .copied()
+        self.blob_layouts.first_layout(target)
     }
 
     pub(super) fn first_other_index(&self, layout: LayoutId, expected: BlobId) -> Option<BlobId> {
-        self.blob_layouts.iter().find_map(|(target, layouts)| {
-            (*target != expected && layouts.contains(&layout)).then_some(*target)
-        })
+        self.blob_layouts.first_other_blob(layout, expected)
     }
 
     pub(super) fn chunk(&self, identity: ChunkId) -> Option<&[u8]> {
