@@ -5,22 +5,33 @@ yanked = "deny"
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+skip = [
+  # `fs-set-times` 0.20.4, the latest release, requires `io-lifetimes` ^2 and is
+  # pulled by `cap-primitives` 4.0.3; `cap-primitives`, `cap-std`, `cap-fs-ext`
+  # and `io-extras` 0.19.1 require `io-lifetimes` ^3 (3.0.2). Both workspaces
+  # carry both versions until `fs-set-times` moves to `io-lifetimes` 3.
+  { crate = "io-lifetimes@2.0.4", reason = "fs-set-times 0.20.4 requires io-lifetimes ^2; the cap-std family requires ^3" },
+]
 
 [licenses]
 confidence-threshold = 0.93
+# The main workspace and the fuzz workspace share this policy, so an exception
+# that only one of them reaches is unmatched in the other: `foldhash` reaches
+# only `xtask`, and `libfuzzer-sys` only the fuzz workspace. Every exception
+# names an exact version, so a version change still fails the license check.
+unused-license-exception = "allow"
 allow = [
   "Apache-2.0",
 ]
 exceptions = [
   # `foldhash` reaches only `xtask`, through `yaml-rust2` -> `hashlink` -> `hashbrown`.
   { allow = ["Zlib"], crate = "foldhash@0.2.0" },
-  # `libfuzzer-sys` is admitted only by the separate fuzz workspace; the workspace
-  # check reports this exception as not encountered, which is expected.
+  # `libfuzzer-sys` is admitted only by the separate fuzz workspace.
   { allow = ["Apache-2.0", "MIT", "NCSA"], crate = "libfuzzer-sys@0.4.13" },
   # `memchr` is activated by fuzz-only repository JSON validation.
   { allow = ["MIT"], crate = "memchr@2.8.3" },
   # `winx` is a required transitive dependency of locked `cap-primitives` 4.0.3.
-  { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "winx@0.36.4" },
+  { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "winx@0.36.5" },
   # `zmij` is activated by fuzz-only repository JSON validation.
   { allow = ["MIT"], crate = "zmij@1.0.23" },
 ]
