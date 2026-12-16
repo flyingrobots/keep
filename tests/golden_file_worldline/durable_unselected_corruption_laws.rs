@@ -8,8 +8,9 @@
 //! (`catalog_restart_segments.rs`, `segment_identity_index.rs`) and admission
 //! hashes each chunk payload against its identity (`segment_record_admission.rs`),
 //! so a pin refuses before any read selects a chunk.
-//! Observed: the pin refuses with the exact record coordinates; blob A, whose
-//! bytes are intact, is never read. A raw flip is a checksum refusal; a payload
+//! Observed: the pin refuses with the exact record coordinates, and a read of
+//! blob A, whose bytes are intact, refuses with the same refusal and writes no
+//! byte. A raw flip is a checksum refusal; a payload
 //! rewritten under a recomputed checksum is a chunk identity refusal.
 //! With chunk admission disabled the pin still refuses, at the segment seal's
 //! digest; that backstop is not what these laws assert.
@@ -45,6 +46,17 @@ const CHECKSUM: usize = 32;
 enum Placement {
     AlteredFirst,
     AlteredLast,
+}
+
+impl Placement {
+    /// The record index blob B's chunk must occupy. Each blob writes its chunk
+    /// record and then its layout record, so a chunk staged second sits at 2.
+    const fn record_index(self) -> u32 {
+        match self {
+            Self::AlteredFirst => 0,
+            Self::AlteredLast => 2,
+        }
+    }
 }
 
 /// Blob B's chunk record located in the sealed segment file.
@@ -85,10 +97,11 @@ fn locate(name: &str, placement: Placement) -> TestResult<Located> {
         return Err("blob B must be one chunk".into());
     };
     let chunk = span.id();
-    let segment = fs::read_dir(sandbox.path().join("segments"))?
-        .next()
-        .ok_or("segment absent")??
-        .path();
+    let mut segments = fs::read_dir(sandbox.path().join("segments"))?;
+    let segment = segments.next().ok_or("segment absent")??.path();
+    if segments.next().is_some() {
+        return Err("the store must hold exactly one segment file".into());
+    }
     let bytes = fs::read(&segment)?;
     let mut offset = SEGMENT_HEADER;
     for record_index in 0_u32..4 {
@@ -96,6 +109,12 @@ fn locate(name: &str, placement: Placement) -> TestResult<Located> {
         let header = SegmentRecordHeader::decode(bytes.get(offset..end).ok_or("header absent")?)?;
         let payload_length = usize::try_from(header.payload_length().get())?;
         if header.identity() == SegmentRecordIdentity::Chunk(chunk) {
+            if record_index != placement.record_index() {
+                let expected = placement.record_index();
+                return Err(
+                    format!("blob B's chunk is record {record_index}, not {expected}").into(),
+                );
+            }
             return Ok(Located {
                 sandbox,
                 segment,
