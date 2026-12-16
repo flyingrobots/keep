@@ -9,6 +9,7 @@ after its public API and format compatibility policies are established.
 ## [Unreleased]
 
 - Read capability evidence outside block comments. The capability-evidence check accepted a law whose `mod` or `#[path]` declaration, or whose `#[test]` function, sat inside a `/* ... */` comment, so a required capability kept evidence after its law stopped compiling. Both scanners now read a view of the file with block comments blanked: comments nest, newlines are kept, and `/*` inside a `//` comment, an ordinary or raw string, or a character literal opens nothing. An unterminated comment blanks the rest of the file, which can only refuse (#361, review of #418).
+
 - Read capability evidence outside string and character literals. A law file whose string fixture held `#[test]` followed by `fn <law>(`, or a test crate whose fixture held a `mod` line, still counted as evidence after the real test or declaration was gone. The scanners now read a code-only view in which literal contents are blanked as well, with every line kept at its source width. A `#[path]` value is located in that view and read from the same characters of the source (Codex review of #418).
 
 - Say "numbered ADR with a descriptive slug" wherever the contribution guide, the pull request template and the documentation standards said "slugged ADR". The filename rule in `docs/adr/README.md` already required `NNNN-descriptive-slug.md`; the older wording could be read as permitting a slug with no number. Wording only.

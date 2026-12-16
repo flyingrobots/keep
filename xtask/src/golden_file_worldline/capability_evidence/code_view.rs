@@ -6,8 +6,11 @@
 //! test fixture holding `#[test]\nfn law()` defines no test. So the scanners
 //! read this view, where block-comment characters and literal contents each
 //! become one space. Delimiters, `//` line comments and every newline are
-//! kept, so the view has the same lines, and the same characters per line, as
-//! the source. A caller that needs a literal's value, such as a `#[path]`
+//! kept, so the view has the same lines as the source and each character sits
+//! at the same position in its line. The one difference is at a line's end: a
+//! CRLF line that ends inside a literal or comment keeps its `\r` as a space,
+//! which `str::lines` does not strip, so that view line is one character
+//! longer. A caller that needs a literal's value, such as a `#[path]`
 //! attribute, finds it in the view and reads the same characters from the
 //! source. Block comments nest, as they do in Rust.
 //!
@@ -272,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn the_view_keeps_every_line_at_its_source_width() {
+    fn the_view_keeps_every_line_at_its_source_width_without_crlf() {
         let source = "/* é */ #[path = \"dé.rs\"]\nlet c = 'é'; // ünïcode\n";
         let widths =
             |text: &str| -> Vec<usize> { text.lines().map(|line| line.chars().count()).collect() };
