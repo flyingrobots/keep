@@ -16,6 +16,7 @@ mod policy_digest;
 mod policy_input_mutation;
 mod register_agreement;
 mod schema_agreement;
+mod schema_constraints;
 mod stability;
 mod text_alphabet;
 

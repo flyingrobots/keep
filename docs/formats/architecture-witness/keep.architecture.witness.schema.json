@@ -2,11 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://flyingrobots.dev/keep/schemas/keep.architecture.witness/1.0.0",
   "title": "Keep Architecture Witness",
-  "description": "What one run of Keep's import-direction check examined: the checked commit, the policy it was held to, the mechanism that held it, and what that mechanism found. The record is the line's value; its bytes follow the canonical JSON profile keep.architecture.witness.json/v1. Every maxLength here counts characters, as JSON Schema defines it, while the Keep decoder bounds the same fields in UTF-8 bytes; the decoder governs, so a string of non-ASCII characters can satisfy this schema and still be refused. This schema is documentation: the format page and the decoder define the record.",
+  "description": "What one run of Keep's import-direction check examined: the checked commit, the policy it was held to, the mechanism that held it, and what that mechanism found. The record is the line's value; its bytes follow the canonical JSON profile keep.architecture.witness.json/v1. Every maxLength here counts characters, as JSON Schema defines it, while the Keep decoder bounds the same fields in UTF-8 bytes; the decoder governs, so a string of non-ASCII characters can satisfy this schema and still be refused. The format page and the decoder define the record; documentation CI validates the golden witnesses against this schema, inside Parley-vous result lines, with a pinned JSON Schema Draft 2020-12 validator.",
   "type": "object",
   "required": ["event", "t", "seq", "run", "value", "_schema"],
   "properties": {
     "event": { "const": "result" },
+    "t": { "description": "Owned by Parley-vous (specification v0.3, section 1.3). Keep does not constrain it." },
+    "seq": { "description": "Owned by Parley-vous (specification v0.3, section 1.3). Keep does not constrain it." },
+    "run": { "description": "Owned by Parley-vous (specification v0.3, section 1.3). Keep does not constrain it." },
     "_schema": {
       "type": "object",
       "required": ["id", "version"],

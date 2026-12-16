@@ -4,7 +4,7 @@ use super::witness_error::{WitnessError, WitnessField};
 use super::witness_text;
 
 /// The admitted lengths of a commit name: SHA-1 and SHA-256 in hexadecimal.
-const COMMIT_HEX_LENGTHS: [usize; 2] = [40, 64];
+pub(super) const COMMIT_HEX_LENGTHS: [usize; 2] = [40, 64];
 
 /// Whether the checked tree was exactly the named commit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -4,7 +4,7 @@ use super::witness_error::{WitnessError, WitnessField};
 use super::witness_text;
 
 /// The digest's length in lowercase hexadecimal digits.
-const DIGEST_HEX_LENGTH: usize = 64;
+pub(super) const DIGEST_HEX_LENGTH: usize = 64;
 
 /// The BLAKE3 digest of a policy's canonical preimage.
 ///

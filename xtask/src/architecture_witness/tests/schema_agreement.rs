@@ -1,8 +1,10 @@
 //! Structural laws that hold the published JSON Schema to the decoder.
 //!
-//! No JSON Schema validator runs anywhere in this repository. These laws
-//! compare names and vocabularies only: every member the decoder admits is
-//! declared and required by the schema, and the schema declares no other.
+//! These laws compare names and vocabularies: every member the decoder
+//! admits is declared and required by the schema, and the schema declares no
+//! other. `schema_constraints.rs` compares every other keyword with the
+//! decoder's constants, and the documentation-integrity check validates
+//! result lines against the schema with a pinned Draft 2020-12 validator.
 
 use serde_json::Value;
 
