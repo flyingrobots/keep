@@ -88,7 +88,7 @@ destination holds its own staging scratch.
 - `benches/transfer_pipeline.rs` (`cargo bench --bench transfer_pipeline`)
   times read-to-write and copy-to-write through the pipeline against the
   caller-owned copy loop at 1 MiB and 4 MiB. [The CPU
-  criterion](#the-cpu-criterion-not-demonstrated-and-not-pursued) records
+  criterion](#the-cpu-criterion-measured-no-improvement-claimed) records
   what it measured.
 
 ## Allocation does not grow with the blob
@@ -157,28 +157,53 @@ The copies and kept allocations were made opaque to the optimizer with
 `std::hint::black_box`: in a release build it removes a segment copy that
 nothing observes, and such a build really allocates nothing.
 
-## The CPU criterion: not demonstrated and not pursued
+## The CPU criterion: measured, no improvement claimed
 
-The task's acceptance asked for a benchmark showing lower CPU and lower
-allocation than a caller-owned copy loop. Lower allocation is shown above.
-Lower CPU is not, and I do not claim it.
+The task's acceptance asked for a benchmark showing lower CPU and lower allocation than a caller-owned copy loop. Lower allocation is shown above. Under the owner's ruling on #72 ({{RULING_LINK}}), the allocation and retention laws are what close the task. Timing measurements are mandatory evidence, but they decide nothing on their own: no CPU improvement is claimed as a property of the pipeline. A reproducible regression goes to the owner to adjudicate, and an inconclusive result is reported as inconclusive and does not by itself block closure. A median that falls between the other path's fastest and slowest sample is not an acceptance rule. Both paths authenticate every byte; the pipeline removes a buffer, not that work.
 
-What was measured: on the closed #107 branch (`1dbbf7f`; 2026-09-30, divan,
-100 samples, authoring machine; not re-measured since), read-to-write
-medians were 5.96 ms against 6.54 ms at 1 MiB and 26.33 ms against 26.66 ms
-at 4 MiB; copy-to-write medians were 7.74 ms against 7.90 ms at 1 MiB and
-32.38 ms against 31.76 ms at 4 MiB. The differences are within the run's
-noise, and at 4 MiB copy-to-write the pipeline was the slower of the two.
-Both paths authenticate every byte; the pipeline removes a buffer, not
-that work.
+### How it is measured
 
-The criterion is therefore amended to "no worse than noise on CPU; less
-allocation, independent of blob size". That resolution is recorded on the
-task in [flyingrobots/keep#72
-(comment)](https://github.com/flyingrobots/keep/issues/72#issuecomment-7440963966).
-The size-independent allocation
-bounds are the evidence for the pipeline's benefit. The benchmark stays so
-that a later change can be compared against the copy loop.
+The ruling fixes the shape of the measurement. It is five controlled runs, each against a same-run baseline, at 1 MiB and 4 MiB for both operations. Read-to-write (`transfer_layout` into a `WriteSink`) is compared against reconstructing into a caller-owned buffer and writing it. Copy-to-write (`copy_layout`) is compared against reconstructing into a caller-owned buffer and staging it. `keep-transfer-pipeline-samples` (`benchmark/src/bin/transfer_pipeline_samples.rs`) runs the four workloads of `benches/transfer_pipeline.rs` on the same deterministic inputs. Each comparison publishes its input once, runs untimed warmup pairs, then times pairs: the run's lead path first and the other path second. `scripts/transfer_pipeline_samples.sh` performs the five runs. Runs 1, 3 and 5 put the pipeline first, and runs 2 and 4 put the copy loop first. The script records the commit, machine, CPU, OS, toolchain, power state and host load. Every timed iteration checks its output (the delivered length, or the published `BlobId`), and a mismatch refuses the run.
+
+Each sample records two clocks over the same interval, and they are reported separately:
+
+- **Elapsed** is wall-clock time from `Instant`.
+- **Process CPU** is the process CPU clock (`CLOCK_PROCESS_CPUTIME_ID`, user plus system), read through `cpu-time`. The harness runs one thread, so this is the workload's CPU time.
+
+`/usr/bin/time -l` also wraps each whole run. That figure includes setup and both paths, so it is a cross-check and is not attributed to either path.
+
+Percentiles are exact nearest-rank values. For `n` samples sorted ascending, percentile `p` is the sample at rank `ceil(p × n / 100)`, and the maximum is the largest sample. Nothing is interpolated.
+
+### Results
+
+The runs were at commit `d3eb21fe`, 2026-12-16 06:52–06:59 UTC. The host was a MacBookPro18,3 (Apple M1 Pro, 8 performance and 2 efficiency cores, 16 GiB) on macOS 26.7.3, with `rustc 1.96.0` in the release profile. It ran on AC power with low-power mode off and no thermal warning, and nothing else was compiling. It was not idle: load averages were 2.6 to 3.8. Each run took 500 pairs per comparison after 20 warmup pairs. Each cell below is the lowest and highest value of that percentile across the five runs, in milliseconds. The per-run values, the environment and the calibration are in the [evidence record](../../audits/pr-landing-evidence/316/README.md).
+
+| Operation | Size | Path | Clock | p50 | p90 | p99 | Maximum |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Read-to-write | 1 MiB | Pipeline | Elapsed | 5.97–6.22 | 6.00–6.33 | 6.17–6.61 | 6.39–9.43 |
+| Read-to-write | 1 MiB | Copy loop | Elapsed | 6.07–6.29 | 6.12–6.38 | 6.28–6.98 | 6.53–15.70 |
+| Read-to-write | 1 MiB | Pipeline | Process CPU | 5.97–6.22 | 6.00–6.30 | 6.17–6.46 | 6.38–6.75 |
+| Read-to-write | 1 MiB | Copy loop | Process CPU | 6.07–6.29 | 6.12–6.38 | 6.26–6.56 | 6.51–8.88 |
+| Read-to-write | 4 MiB | Pipeline | Elapsed | 23.91–24.81 | 24.03–25.24 | 24.63–26.19 | 25.57–47.81 |
+| Read-to-write | 4 MiB | Copy loop | Elapsed | 24.45–25.14 | 24.53–25.58 | 24.92–26.48 | 26.67–40.35 |
+| Read-to-write | 4 MiB | Pipeline | Process CPU | 23.91–24.72 | 24.03–25.13 | 24.63–25.83 | 25.58–32.84 |
+| Read-to-write | 4 MiB | Copy loop | Process CPU | 24.45–25.04 | 24.53–25.44 | 24.92–26.23 | 26.30–30.53 |
+| Copy-to-write | 1 MiB | Pipeline | Elapsed | 7.35–7.73 | 7.38–7.96 | 7.60–9.11 | 7.66–18.52 |
+| Copy-to-write | 1 MiB | Copy loop | Elapsed | 12.17–12.73 | 12.22–13.08 | 12.55–14.32 | 12.61–31.54 |
+| Copy-to-write | 1 MiB | Pipeline | Process CPU | 7.36–7.71 | 7.39–7.91 | 7.59–8.34 | 7.66–14.90 |
+| Copy-to-write | 1 MiB | Copy loop | Process CPU | 12.17–12.71 | 12.22–12.98 | 12.50–13.58 | 12.61–18.40 |
+| Copy-to-write | 4 MiB | Pipeline | Elapsed | 29.45–30.35 | 30.64–30.94 | 31.20–33.20 | 31.91–53.04 |
+| Copy-to-write | 4 MiB | Copy loop | Elapsed | 48.80–50.09 | 50.59–51.20 | 51.25–53.23 | 52.48–82.79 |
+| Copy-to-write | 4 MiB | Pipeline | Process CPU | 29.45–30.33 | 30.58–30.92 | 31.17–31.69 | 31.33–42.50 |
+| Copy-to-write | 4 MiB | Copy loop | Process CPU | 48.80–50.07 | 50.50–51.14 | 51.23–52.38 | 52.01–61.24 |
+
+### Reading
+
+No regression was observed. In each of the five runs, at both sizes and on both clocks, the pipeline's p50, p90 and p99 were at or below the same run's copy loop. Read-to-write's p50 was 0.9% to 2.2% lower. Copy-to-write's p50 was 39.3% to 39.7% lower. The maxima are noisy on both paths, with single spikes of up to 83 ms. In runs 3 and 4 the pipeline's read-to-write maximum was the higher of the two. Elapsed and process CPU agree closely, as expected for a single thread. These figures describe this host and commit. They are not a claimed property of the pipeline.
+
+The calibration ran single runs of a build in which `WriteSink::apply` hashes part of every segment again. When it hashes a quarter of each segment, the harness reports the pipeline's read-to-write p50, p90 and p99 3.1% to 6.3% above the copy loop at both sizes, against 0.8% to 1.6% below in the unchanged build. When it hashes a sixteenth, the result is mixed. So differences of a few percent are resolved on this host, and read-to-write's 1–2% is near the edge of that resolution. Copy-to-write's gap is far outside it. The gap is on the copy loop's side. Staging from its buffer costs about as much again as reconstructing the buffer: about 12.4 ms in all, against about 6.1 ms to reconstruct and write. Why that staging costs more than the pipeline's staging through its verifying reader was not investigated. The earlier divan figure for that copy loop, 7.90 ms at 1 MiB on the closed #107 branch (`1dbbf7f`, 2026-09-30), does not reproduce: the same commit measures 12.33 ms on this host. Why the September run recorded 7.90 ms was not determined; its host and conditions were not recorded.
+
+Not measured: hosts other than this one, sizes other than 1 MiB and 4 MiB, and confidence intervals. The harness binary links `allocation-counter`'s counting global allocator, as every `keep-benchmark` binary does. Divan, which does not link it, agrees with the harness within about 4%. The benchmark and the sampling harness stay, so a later change can be compared against the copy loop.
 
 ## Still owed
 

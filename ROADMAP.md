@@ -1573,12 +1573,19 @@ error precision.
   less allocation than a caller-owned copy loop) and
   `tests/transfer_pipeline_allocation_bound.rs` (the same at 1, 4 and
   16 MiB, with copy-to-write's transient allocation under one bound);
-  benchmark `benches/transfer_pipeline.rs`; page
-  `docs/architecture/content-store/pipeline.md`. The acceptance
-  criterion's "lower CPU" is resolved as not demonstrated and is not
-  pursued: the benchmark's medians are within noise, so the criterion is
-  amended to "no worse than noise on CPU; less allocation, independent of
-  blob size", and the page records the measurements. Out of this task and
+  benchmark `benches/transfer_pipeline.rs`; sampling harness
+  `benchmark/src/bin/transfer_pipeline_samples.rs` with runner
+  `scripts/transfer_pipeline_samples.sh`; page
+  `docs/architecture/content-store/pipeline.md`; evidence
+  `docs/audits/pr-landing-evidence/316/`. The acceptance criterion's
+  "lower CPU" is not claimed. Under the owner's ruling on #72, the
+  allocation and retention laws are the closure criteria. Timing is
+  mandatory evidence: five runs, each with a same-run copy-loop baseline
+  and an alternating lead path, report p50, p90, p99 and maximum of
+  elapsed and process CPU time at 1 and 4 MiB for both operations. A
+  reproducible regression goes to the owner, and an inconclusive result
+  does not by itself block closure. At `d3eb21fe` on an Apple M1 Pro, no
+  regression was observed. Out of this task and
   tracked elsewhere: the profile mismatch edge (one profile is
   registered), a durable destination (#82), the Worldline copy (#126),
   and multi-threaded pipelines (bounded-memory proof first).
