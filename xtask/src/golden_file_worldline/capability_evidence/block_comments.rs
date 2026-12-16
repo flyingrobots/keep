@@ -155,10 +155,13 @@ fn closes_raw_string(chars: &Peekable<Chars<'_>>, hashes: usize) -> bool {
 fn copy_char_literal(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
     let mut look = chars.clone().take(MAX_CHAR_ESCAPE.saturating_add(1));
     let length = match look.next() {
-        Some('\\') => look
-            .take(MAX_CHAR_ESCAPE)
-            .position(|next| next == '\'')
-            .and_then(|closing| closing.checked_add(2)),
+        // Skip the escaped character itself, so `'\''` closes at the second
+        // quote, not at the escaped one.
+        Some('\\') => look.next().and_then(|_| {
+            look.take(MAX_CHAR_ESCAPE)
+                .position(|next| next == '\'')
+                .and_then(|closing| closing.checked_add(3))
+        }),
         Some(_) if look.next() == Some('\'') => Some(2),
         _ => None,
     };
@@ -222,5 +225,7 @@ mod tests {
             "fn f<'a>(x: &'a str) { let q = '\\''; }\n"
         ));
         assert!(hides_commented_law("let q = b'\"';\n"));
+        assert!(hides_commented_law("let q = ['\\'','\"'];\n"));
+        assert!(hides_commented_law("let q = ['\\\\', '\"'];\n"));
     }
 }
