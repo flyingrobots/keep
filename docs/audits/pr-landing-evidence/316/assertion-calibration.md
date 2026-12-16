@@ -1,6 +1,6 @@
 # PR 316 assertion calibration ledger (#72)
 
-This ledger records that each new load-bearing assertion in this pull request ran and failed for its intended reason, as Testing Standards §4 requires. It covers the 29 new test functions: allocation and retention (4), distribution and percentiles (5), scheduling and settings (2), TSV output and summaries (3), sample admission and reproduction (13), and the fuzz facade (2). It also covers the `transfer_samples` fuzz target's three oracles and one amended fuzz-registry law. A compilation failure is not calibration evidence. The tests at `efe1313c` do not compile, and that failure is not counted here.
+This ledger records that each new load-bearing assertion in this pull request ran and failed for its intended reason, as Testing Standards §4 requires. It covers the 30 new test functions: allocation and retention (4), distribution and percentiles (5), scheduling and settings (2), TSV output and summaries (3), sample admission and reproduction (14), and the fuzz facade (2). It also covers the `transfer_samples` fuzz target's three oracles and one amended fuzz-registry law. A compilation failure is not calibration evidence. The tests at `efe1313c` do not compile, and that failure is not counted here.
 
 ## Method
 
@@ -14,7 +14,7 @@ Every mutation was a deliberate, uncommitted change to the code or data under te
 | --- | --- | --- |
 | `keep-benchmark` | `cargo test -q -p keep-benchmark --locked --lib <test>` | Debug |
 | Allocation laws (`97013f75`) | `cargo test --locked --test transfer_pipeline_allocation_bound` | Debug and release |
-| Copy-loop control (`3b3bc924`) | Not recorded in the receipt | Not recorded in the receipt |
+| Copy-loop control (`3b3bc924`; re-run on `5f69f17a`, rustc 1.96.0) | `cargo test --locked --test transfer_pipeline_allocation_bound a_caller_owned`, with and without `--release` | Debug and release |
 
 **Restored GREEN.** After each batch, the scratch worktree was clean and `cargo test -p keep-benchmark` passed 40 of 40. The working tree at `8389baac` was restored and its SHA-256 re-verified. The allocation laws passed in debug and release at `8389baac`, and nothing they cover has changed since.
 
@@ -26,10 +26,10 @@ Every mutation was a deliberate, uncommitted change to the code or data under te
 | Same (nothing allocated, during or after) | `97013f75` | The transfer keeps 64 bytes per segment; separately, it copies each segment | "read-to-write allocated at these (blob bytes, allocated bytes)" `[(1048576, 896), (4194304, 3648), (16777216, 14144)]`; the copy allocated the blob's length at each size |
 | `copy_to_write_holds_its_transient_allocation_under_one_bound_at_any_blob_size` | `97013f75` | The copy holds one extra maximum chunk; separately, it buffers the blob and then frees it | "exceeded the 393216-byte bound" `[(1048576, 521736), (4194304, 521776), (16777216, 521640)]`; for the buffer, `[(1048576, 2356744), …, (16777216, 33813928)]` |
 | `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_any_blob_size` | `97013f75` | The copy keeps 64 bytes per read; separately, it keeps a whole-blob copy | Retained `(1048576, 1062640, 1056768)`, `(4194304, 4239984, 4214784)` and `(16777216, 16951048, 16846848)`; the kept copy retained 2,102,448 / 8,399,472 / 33,589,320 |
-| `a_caller_owned_copy_loop_holds_the_whole_blob_at_every_blob_size` | `3b3bc924` | The control was routed through `copy_layout` instead of an owned buffer | "the copy loop held 259592 transient bytes moving 1048576 bytes" |
+| `a_caller_owned_copy_loop_holds_the_whole_blob_at_every_blob_size` | `3b3bc924`; re-run on `5f69f17a` | The control was routed through `copy_layout` instead of an owned buffer | "the copy loop held 259592 transient bytes moving 1048576 bytes". Re-run in debug and in release: line 242, the same message in both, with `AllocationInfo { …, bytes_current: 1053872, bytes_max: 1313464 }`; restored, the four laws passed in both profiles |
 | `percentiles_are_nearest_rank_samples_of_one_hundred_values` | `fec7876a` | P1: nearest-rank index one too high (`checked_add(99)` became `checked_add(100)`) | Got `{p50: 51, p90: 91, p99: 100}`, expected `{50, 90, 99}` |
 | `percentile_rank_rounds_up_rather_than_interpolating` | `fec7876a` | P2: floor instead of ceiling (`checked_add(0)`) | Got `{p50: 300, p90: 600, p99: 600}`, expected `{400, 700, 700}` |
-| `one_sample_is_every_percentile` (act refusal; the value assertion is equivalent for every in-bounds selection at n = 1, so it does not execute under this mutation) | `fec7876a` | P2 | Returned `Err(Percentile { … cannot combine 50 and 100 })`. A floor rank underflows at n = 1, and that refusal is the defect this test guards. The value assertion cannot tell apart in-bounds selections at n = 1, because each one returns the only sample. |
+| `one_sample_is_every_percentile` (value assertion) | `5f69f17a` | The summary reported `p90 + 1`, a value that is not a sample | Line 49: `left: Distribution { p50: 42, p90: 43, p99: 42, maximum: 42 }`, `right: … p90: 42 …`. Earlier, at `fec7876a`, mutation P2 made the act refuse with `Err(Percentile { … cannot combine 50 and 100 })` before the assertion ran; that refusal is also a defect this test guards |
 | `the_maximum_is_the_largest_sample_beyond_p99` (p99 = 198) | `fec7876a` | P1 | Got 199, expected 198 |
 | Same (maximum is the largest sample) | `fec7876a` | D1: maximum taken as `p99.min(maximum)` | Got 198, expected `u128::MAX` |
 | `an_empty_distribution_is_refused` | `fec7876a` | D2: the empty-input refusal removed | The `matches!(…, Err(EmptyDistribution))` assertion failed |
@@ -98,6 +98,15 @@ These rows calibrate the assertions added for the two review threads, in `b1a240
 
 The facade laws' first RED was a compilation failure, because the function did not exist yet. It is not counted; the mutations above are the evidence.
 
+## Review round: field slots, copy-loop profile, single-sample value
+
+These rows were recorded on `5f69f17a` and its fix, `23605872`, with rustc 1.96.0. Each mutation was made in the working tree, then restored from a copy. Restored GREEN: `cargo test -p keep-benchmark --locked` passed 44 of 44, and the allocation laws passed in debug and release.
+
+| Test (assertion) | Source | Mutation | Observed failure of the named assertion |
+| --- | --- | --- | --- |
+| `a_line_of_many_fields_is_refused_without_memory_per_field` (peak allocation) | `5f69f17a` (the unfixed parser, with the test added) | None: the unbounded field collection the review reported, observed RED before the fix | "admitting a 1000000-tab line held 26165889 bytes at its peak, above 4000000" |
+| Same (refused as `FieldCount` on line 2) | `23605872` | The eighth-field check removed | `Some(Err(MalformedSamples { line: 2, kind: Order }))` |
+
 ## Incidental assertions
 
 These assertions are not load-bearing for a claim and were not calibrated:
@@ -120,7 +129,7 @@ Both are kept as typed refusals instead of saturating arithmetic.
 
 | Class | Count |
 | --- | --- |
-| Load-bearing assertions recorded with the named assertion failing | 53 (5 allocation, 5 distribution, 5 scheduling and settings, 6 TSV output, 25 admission and reproduction, 3 fuzz facade, 1 fuzz registry, 3 fuzz oracles) |
-| Act refusal recorded; value assertion equivalent at n = 1, so not executed | 1 (`one_sample_is_every_percentile`) |
+| Load-bearing assertions recorded with the named assertion failing | 56 (5 allocation, 6 distribution, 5 scheduling and settings, 6 TSV output, 27 admission and reproduction, 3 fuzz facade, 1 fuzz registry, 3 fuzz oracles) |
+| Act refusal only, value assertion not executed | 0 (`one_sample_is_every_percentile` now fails its value assertion; its earlier act refusal is kept as a second observation) |
 | Incidental, not calibrated | 5 |
 | Uncalibratable, with a reason | 2 (no tests) |
