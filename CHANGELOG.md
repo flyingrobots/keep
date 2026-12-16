@@ -8,6 +8,8 @@ after its public API and format compatibility policies are established.
 
 ## [Unreleased]
 
+- Say "numbered ADR with a descriptive slug" wherever the contribution guide, the pull request template and the documentation standards said "slugged ADR". The filename rule in `docs/adr/README.md` already required `NNNN-descriptive-slug.md`; the older wording could be read as permitting a slug with no number. Wording only.
+
 - Move `blake3` from 1.8.7 to 1.8.9 in both the workspace and `fuzz` lockfiles (#387). Identity output is unchanged: the committed vectors and the independent `b3sum` cross-check are the evidence. The move brings in `constant_time_eq` 0.6.2, which compares bytes with its own inline assembly when a `blake3::Hash` is compared, and adds `rustversion` 1.0.23 as a build dependency. The renamed [BLAKE3 1.8.9 dependency admission](docs/dependencies/blake3-1.8.9.md) reviews both.
 
 - Pin `taiki-e/install-action` at v2.90.18 (#417) and `actions/setup-node` at v7.2.0 (#385) in CI, and move the workflow contract's reviewed pins and the [CI-installed tool record](docs/dependencies/ci-installed-tools.md) to the same commits.
