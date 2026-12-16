@@ -29,11 +29,19 @@ pub(super) fn deadline() -> Result<Instant, DurabilityCrashMatrixError> {
 
 /// Waits for the child to connect and signal readiness.
 ///
-/// The child is polled before each attempt, so an attempt made after the
-/// child has exited is final: whatever it queued has arrived. A child that
-/// exits without connecting is [`DurabilityCrashMatrixError::ChildExitedEarly`];
-/// one that connects and closes the connection is the read's end-of-file
-/// error.
+/// The child is polled before each accept, so an accept made after the child
+/// has exited is final: a connection it made has been queued. A child that
+/// exits without connecting is [`DurabilityCrashMatrixError::ChildExitedEarly`].
+///
+/// Once a connection is accepted, the child's exit decides nothing. The
+/// child's exit does not prove its end of the connection is closed: on Linux
+/// a concurrent spawn's child inherits that descriptor until its `exec`
+/// closes it, so the end-of-file can arrive after the exit is observed. The
+/// read therefore waits for the readiness byte or the end-of-file, until the
+/// deadline, and a connection closed without the byte is always the read's
+/// end-of-file error, whichever of the two the parent observes first. A
+/// process that keeps the connection open after the child exits ends the
+/// wait at the deadline.
 ///
 /// # Errors
 ///
@@ -58,7 +66,7 @@ fn wait_for_ready_with(
     loop {
         let exited = child_exited(child)?;
         match listener.accept() {
-            Ok((stream, _address)) => return read_ready(stream, child, idle),
+            Ok((stream, _address)) => return read_ready(stream, idle),
             Err(source) if source.kind() == io::ErrorKind::WouldBlock && exited => {
                 return Err(DurabilityCrashMatrixError::ChildExitedEarly);
             }
@@ -75,7 +83,6 @@ fn wait_for_ready_with(
 
 fn read_ready(
     mut stream: UnixStream,
-    child: &mut Child,
     mut idle: impl FnMut() -> Result<(), DurabilityCrashMatrixError>,
 ) -> Result<UnixStream, DurabilityCrashMatrixError> {
     stream
@@ -83,16 +90,12 @@ fn read_ready(
         .map_err(|source| DurabilityCrashMatrixError::io("configure child readiness", source))?;
     let mut signal = [0_u8; 1];
     loop {
-        let exited = child_exited(child)?;
         match stream.read_exact(&mut signal) {
             Ok(()) if signal == [READY] => return Ok(stream),
             Ok(()) => {
                 return Err(DurabilityCrashMatrixError::InvalidReadinessSignal {
                     observed: signal[0],
                 });
-            }
-            Err(source) if source.kind() == io::ErrorKind::WouldBlock && exited => {
-                return Err(DurabilityCrashMatrixError::ChildExitedEarly);
             }
             Err(source) if source.kind() == io::ErrorKind::WouldBlock => idle()?,
             Err(source) => {
