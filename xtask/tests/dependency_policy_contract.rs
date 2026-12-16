@@ -75,6 +75,33 @@ fn an_exception_absent_from_every_lockfile_is_reported_by_name() {
 }
 
 #[test]
+fn a_single_quoted_stale_exception_is_reported() {
+    let policy =
+        "[licenses]\nexceptions = [\n  { allow = ['MIT'], crate = 'left-pad@9.9.9' },\n]\n";
+
+    assert_eq!(stale_exceptions(policy, &[MEMCHR_LOCK]), ["left-pad@9.9.9"]);
+}
+
+#[test]
+fn a_stale_exception_sharing_a_line_with_another_is_reported() {
+    let policy = "[licenses]\nexceptions = [\n  { allow = [\"MIT\"], crate = \"memchr@2.8.3\" }, { allow = [\"MIT\"], crate = \"left-pad@9.9.9\" },\n]\n";
+
+    assert_eq!(stale_exceptions(policy, &[MEMCHR_LOCK]), ["left-pad@9.9.9"]);
+}
+
+#[test]
+fn a_skip_named_only_in_a_trailing_comment_admits_nothing() {
+    let policy = "[bans]\nskip = [] # crate = \"io-lifetimes@2.0.4\"\n";
+
+    assert!(!has_active_fragment(
+        policy,
+        r#"crate = "io-lifetimes@2.0.4""#
+    ));
+}
+
+const MEMCHR_LOCK: &str = "[[package]]\nname = \"memchr\"\nversion = \"2.8.3\"\n";
+
+#[test]
 fn a_commented_out_setting_does_not_count_as_policy() {
     let policy = "[licenses]\n# unused-license-exception = \"allow\"\n";
 
