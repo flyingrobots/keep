@@ -82,8 +82,8 @@ destination holds its own staging scratch.
   bytes; what copy-to-write leaves allocated is the blob plus a stated
   slack; and a caller-owned copy loop, measured the same way as the
   positive control, holds at least the whole blob at every size.
-  [Transient allocation does not grow with the
-  blob](#transient-allocation-does-not-grow-with-the-blob) gives the measurements
+  [Transient and retained
+  allocation](#transient-and-retained-allocation) gives the measurements
   and the bounds' derivation.
 - `benches/transfer_pipeline.rs` (`cargo bench --bench transfer_pipeline`)
   times read-to-write and copy-to-write through the pipeline against the
@@ -91,14 +91,14 @@ destination holds its own staging scratch.
   criterion](#the-cpu-criterion-measured-no-improvement-claimed) records
   what it measured.
 
-## Transient allocation does not grow with the blob
+## Transient and retained allocation
 
 Transient allocation is an operation's peak allocation minus what is still
 held when it returns: what the operation needed in passing. Retained
 allocation is what is still held when it returns. A `ReferenceStore`
 destination keeps the whole blob in memory, so the retained bytes grow with
-the blob by design. The pipeline's claim has two parts: the transient does
-not grow with the blob, and nothing is retained beyond the blob and the
+the blob by design. The pipeline's claim has two parts: the transient stays
+under one ceiling at the tested sizes, and nothing is retained beyond the blob and the
 destination's bookkeeping for it. The second part is needed because the
 transient is a difference: memory a pipeline kept would be subtracted out
 of it.
@@ -119,12 +119,22 @@ deterministic byte stream the memory tests use.
 Read-to-write retains nothing: its law requires every allocation counter,
 including bytes still held, to be zero.
 
-**The transient bound.** Copy-to-write's transient is the destination's
-scratch for one chunk: a chunk is at most `FastCdc::MAXIMUM_CHUNK_LENGTH`,
-262,144 bytes, and the measurements sit just under that at every size. The
-law's bound is one and a half maximum chunks, 393,216 bytes: half a chunk
-above the measurement, and below the 521,700 bytes of a pipeline that holds
-one more maximum chunk while staging.
+**The transient bound.** Through 256 MiB, copy-to-write's transient is the
+destination's scratch for one chunk: a chunk is at most
+`FastCdc::MAXIMUM_CHUNK_LENGTH`, 262,144 bytes, and the measurements sit
+just under that. The law's bound is one and a half maximum chunks, 393,216
+bytes: half a chunk above the measurement, and below the 521,700 bytes of a
+pipeline that holds one more maximum chunk while staging. The bound is not
+independent of blob size. The destination also holds per-chunk bookkeeping
+only for the duration of the copy. At least the detector span list does
+this: the reference staging collects one `ChunkSpan` per chunk, and layout
+admission holds it until `AdmittedLayout::from_spans` converts it. That term
+grows with the chunk count, up to the caller's entry limit. A single release
+measurement on 2026-12-16 (Apple M1 Pro, `5f69f17a` with the law's sizes
+changed locally) found 257,976, 259,352, 249,800 and 251,080 bytes at 32, 64,
+128 and 256 MiB, then 628,136 bytes at 1 GiB, above the 393,216-byte
+ceiling. The ceiling therefore holds at the tested sizes (1, 4 and 16 MiB)
+and was observed through 256 MiB; it is not a size-independent bound.
 
 **The retained bound.** The destination keeps every byte of the blob once,
 plus bookkeeping for each chunk and the layout: 0.51, 0.26 and 0.21 percent
@@ -161,7 +171,7 @@ nothing observes, and such a build really allocates nothing.
 
 The task's acceptance asked for a benchmark showing lower CPU and lower allocation than a caller-owned copy loop. The [owner's ruling on #72](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936) supersedes the CPU half of the [earlier amendment](https://github.com/flyingrobots/keep/issues/72#issuecomment-7440963966) and states the closure criteria:
 
-- **Allocation and retention bounds are mandatory.** Transient allocation must remain bounded independently of blob size, and retained allocation must remain within the documented destination storage and bookkeeping bound. Both require calibrated, falsifiable laws. Both are met in `tests/transfer_pipeline_allocation_bound.rs` and documented [above](#transient-allocation-does-not-grow-with-the-blob):
+- **Allocation and retention bounds are mandatory.** Transient allocation must remain bounded independently of blob size, and retained allocation must remain within the documented destination storage and bookkeeping bound. Both require calibrated, falsifiable laws. Both are met in `tests/transfer_pipeline_allocation_bound.rs` and documented [above](#transient-and-retained-allocation). The retained bound is met. The transient ceiling is met at the tested sizes, 1, 4 and 16 MiB, but a measurement at 1 GiB exceeds it, so the transient is not bounded independently of blob size beyond the tested range (see [the transient bound](#transient-and-retained-allocation)):
   - `copy_to_write_holds_its_transient_allocation_under_one_bound_at_any_blob_size` holds the transient bound.
   - `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_any_blob_size` holds the retained bound: the blob's length plus the length over 256 plus 4,096 bytes.
   - `read_to_write_allocates_nothing_at_any_blob_size` holds read-to-write to zero for both.

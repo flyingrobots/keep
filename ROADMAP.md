@@ -1454,12 +1454,11 @@ and no hidden whole-blob allocation.
 
 **Status:** Planned (#82, #72; P1). Durable ingestion is not on `main`;
 the crate documentation there says production durable ingestion remains
-unimplemented. T-24.1 (the content-store port) and T-24.2 (`DurableWriter`)
-exist only on the archived #107 branch
+unimplemented. The T-24.1 content-store port (`ContentReads`, `ContentStaging`)
+is on `main` (PR #192), and so is the T-24.3 transfer pipeline (PR #193).
+T-24.2 (`DurableWriter`) exists only on the archived #107 branch
 (`feature/roadmap-m4-tasks` at `57b6c37`); salvage is tracked in the #107 salvage ledger.
-Salvage of the T-24.1 port is in progress. The T-24.3 transfer pipeline is
-the exception: it is on `main` (PR #193). The
-items still owed are named under T-24.2; T-24.3 names what it leaves to other tasks.
+The items still owed are named under T-24.2; T-24.3 names what it leaves to other tasks.
 
 One bounded production path from an unknown-length source through the
 registered CDC profile, chunk verification and deduplication, immutable
@@ -1468,8 +1467,8 @@ segment publication, catalog admission, and an exact receipt. It preserves
 change `BlobId`, `ChunkId`, `LayoutId`, publication order, recovery, or
 error precision.
 
-- [ ] T-24.1 Backend-neutral ingestion contract. Not on `main`; salvage in
-  progress. On the archived #107 branch (2026-09-30): the
+- [ ] T-24.1 Backend-neutral ingestion contract. The port is on `main`
+  (PR #192, salvaged from the archived #107 branch, 2026-09-30): the
   `store` port module (`ContentReads`, `ContentStaging`, `StagedContent`,
   `CommitReceipt`, `StagingLimits`, `StagedByteLimit`); `ReferenceStore`
   implements both halves and `DurableSnapshot` the read half; distinct
@@ -1580,11 +1579,13 @@ error precision.
   `docs/audits/pr-landing-evidence/316/`. The acceptance criterion's
   "lower CPU" is not claimed. Under the
   [owner's ruling](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936),
-  allocation and retention bounds are mandatory. Transient allocation is
-  bounded independently of blob size, and retained allocation stays
-  within the documented destination storage and bookkeeping bound. Both
+  allocation and retention bounds are mandatory. Retained allocation stays
+  within the documented destination storage and bookkeeping bound, and
+  transient allocation stays under 393,216 bytes at the tested sizes; both
   are held by calibrated laws in
-  `tests/transfer_pipeline_allocation_bound.rs`. Performance
+  `tests/transfer_pipeline_allocation_bound.rs`. The transient is not
+  independent of blob size: one measurement exceeded the ceiling at 1 GiB
+  (see the pipeline page). Performance
   measurements are mandatory evidence for review. Five runs, each with a
   same-run copy-loop baseline and an alternating lead path, report p50,
   p90, p99 and maximum at 1 and 4 MiB for both operations. They report
