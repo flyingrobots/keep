@@ -94,7 +94,12 @@ may be committed to another store only when its owned chunks plus that
 destination's existing chunks completely satisfy the layout.
 
 Commit is atomic only with respect to synchronous exclusive `&mut
-ReferenceStore` access. It may allocate in-memory map nodes. It performs no
+ReferenceStore` access. It moves the staged chunk nodes into the
+store's balanced chunk index instead of rebuilding them, so it allocates a
+constant that does not grow with the unique chunk count, and every chunk and
+blob lookup stays logarithmic; the
+[adapter rationale](../../../src/adapters/reference/rationale.md) records the
+structure and its measured costs. It performs no
 filesystem I/O, flush, synchronization, journal write, or durable publication.
 Process death may erase every pre-commit and post-commit state.
 
@@ -172,6 +177,17 @@ remain non-durable before, during, and after the operation.
   chunks are not loaded and selected-chunk corruption refuses before output.
 - `tests/streaming_cas_memory.rs` proves committed-layout reconstruction and
   range reads allocate no adapter-owned heap memory.
+- `tests/reference_commit_memory.rs` proves a commit into the empty store
+  that did the staging allocates the same constant at 221, 893 and 3,561
+  unique chunks, at most 4,096 bytes.
+- `src/adapters/reference/chunk_index_tests.rs` proves a commit publishes
+  exactly the staged chunks, already-held chunks add no entry, and a
+  conflicting chunk refuses without changing the index.
+- `tests/reference_commit_retention.rs` proves a one-chunk commit retains no
+  more than `main` retained before #449 (899 bytes).
+- `src/adapters/reference/lookup_cost_law_tests.rs` counts node visits: every
+  chunk lookup stays within 3/2 · ceil(log2(N + 1)) and the misindex blob
+  lookup within 3 · ceil(log2(B + 1)) across 10,000 one-chunk commits.
 - `tests/golden_file_worldline/storage_assertions.rs` executes the Golden File
   Worldline through the public API.
 
