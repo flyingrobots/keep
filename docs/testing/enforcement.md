@@ -193,13 +193,28 @@ Wall time is from a job's first step to its last, which excludes runner queueing
 | `Documentation and workflow integrity` | 41 s | 35 s | 36 s |
 | `Dependency policy` | 28 s | 24 s | 27 s |
 
-The case-sensitive job was the slowest after the split. Its debug suite took 461 s and 569 s in the two runs, of which the `keep` unit tests took about 270 s: they are bound by `F_FULLFSYNC` on the sparse image, not by computation, and the same tests take about 92 s on the runner's default volume. The reattachment law and the crash matrix therefore moved to their own job; FINAL_RUN_PLACEHOLDER
+The case-sensitive job was the slowest after the split. Its debug suite took 461 s and 569 s in the two runs, of which the `keep` unit tests took about 270 s: they are bound by `F_FULLFSYNC` on the sparse image, not by computation, and the same tests take about 92 s on the runner's default volume. The reattachment law and the crash matrix therefore moved to their own job; the table below measures that final layout at d4b62233. Attempt 1 restored the caches saved by the earlier runs (the recovery job's key was new, so it ran cold); before attempt 2 every cache entry of the pull request was deleted, so attempt 2 is fully cold.
+
+| Job | Warm: run 49869771291 attempt 1 | Cold: run 49869771291 attempt 2 |
+| --- | --- | --- |
+| `Rust quality gates` | 1 min 56 s | 2 min 42 s |
+| `Rust debug tests` | 3 min 19 s | 3 min 08 s |
+| `Rust release tests` | 2 min 32 s | 3 min 09 s |
+| `Native macOS storage` | 5 min 25 s | 5 min 29 s |
+| `Native macOS storage (release)` | 3 min 21 s | 5 min 19 s |
+| `Native macOS storage (case-sensitive APFS)` | 8 min 19 s | 9 min 16 s |
+| `Native macOS storage (case-sensitive APFS recovery)` | 1 min 49 s (cold) | 1 min 50 s |
+| `Runtime fuzz smoke` | 5 min 40 s | 6 min 05 s |
+| `Documentation and workflow integrity` | 34 s | 40 s |
+| `Dependency policy` | 28 s | 24 s |
+
+The slowest required job is `Native macOS storage (case-sensitive APFS)`: 8 min 19 s warm and 9 min 16 s cold, against 22 min 05 s for the serial macOS job before. Its margin is thin because the suite's I/O cost on the sparse image varies between runs (461 s to 569 s observed); a faster case-sensitive medium or more test threads would change the command or the medium and is left to a separate decision. The cache saves little on macOS because the suites there are bound by synchronous I/O, not by compilation.
 
 ### Layout gaps
 
 - **No failing budget.** A run over 10 minutes is visible only in review.
 - **Unread setup steps.** The inventory reads `cargo` commands and the scratch-selection and mount steps. It does not read the toolchain, cache or tool-install steps, or a step that writes `$GITHUB_ENV` with another value between a selection and a command.
-- **Shared quota.** Cache eviction makes a job cold again; cold times are recorded above.
+- **Shared quota.** One lockfile hash stores about 4.1 GB of entries across the seven keys (the Linux debug-suite entry alone is 1.3 GB), against the repository's cache quota. Eviction makes a job cold again; cold times are recorded above.
 
 ## Debt and expiry records
 

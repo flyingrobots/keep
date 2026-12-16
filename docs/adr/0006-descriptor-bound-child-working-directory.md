@@ -54,6 +54,8 @@ The workspace denies unsafe code by default. Only the dedicated crate carries
 an explained `unsafe_code` allowance. It contains no storage, identity, format,
 network, or application policy.
 
+Amendment, 2026-12-16 (#443): the workspace now forbids `unsafe_code`, which no source attribute can lower. The crate therefore carries its own copy of the workspace lint tables, with `unsafe_code = "allow"` as the only difference, and keeps its reason-bearing crate-level allowance as documentation. `xtask/tests/unsafe_admission_contract.rs` keeps the copy equal to the workspace tables. The decision itself is unchanged.
+
 ## Alternatives considered
 
 - Rechecking the repository pathname before and after tool execution does not
