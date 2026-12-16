@@ -1,13 +1,16 @@
 //! This module owns the CI tool-install step contract.
 //!
-//! The `quality` and `dependency-policy` jobs install executables that the
-//! repository does not build. Their admitted sources are recorded in
-//! `docs/dependencies/ci-installed-tools.md`; this contract refuses a workflow
-//! whose action pins or tool inputs differ from that record.
+//! The `quality`, `debug-tests`, `release-tests` and `dependency-policy` jobs
+//! install executables that the repository does not build. Their admitted
+//! sources are recorded in `docs/dependencies/ci-installed-tools.md`; this
+//! contract refuses a workflow whose action pins or tool inputs differ from
+//! that record. The only other action admitted in these jobs is the reviewed
+//! build cache of `build_cache`.
 
 use yaml_rust2::{Yaml, YamlLoader};
 
 use super::super::error::DocumentationError;
+use super::build_cache;
 use super::{CHECKOUT_ACTION, CHECKOUT_ACTION_PREFIX, CI_PATH, mapping_has_exact_fields};
 
 const INSTALL_ACTION: &str = "taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f";
@@ -79,6 +82,36 @@ const REVIEWED_JOBS: &[ToolInstallJob] = &[
         ],
         action_field: "jobs.quality.steps.uses",
         tool_field: "jobs.quality.steps.with.tool",
+        tools: None,
+        install_commands: &[STRACE_INSTALL_COMMAND, B3SUM_INSTALL_COMMAND],
+        required_commands: &[B3SUM_INSTALL_COMMAND],
+    },
+    ToolInstallJob {
+        job: "debug-tests",
+        subject: "jobs.debug-tests",
+        runs_on_field: "jobs.debug-tests.runs-on",
+        absent_fields: &[
+            ("if", "jobs.debug-tests.if"),
+            ("permissions", "jobs.debug-tests.permissions"),
+            ("continue-on-error", "jobs.debug-tests.continue-on-error"),
+        ],
+        action_field: "jobs.debug-tests.steps.uses",
+        tool_field: "jobs.debug-tests.steps.with.tool",
+        tools: None,
+        install_commands: &[STRACE_INSTALL_COMMAND, B3SUM_INSTALL_COMMAND],
+        required_commands: &[B3SUM_INSTALL_COMMAND],
+    },
+    ToolInstallJob {
+        job: "release-tests",
+        subject: "jobs.release-tests",
+        runs_on_field: "jobs.release-tests.runs-on",
+        absent_fields: &[
+            ("if", "jobs.release-tests.if"),
+            ("permissions", "jobs.release-tests.permissions"),
+            ("continue-on-error", "jobs.release-tests.continue-on-error"),
+        ],
+        action_field: "jobs.release-tests.steps.uses",
+        tool_field: "jobs.release-tests.steps.with.tool",
         tools: None,
         install_commands: &[STRACE_INSTALL_COMMAND, B3SUM_INSTALL_COMMAND],
         required_commands: &[B3SUM_INSTALL_COMMAND],
@@ -279,6 +312,11 @@ fn admit_action(reviewed: &ToolInstallJob, step: &Yaml) -> Result<JobAction, Doc
         require_pin(reviewed, CHECKOUT_ACTION, action)?;
         return Ok(JobAction::Checkout);
     }
+    if build_cache::is_cache_step(step) {
+        require_pin(reviewed, build_cache::CACHE_ACTION, action)?;
+        build_cache::admit(step).map_err(|requirement| refuse(reviewed, requirement))?;
+        return Ok(JobAction::BuildCache);
+    }
     let installs_through_action = reviewed.tools.is_some()
         && action.is_some_and(|action| action.starts_with(INSTALL_ACTION_PREFIX));
     if !installs_through_action {
@@ -338,6 +376,8 @@ fn refuse(reviewed: &ToolInstallJob, requirement: &'static str) -> Documentation
 enum JobAction {
     /// The pinned repository checkout.
     Checkout,
+    /// The pinned build cache with its reviewed paths and key.
+    BuildCache,
     /// The pinned install action with its reviewed tool list.
     ToolInstall,
 }

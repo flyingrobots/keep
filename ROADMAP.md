@@ -2322,7 +2322,7 @@ crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1); the 
   and the single-format store paths (#198) run on it: default and
   case-sensitive APFS admit, with evidence in the
   [platform adapter evidence record](docs/testing-evidence/filesystem-platform-adapters.md)
-  and the `Native macOS storage` CI job, which runs the complete
+  and the `Native macOS storage` CI jobs, which run the complete
   process-death crash matrix natively. The ledger row is [`KEEP-PLATFORM-001`](docs/formats/store/requirements.md#platform-admission), which carries the platform obligation of `KEEP-RECOVERY-003` (retired by #198; see the
   [retirement ledger](docs/formats/store/retired-identifiers.md)) and states what hosted macOS does not run.
   - **Requirements:** a platform profile that probes APFS for the same
