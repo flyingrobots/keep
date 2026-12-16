@@ -67,7 +67,7 @@ use keep::{
     CatalogRestartByteLimit, CatalogRestartPolicy, FilesystemRetentionSnapshot, ReaderAttemptLimit,
     SegmentReadPolicy,
 };
-use volume_detach::{EjectAttemptLimit, MountedImage};
+use volume_detach::{EjectWaitBound, MountedImage};
 
 /// Serializes every law that attaches or detaches an image. The renumbering oracle
 /// needs no other attachment in its gap, and five laws share the occupier image. It
@@ -159,7 +159,7 @@ fn a_reattached_volume_reopens_its_store() -> LawResult {
 
     volume_detach::detach(
         volume.mounted(),
-        EjectAttemptLimit::LAW,
+        EjectWaitBound::LAW,
         &mut report_eject_refusal,
     )?;
     // The body returns what it observed; the assertions follow the release of the

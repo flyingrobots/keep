@@ -8,18 +8,22 @@
 //!   lands here, so this refusal is never waited on: it fails at once, naming the
 //!   holders `lsof` can see.
 //! - **Eject refused**: the volume unmounted, so no process holds anything on it, and
-//!   something holds the image's device node. The laws never open a device node, so
-//!   the holder is outside them. Only this refusal is retried, by device node, up to
-//!   an [`EjectAttemptLimit`], until the image is no longer attached.
+//!   something holds the image's device node. Outside the detach laws, which hold
+//!   it on purpose, the holder is outside this process. Only this refusal is waited
+//!   on: the eject is asked for again, by device node, until the image is no longer
+//!   attached or an [`EjectWaitBound`] has elapsed.
 //!
 //! There is no sleep: each refused eject already takes the time `hdiutil` spends
-//! asking, and the limit bounds the count.
+//! asking. The bound is elapsed monotonic time, not a count of refusals, because a
+//! refusal's duration differs by host: about 0.6 seconds locally and about 65
+//! milliseconds on a hosted runner, where 20 refusals were spent in 1.3 seconds and
+//! a holder outside the laws outlasted them (#250).
 
 use std::{
     ffi::OsStr,
-    num::NonZeroU32,
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, Instant},
 };
 
 use super::{
@@ -37,23 +41,22 @@ pub(super) struct MountedImage<'paths> {
     pub(super) image: &'paths Path,
 }
 
-/// How many refused ejects a detach tolerates before it fails.
+/// How long a detach keeps asking for a refused eject before it fails, measured on
+/// the monotonic clock from the first refusal. Every refusal is reported, and the
+/// bound is checked after each, so a zero bound fails at the first refusal.
 #[derive(Clone, Copy)]
-pub(super) struct EjectAttemptLimit(NonZeroU32);
+pub(super) struct EjectWaitBound(Duration);
 
-impl EjectAttemptLimit {
-    /// The bound the reattachment law runs with. A refused eject took about 0.3
-    /// seconds where it was measured, so this is a few seconds of asking. It is not
-    /// calibrated against a hosted runner: the duration of the hosted holder is
-    /// unknown.
-    pub(super) const LAW: Self = match NonZeroU32::new(20) {
-        Some(attempts) => Self(attempts),
-        None => Self(NonZeroU32::MIN),
-    };
+impl EjectWaitBound {
+    /// The bound the laws run with. Hosted holders outside the laws were measured
+    /// holding the device for up to about 2.5 seconds after the unmount (#250). This
+    /// is more than ten times that, and still fails a device held for good, such as
+    /// one this process leaked, within a minute.
+    pub(super) const LAW: Self = Self(Duration::from_secs(30));
 
-    /// A limit of `attempts`, which is at least one.
-    pub(super) const fn new(attempts: NonZeroU32) -> Self {
-        Self(attempts)
+    /// A bound of `elapsed`.
+    pub(super) const fn new(elapsed: Duration) -> Self {
+        Self(elapsed)
     }
 }
 
@@ -62,14 +65,14 @@ impl EjectAttemptLimit {
 /// # Errors
 ///
 /// Returns [`DetachError::VolumeHeld`] without retrying when the volume stays
-/// mounted, [`DetachError::DeviceHeld`] when `limit` ejects were refused, and
+/// mounted, [`DetachError::DeviceHeld`] when ejects were still refused after `bound`, and
 /// [`DetachError::Unclassified`] for a failure that is not a busy refusal.
 pub(super) fn detach(
     volume: MountedImage<'_>,
-    limit: EjectAttemptLimit,
+    bound: EjectWaitBound,
     observer: &mut dyn FnMut(&EjectRefusal),
 ) -> Result<(), DetachError> {
-    detach_by(volume.mount.as_os_str(), volume, limit, observer)
+    detach_by(volume.mount.as_os_str(), volume, bound, observer)
 }
 
 /// Detaches the image of `volume` in whatever state it is: mounted, unmounted with
@@ -80,7 +83,7 @@ pub(super) fn detach(
 /// As [`detach`].
 pub(super) fn release(
     volume: MountedImage<'_>,
-    limit: EjectAttemptLimit,
+    bound: EjectWaitBound,
     observer: &mut dyn FnMut(&EjectRefusal),
 ) -> Result<(), DetachError> {
     let attachment = attachment_listing::attached(volume.image).map_err(DetachError::Listing)?;
@@ -97,14 +100,14 @@ pub(super) fn release(
     } else {
         volume.mount
     };
-    detach_by(target.as_os_str(), volume, limit, observer)
+    detach_by(target.as_os_str(), volume, bound, observer)
 }
 
 /// Asks `hdiutil` to detach `target`, a mount point or device of `volume`'s image.
 fn detach_by(
     target: &OsStr,
     volume: MountedImage<'_>,
-    limit: EjectAttemptLimit,
+    bound: EjectWaitBound,
     observer: &mut dyn FnMut(&EjectRefusal),
 ) -> Result<(), DetachError> {
     let Err(failure) = hdiutil_invocation::run(&["detach".as_ref(), target]) else {
@@ -126,7 +129,7 @@ fn detach_by(
             Err(DetachError::VolumeHeld { failure, holders })
         }
         (RefusalClass::EjectRefused, _, Some(unmounted)) => {
-            eject(unmounted, failure, limit, observer)
+            eject(unmounted, failure, bound, observer)
         }
         _ => Err(DetachError::Unclassified { failure, listing }),
     }
@@ -151,16 +154,18 @@ impl<'paths> UnmountedImage<'paths> {
     }
 }
 
-/// Asks again for the eject of an unmounted image until it is no longer attached.
+/// Asks again for the eject of an unmounted image until it is no longer attached,
+/// or until `bound` has elapsed since the first refusal.
 fn eject(
     unmounted: UnmountedImage<'_>,
     first: HdiutilFailure,
-    limit: EjectAttemptLimit,
+    bound: EjectWaitBound,
     observer: &mut dyn FnMut(&EjectRefusal),
 ) -> Result<(), DetachError> {
+    let started = Instant::now();
     let mut refusals = Vec::new();
     let mut failure = first;
-    for attempt in 1..=limit.0.get() {
+    for attempt in 1..=u32::MAX {
         let refusal = EjectRefusal {
             attempt,
             failure,
@@ -168,7 +173,7 @@ fn eject(
         };
         observer(&refusal);
         refusals.push(refusal);
-        if attempt == limit.0.get() {
+        if started.elapsed() >= bound.0 {
             break;
         }
         let Err(next) = hdiutil_invocation::run(&["detach".as_ref(), unmounted.device.as_os_str()])
