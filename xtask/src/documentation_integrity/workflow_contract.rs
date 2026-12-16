@@ -1,8 +1,12 @@
 //! This module owns the CI workflow contract: the documentation job's execution,
 //! through `tool_install`, the tool-install jobs, and through
-//! `test_command_inventory`, the reviewed test commands every change runs.
+//! `test_command_inventory`, the reviewed test commands every change runs,
+//! through `aggregate_gate`, the one `Keep CI` check that gates on every job,
+//! and through `pr_changelog`, the lightweight workflow a description edit runs.
 
+mod aggregate_gate;
 mod build_cache;
+mod pr_changelog;
 mod reviewed_step;
 mod test_command_inventory;
 mod tool_install;
@@ -33,8 +37,16 @@ pub(super) fn check(
     admit(workflow.as_str())?;
     tool_install::admit(workflow.as_str())?;
     test_command_inventory::admit(workflow.as_str())?;
+    aggregate_gate::admit(workflow.as_str())?;
     workflow.verify(repository_root)?;
     Ok(workflow)
+}
+
+/// Admits the `PR Changelog` workflow, the only one a description edit runs.
+pub(super) fn check_pr_changelog(
+    repository_root: &RepositoryRoot,
+) -> Result<RepositoryText, DocumentationError> {
+    pr_changelog::check(repository_root)
 }
 
 fn admit(workflow: &str) -> Result<(), DocumentationError> {
@@ -64,6 +76,11 @@ fn admitted_steps(workflow: &str) -> Result<Vec<DocumentationStep>, Documentatio
     let [document] = documents.as_slice() else {
         return Err(contract("workflow contains exactly one YAML document"));
     };
+    if !pr_changelog::ignores_description_edits(document) {
+        return Err(contract(
+            "workflow does not run on pull request description edits",
+        ));
+    }
     if !triggers_are_reviewed(document) {
         return Err(contract(
             "workflow runs on reviewed push and pull request triggers",

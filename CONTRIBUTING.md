@@ -128,3 +128,11 @@ describe:
 - security implications.
 
 Do not mix semantic changes with unrelated refactoring.
+
+### Changelog
+
+Write an optional `## Changelog` section, last in the pull request description, as a paragraph or a list describing the user-visible change. Leave it out when there is none; a missing or empty section, or one that reads `none: <reason>`, adds no entry. The section runs from its `## Changelog` heading to the next level-1 or level-2 heading; HTML comments in it are ignored, and it may not hold a heading of its own, an unclosed code fence or entries after `none:`.
+
+Never edit `CHANGELOG.md`. The `PR Changelog` check refuses a pull request that changes it. It never fails because of the section; it warns about a section it cannot read, because the release will refuse that section until the description is fixed. Editing a description runs only this check, not the Rust CI workflow. Pull requests created before the transition cutoff in `xtask/src/changelog/edit_check.rs` may keep an existing `CHANGELOG.md` edit, but should move it into their `## Changelog` section instead.
+
+Only the release command writes `CHANGELOG.md`. On a release branch, `cargo xtask changelog release FROM TO VERSION [--date YYYY-MM-DD]` prints the release section built from the sections of the pull requests merged on the first-parent line `FROM..TO`, newest first, and `--write` folds it into `CHANGELOG.md` above the existing `[Unreleased]` entries. Every entry is the contributor's text, copied as written with a `(#N)` reference; nothing generates, summarizes or rewrites an entry. The release reads each description as it stands at release time, and `--write` also commits `docs/releases/VERSION.release-inputs`, which records each pull request's number, merge commit, merge time and section text with its SHA-256, so a description edited after the release cannot change what the release said. `cargo xtask changelog replay docs/releases/VERSION.release-inputs` renders the same section from that record, byte for byte.

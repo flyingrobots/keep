@@ -161,6 +161,7 @@ This section is the execution-profile record for the required jobs of [CI](../..
 | `Native macOS storage (case-sensitive APFS recovery)` (`macos-case-sensitive-recovery`) | `macos-15` | On its own case-sensitive image: the volume-reattachment law and the debug crash matrix. |
 | `Documentation and workflow integrity`, `Runtime fuzz smoke`, `Dependency policy` | `ubuntu-latest` | Unchanged. |
 | `Large-input release lane` (`large-input-lane`) | `ubuntu-latest` | Added by flyingrobots/keep#450; unchanged here and not covered by the build cache. |
+| `Keep CI` (`keep-ci`) | `ubuntu-latest` | Added by flyingrobots/keep#465: the [aggregate gate](#aggregate-ci-gate) over every job above. No `cargo` command. |
 
 The case-sensitive jobs no longer inherit the default-APFS scratch selection that the serial job set before mounting the image. Every case-sensitive command already names its scratch location inline (`KEEP_TEST_SCRATCH_ROOT` or `TMPDIR`), the suite also sets `KEEP_TEST_EXPECT_APFS_VARIANT` inline, and the reattachment law and the crash matrix do not read that variable, so each command observes the same filesystem as before. The reattachment law and the crash matrix now run on a fresh image instead of one the suite has used; each creates its own store, and neither reads state the suite leaves behind.
 
@@ -217,6 +218,23 @@ The slowest required job is `Native macOS storage (case-sensitive APFS)`: 8 min 
 - **Unread setup steps.** The inventory reads `cargo` commands and the scratch-selection and mount steps. It does not read the toolchain, cache or tool-install steps, or a step that writes `$GITHUB_ENV` with another value between a selection and a command.
 - **Shared quota.** One lockfile hash stores about 4.1 GB of entries across the seven keys (the Linux debug-suite entry alone is 1.3 GB), against the repository's cache quota. Eviction makes a job cold again; cold times are recorded above.
 
+## Aggregate CI gate
+
+`Keep CI` (`keep-ci`), the last job of [CI](../../.github/workflows/ci.yml), is the one check that the `main` ruleset is meant to require (flyingrobots/keep#465). It needs every other job of the workflow directly, runs with `if: ${{ always() }}` so it still runs when a job it needs failed, was cancelled or was skipped, and its single step fails unless `toJSON(needs)` is a non-empty set in which every `result` is `success`. GitHub counts a skipped check as passing, including a job skipped because a job it needs failed, so requiring the individual jobs would not fail closed; requiring one gate also lets jobs be added, split or renamed without a ruleset change.
+
+| Field | Value |
+| --- | --- |
+| Owner | `@flyingrobots`. |
+| Enforcing mechanism | [The aggregate-gate contract](../../xtask/src/documentation_integrity/workflow_contract/aggregate_gate.rs), run by `cargo xtask documentation-integrity-check`, reads the parsed workflow and refuses it when any other job is missing from the gate's `needs`, the gate names an undefined or repeated job, the gate's condition is not `${{ always() }}`, the gate or a job it needs carries `continue-on-error`, or the gate's step is anything but the reviewed all-success check over the whole `needs` context. |
+| Calibration | Deliberate upstream outcomes on the pull request of flyingrobots/keep#465: a failing job, a skipped job and a cancelled run each made `Keep CI` fail. The runs are recorded in that pull request. |
+| Required status | Not yet required. Until the owner adds `Keep CI` to the `proteckt` ruleset as a required status check, the gate runs and reports but nothing requires it. |
+| Budget | `timeout-minutes: 5`; the step reads one JSON value. |
+
+### Gate gaps
+
+- **Ruleset.** The requirement itself is a repository setting outside the workflow; this record changes when the owner applies it.
+- **Other workflows.** The gate covers `ci.yml` only. The scheduled fuzz workflow is not a merge check.
+
 ## Large-input release lane
 
 This section is the execution-profile record for the large-input lane, the allocation laws at sizes too large for the default suite. [pipeline.md](../architecture/content-store/pipeline.md#the-large-input-lane) lists its laws and sizes and says how a law joins it.
@@ -263,12 +281,28 @@ Only this job runs the lane. The release test steps of the `Rust release tests` 
 
 ### Lane gaps
 
-- **Required status.** GitHub records no required checks for this repository. The active ruleset, `proteckt`, enforces non-fast-forward pushes, branch deletion protection and signed commits; no job, this lane or any of the five existing ones, is a required status check. Making the lane required is a repository-settings change for the owner.
+- **Required status.** GitHub records no required checks for this repository. The active ruleset, `proteckt`, enforces non-fast-forward pushes, branch deletion protection and signed commits. The lane is one of the jobs the [aggregate gate](#aggregate-ci-gate) `Keep CI` needs, so it becomes required when the owner makes `Keep CI` a required status check.
 - **Memory ceiling.** The 2 GiB limit is reviewed, not enforced; no address-space or cgroup limit applies to the lane step.
 - **Per-test deadline.** The deadline covers the whole lane step, not each law.
 - **Platforms.** Only hosted Linux x86_64 runs the lane; macOS and other architectures do not. A local `cargo test --all-features --release` still runs it.
 - **Path filtering.** The lane runs on every pull request, not only those touching `src/`, `tests/` or `Cargo.lock`: the workflow contract admits only unfiltered triggers.
 - **Protocol-maximum chunk counts** through the detector need at least 16 GiB of input and are not exercised.
+
+## PR Changelog workflow
+
+This section is the execution-profile record for the [PR Changelog workflow](../../.github/workflows/pr-changelog.yml) of flyingrobots/keep#383. It is the only workflow that runs when a pull request description is edited; the Rust CI workflow listens only for GitHub's default `opened`, `synchronize` and `reopened` activities.
+
+| Field | Value |
+| --- | --- |
+| Command | `cargo test --locked --package xtask --bin xtask changelog`, then `cargo xtask changelog check` with the description, changed paths, head ref, creation time and repositories in the environment. |
+| CI stage | The `PR Changelog` job (`pr-changelog`), on `ubuntu-latest`, on `pull_request` `opened`, `edited`, `reopened` and `synchronize`. A newer event for the same pull request cancels a running one. |
+| Verdict | Fails only when the pull request changes `CHANGELOG.md` outside a base-repository `release/*` branch and was created at or after the transition cutoff. The section never fails it; an unreadable section is a warning annotation. |
+| Coverage guard | [The PR Changelog workflow contract](../../xtask/src/documentation_integrity/workflow_contract/pr_changelog.rs), run by `cargo xtask documentation-integrity-check`, pins the triggers, the job name, read-only permissions, the tooling tests before the check and the description passed only through the environment, and refuses a Rust CI workflow that lists `edited` or adds `pull_request_target`. |
+| Budget | `timeout-minutes: 15` on the job, a resource deadline enforced by GitHub Actions. No build cache: the job compiles `xtask` and its `keep` dependency from scratch, which dominates its wall time. |
+| Owner | `@flyingrobots`. |
+| Artifact destination | The job log: the tooling test results and two `PR Changelog:` lines naming the section kind and what the pull request does to `CHANGELOG.md`. |
+
+Known gaps: the job is not a required status check until the owner marks it one in branch protection; it reads the description at event time, so the release reads each description again and records what it read in `docs/releases/VERSION.release-inputs`; and it has no measured wall-time budget yet.
 
 ## Debt and expiry records
 

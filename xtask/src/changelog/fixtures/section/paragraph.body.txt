@@ -1,0 +1,17 @@
+## Problem
+
+Text.
+
+##   CHANGELOG
+
+Read a layout through a view that does not promise contiguity.
+The old accessor is deprecated.
+
+```rust
+let entries = layout.entry_view();
+## not a heading inside a fence
+```
+
+# Appendix
+
+Not part of the section.

@@ -61,6 +61,10 @@ harness = false
 name = "range_plan"
 harness = false
 
+[[bench]]
+name = "reference_commits"
+harness = false
+
 [workspace]
 members = [".", "benchmark", "repository-process-spawn", "working-memory-meter", "xtask"]
 resolver = "3"

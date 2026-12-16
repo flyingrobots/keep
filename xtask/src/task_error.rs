@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::benchmark_baseline::BenchmarkBaselineError;
+use crate::changelog::ChangelogError;
 use crate::diagnostic::escaped_controls;
 use crate::documentation_integrity::DocumentationError;
 use crate::durability_crash_matrix::DurabilityCrashMatrixError;
@@ -16,6 +17,7 @@ use crate::source_structure::SourceStructureError;
 
 pub(super) enum TaskError {
     BenchmarkBaseline(BenchmarkBaselineError),
+    Changelog(ChangelogError),
     Conformance(ConformanceError),
     Documentation(DocumentationError),
     DurabilityCrashMatrix(DurabilityCrashMatrixError),
@@ -42,6 +44,7 @@ impl fmt::Display for TaskError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BenchmarkBaseline(error) => write!(formatter, "{error}"),
+            Self::Changelog(error) => write!(formatter, "{error}"),
             Self::Conformance(error) => write!(formatter, "{error}"),
             Self::Documentation(error) => write!(formatter, "{error}"),
             Self::DurabilityCrashMatrix(error) => write!(formatter, "{error}"),
@@ -69,7 +72,7 @@ impl fmt::Display for TaskError {
             }
             Self::Usage => formatter.write_str(
                 "usage: cargo xtask \
-                 <benchmark-baseline|cdc-profile-conformance-check|\
+                 <benchmark-baseline|cdc-profile-conformance-check|changelog|\
                  chunk-id-conformance-check|conformance-check|\
                  documentation-integrity-check|documentation-policy-profile|\
                  documentation-refusal-check|\
@@ -86,6 +89,7 @@ impl Error for TaskError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::BenchmarkBaseline(error) => Some(error),
+            Self::Changelog(error) => Some(error),
             Self::Conformance(error) => Some(error),
             Self::Documentation(error) => Some(error),
             Self::DurabilityCrashMatrix(error) => Some(error),
@@ -107,6 +111,12 @@ impl Error for TaskError {
 impl From<BenchmarkBaselineError> for TaskError {
     fn from(error: BenchmarkBaselineError) -> Self {
         Self::BenchmarkBaseline(error)
+    }
+}
+
+impl From<ChangelogError> for TaskError {
+    fn from(error: ChangelogError) -> Self {
+        Self::Changelog(error)
     }
 }
 

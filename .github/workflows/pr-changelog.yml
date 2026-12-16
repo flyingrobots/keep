@@ -1,0 +1,50 @@
+name: PR Changelog
+
+# The only workflow that runs when a pull request description is edited. It
+# refuses a pull request that changes CHANGELOG.md and never fails on the
+# description's `## Changelog` section. The Rust CI workflow does not listen
+# for `edited`; xtask/src/documentation_integrity/workflow_contract/ pins both.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-changelog-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-changelog:
+    name: PR Changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Test the changelog tooling
+        run: cargo test --locked --package xtask --bin xtask changelog
+
+      # The description and every other pull request value reach the check
+      # through the environment, never through the shell command text.
+      - name: Check the pull request's changelog
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED_PATHS="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"
+          export CHANGED_PATHS
+          cargo xtask changelog check

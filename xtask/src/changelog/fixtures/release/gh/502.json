@@ -1,0 +1,1 @@
+{"body":"## Changelog\n\nRead layout entries through a view.\n\n```rust\nlet view = layout.entry_view();\n```\n\n## Tests\n\n- law\n","mergeCommit":{"oid":"2222222222222222222222222222222222222222"},"mergedAt":"2026-12-11T09:00:00Z","number":502}
