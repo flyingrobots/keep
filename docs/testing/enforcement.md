@@ -288,6 +288,22 @@ Only this job runs the lane. The release test steps of the `Rust release tests` 
 - **Path filtering.** The lane runs on every pull request, not only those touching `src/`, `tests/` or `Cargo.lock`: the workflow contract admits only unfiltered triggers.
 - **Protocol-maximum chunk counts** through the detector need at least 16 GiB of input and are not exercised.
 
+## PR Changelog workflow
+
+This section is the execution-profile record for the [PR Changelog workflow](../../.github/workflows/pr-changelog.yml) of flyingrobots/keep#383. It is the only workflow that runs when a pull request description is edited; the Rust CI workflow listens only for GitHub's default `opened`, `synchronize` and `reopened` activities.
+
+| Field | Value |
+| --- | --- |
+| Command | `cargo test --locked --package xtask --bin xtask changelog`, then `cargo xtask changelog check` with the description, changed paths, head ref, creation time and repositories in the environment. |
+| CI stage | The `PR Changelog` job (`pr-changelog`), on `ubuntu-latest`, on `pull_request` `opened`, `edited`, `reopened` and `synchronize`. A newer event for the same pull request cancels a running one. |
+| Verdict | Fails only when the pull request changes `CHANGELOG.md` outside a base-repository `release/*` branch and was created at or after the transition cutoff. The section never fails it; an unreadable section is a warning annotation. |
+| Coverage guard | [The PR Changelog workflow contract](../../xtask/src/documentation_integrity/workflow_contract/pr_changelog.rs), run by `cargo xtask documentation-integrity-check`, pins the triggers, the job name, read-only permissions, the tooling tests before the check and the description passed only through the environment, and refuses a Rust CI workflow that lists `edited` or adds `pull_request_target`. |
+| Budget | `timeout-minutes: 15` on the job, a resource deadline enforced by GitHub Actions. No build cache: the job compiles `xtask` and its `keep` dependency from scratch, which dominates its wall time. |
+| Owner | `@flyingrobots`. |
+| Artifact destination | The job log: the tooling test results and two `PR Changelog:` lines naming the section kind and what the pull request does to `CHANGELOG.md`. |
+
+Known gaps: the job is not a required status check until the owner marks it one in branch protection; it reads the description at event time, so the release reads each description again and records what it read in `docs/releases/VERSION.release-inputs`; and it has no measured wall-time budget yet.
+
 ## Debt and expiry records
 
 A quarantine record contains test identity, first failing build/artifact, owner, issue, admission date, fix-by date two to four weeks later, non-gating diagnostic command and investigated root cause. Its executor preserves the first failure and reports all attempts. Expiry blocks use of the quarantine as an integration exception until fixed or explicitly deleted with displaced risk recorded.

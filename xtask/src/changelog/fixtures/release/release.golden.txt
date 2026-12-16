@@ -1,0 +1,13 @@
+## [0.1.0] - 2026-12-16
+
+- (#505) Measure the transfer pipeline.
+  No product change.
+
+  The raw samples are committed.
+- (#502) Read layout entries through a view.
+
+  ```rust
+  let view = layout.entry_view();
+  ```
+- (#501) Add `cargo xtask changelog release`.
+- (#501) Refuse `CHANGELOG.md` edits in the `PR Changelog` check.

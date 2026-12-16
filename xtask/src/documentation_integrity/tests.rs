@@ -15,7 +15,7 @@ const LOCK_PATH: &str = "scripts/documentation-tools/package-lock.json";
 /// The files whose content the fixed-policy admission reads before the tools
 /// run. The fixture tracks only these, so its cost does not grow with the
 /// repository's history or file count.
-const POLICY_FIXTURE_PATHS: [&str; 8] = [
+const POLICY_FIXTURE_PATHS: [&str; 9] = [
     "CONTRIBUTING.md",
     "docs/Documentation Standards.md",
     "scripts/documentation-tools/package.json",
@@ -23,6 +23,7 @@ const POLICY_FIXTURE_PATHS: [&str; 8] = [
     "scripts/install_documentation_tools.sh",
     ".github/dependabot.yml",
     ".github/workflows/ci.yml",
+    ".github/workflows/pr-changelog.yml",
     "Cargo.toml",
 ];
 

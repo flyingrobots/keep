@@ -1,0 +1,7 @@
+## Changelog
+
+None: CI-only change with no user-visible effect.
+
+## Checklist
+
+- [x] tests

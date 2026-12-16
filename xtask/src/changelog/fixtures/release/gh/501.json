@@ -1,0 +1,1 @@
+{"body":"## Summary\r\n\r\nText.\r\n\r\n## Changelog\r\n\r\n- Add `cargo xtask changelog release`.\r\n- Refuse `CHANGELOG.md` edits in the `PR Changelog` check.\r\n","mergeCommit":{"oid":"1111111111111111111111111111111111111111"},"mergedAt":"2026-12-10T10:00:00Z","number":501}

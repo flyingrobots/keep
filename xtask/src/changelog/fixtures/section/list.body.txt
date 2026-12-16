@@ -1,0 +1,15 @@
+## Problem
+
+Parallel PRs conflict.
+
+## Changelog
+
+<!-- Optional. A paragraph or list. -->
+
+- Pull requests describe user-visible changes in a `## Changelog` section.
+  The check refuses a `CHANGELOG.md` edit.
+- `cargo xtask changelog release` builds a release section.
+
+
+
+* A third item.

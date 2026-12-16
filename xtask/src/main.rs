@@ -19,6 +19,11 @@ mod benchmark_baseline;
     reason = "bounded process execution is shared by sibling repository tasks"
 )]
 mod bounded_process;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the command and task-error boundaries are sibling consumers"
+)]
+mod changelog;
 mod diagnostic;
 #[allow(
     clippy::redundant_pub_crate,
@@ -119,6 +124,11 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), TaskError> {
         let stdout = io::stdout();
         let mut output = stdout.lock();
         fuzz_campaign::run(repository_root, arguments, &mut output)?;
+        return Ok(());
+    }
+    if command == "changelog" {
+        let stdout = io::stdout();
+        changelog::run(repository_root, arguments, &mut stdout.lock())?;
         return Ok(());
     }
     if command == "durability-crash-matrix" {
