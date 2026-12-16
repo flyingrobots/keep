@@ -5,11 +5,12 @@ use crate::repository_file::RepositoryRoot;
 #[path = "tests/lock_graph.rs"]
 mod lock_graph;
 
-const MANIFEST: &str = r#"{"dependencies":{"markdownlint-cli2":"0.24.2"}}"#;
+const MANIFEST: &str =
+    r#"{"dependencies":{"@jirutka/ajv-cli":"6.0.0","ajv":"8.20.0","markdownlint-cli2":"0.24.2"}}"#;
 const LOCK: &str = r#"{
   "lockfileVersion": 3,
   "packages": {
-    "": {"dependencies": {"markdownlint-cli2": "0.24.2"}},
+    "": {"dependencies": {"@jirutka/ajv-cli": "6.0.0", "ajv": "8.20.0", "markdownlint-cli2": "0.24.2"}},
     "node_modules/markdownlint-cli2": {
       "dependencies": {"js-yaml": "5.5.0"},
       "resolved": "example",
@@ -22,6 +23,16 @@ const LOCK: &str = r#"{
     },
     "node_modules/markdown-it": {
       "version": "15.0.3",
+      "resolved": "example",
+      "integrity": "example"
+    },
+    "node_modules/@jirutka/ajv-cli": {
+      "version": "6.0.0",
+      "resolved": "example",
+      "integrity": "example"
+    },
+    "node_modules/ajv": {
+      "version": "8.20.0",
       "resolved": "example",
       "integrity": "example"
     }
@@ -43,9 +54,9 @@ fn admitted_node_toolchain_is_exact_and_lockfile_installed() {
 
 #[test]
 fn dependency_overrides_are_refused() {
-    let manifest = r#"{"overrides":{},"dependencies":{"markdownlint-cli2":"0.24.2"}}"#;
+    let manifest = MANIFEST.replacen(r#"{"dependencies""#, r#"{"overrides":{},"dependencies""#, 1);
     assert!(matches!(
-        super::admit(manifest, LOCK, INSTALLER),
+        super::admit(&manifest, LOCK, INSTALLER),
         Err(super::DocumentationError::RepositoryContract {
             path: super::MANIFEST_PATH,
             requirement: "dependency overrides are absent",
@@ -55,9 +66,9 @@ fn dependency_overrides_are_refused() {
 
 #[test]
 fn manifest_dependency_version_drift_is_refused() {
-    let manifest = r#"{"dependencies":{"markdownlint-cli2":"999.0.0"}}"#;
+    let manifest = MANIFEST.replacen("0.24.2", "999.0.0", 1);
     assert!(matches!(
-        super::admit(manifest, LOCK, INSTALLER),
+        super::admit(&manifest, LOCK, INSTALLER),
         Err(super::DocumentationError::RepositoryValue {
             path: super::MANIFEST_PATH,
             field: "dependencies.markdownlint-cli2",
@@ -194,4 +205,43 @@ fn committed_node_toolchain_satisfies_the_rust_law() -> Result<(), Box<dyn std::
     super::check(&repository_root)?;
     assert!(repository_root.is_current_path()?);
     Ok(())
+}
+
+#[test]
+fn ajv_version_drift_is_refused() {
+    let manifest = MANIFEST.replacen("\"ajv\":\"8.20.0\"", "\"ajv\":\"8.17.1\"", 1);
+    assert!(matches!(
+        super::admit(&manifest, LOCK, INSTALLER),
+        Err(super::DocumentationError::RepositoryValue {
+            path: super::MANIFEST_PATH,
+            field: "dependencies.ajv",
+            expected: "8.20.0",
+            observed: Some(ref observed),
+        }) if observed == "8.17.1"
+    ));
+}
+
+#[test]
+fn an_ajv_nested_under_the_command_line_is_refused() {
+    let lock = LOCK.replacen(
+        "\n  }\n}",
+        concat!(
+            ",\n",
+            "    \"node_modules/@jirutka/ajv-cli/node_modules/ajv\": {\n",
+            "      \"version\": \"8.17.1\",\n",
+            "      \"resolved\": \"example\",\n",
+            "      \"integrity\": \"example\"\n",
+            "    }\n",
+            "  }\n",
+            "}"
+        ),
+        1,
+    );
+    assert!(matches!(
+        super::admit(MANIFEST, &lock, INSTALLER),
+        Err(super::DocumentationError::RepositoryContract {
+            path: super::LOCK_PATH,
+            requirement: "the ajv command line resolves the pinned top-level ajv",
+        })
+    ));
 }

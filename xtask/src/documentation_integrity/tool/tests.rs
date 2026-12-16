@@ -52,10 +52,28 @@ fn tool_arguments_preserve_the_reviewed_execution_boundary() {
         DocumentationTool::Actionlint.check_prefix(),
         ["-shellcheck=", "-pyflakes="]
     );
+    assert_eq!(DocumentationTool::Ajv.version_arguments(), ["--version"]);
+    assert_eq!(
+        DocumentationTool::Ajv.check_prefix(),
+        [
+            "validate",
+            "--spec",
+            "draft2020",
+            "--strict",
+            "true",
+            "--all-errors",
+            "--errors",
+            "jsonpath",
+            "-s",
+            "docs/formats/architecture-witness/keep.architecture.witness.schema.json",
+            "--",
+        ]
+    );
 }
 
-const fn tools() -> [DocumentationTool; 3] {
+const fn tools() -> [DocumentationTool; 4] {
     [
+        DocumentationTool::Ajv,
         DocumentationTool::Markdownlint,
         DocumentationTool::Lychee,
         DocumentationTool::Actionlint,

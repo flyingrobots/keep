@@ -2,13 +2,14 @@
 
 ## Purpose
 
-Keep uses three development-only tools to enforce deterministic documentation
-and GitHub Actions facts:
+Keep uses four development-only tools to enforce deterministic documentation,
+schema and GitHub Actions facts:
 
 - `markdownlint-cli2` 0.24.2 validates Markdown structure;
 - `lychee` 0.21.0 validates local links and fragments with network access
   disabled;
-- `actionlint` 1.7.12 validates GitHub Actions syntax and expressions.
+- `actionlint` 1.7.12 validates GitHub Actions syntax and expressions;
+- `@jirutka/ajv-cli` 6.0.0, running `ajv` 8.20.0, validates the Architecture Witness fixtures against the record's JSON Schema, Draft 2020-12, in strict mode.
 
 These tools execute only in contributor environments and the unprivileged,
 read-only `documentation` CI job. They do not enter the Rust dependency graph,
@@ -21,6 +22,8 @@ The CI job pins Node.js 24.18.0 and installs exact tool releases. The committed
 transitive archive and Subresource Integrity digest. The installer uses
 `npm ci` with lifecycle scripts disabled and refuses lockfile drift.
 `markdownlint-cli2` 0.24.2 admits `js-yaml` 5.5.0, `smol-toml` 1.9.1 and `markdown-it` 15.0.3. The production documentation command supplies explicit Git-selected paths with `--no-globs`; its bounded runner reports tool failure rather than admitting failed validation.
+
+`@jirutka/ajv-cli` 6.0.0 and `ajv` 8.20.0 are pinned exactly as direct dependencies in `scripts/documentation-tools/package.json`. The Rust boundary requires both versions in the manifest and the lock, and refuses a lock that nests a second `ajv` under the command line, so the command line always runs the pinned validator. The command line is used rather than a script of Keep's own because the repository holds no JavaScript; it is a maintained fork of the unmaintained `ajv-cli` 5.0.0, whose lock graph would add `fast-json-patch` 2.x ([GHSA-8gh8-hqwg-xf34](https://github.com/advisories/GHSA-8gh8-hqwg-xf34), high), `glob` 7 and a second `js-yaml`. The fork adds 15 packages, all under MIT, ISC, BSD-2-Clause, BSD-3-Clause or Apache-2.0 licences, and no `npm audit` report. The check runs `ajv validate --spec draft2020 --strict true --all-errors --errors jsonpath -s docs/formats/architecture-witness/keep.architecture.witness.schema.json --` from the repository snapshot: once over the fixtures that must validate, which must each print `<path> valid`, and once per fixture that must not, which must exit with code 1 and print `<path> invalid`. A schema that does not compile also exits with code 1 but prints no `invalid` line, so it is refused, not counted as a rejection. The fixture lists are in `xtask/src/documentation_integrity/execution/witness_schema.rs`; a test requires them to equal the committed fixture files.
 
 `scripts/install_documentation_tools.sh` verifies the native release archives
 before extraction:

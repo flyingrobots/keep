@@ -3,6 +3,7 @@
 mod corpus_guard;
 mod refusal_check;
 mod snapshot;
+mod witness_schema;
 
 use std::env;
 use std::ffi::OsStr;
@@ -51,9 +52,10 @@ pub(super) fn run(
     let external = ExternalToolRunner { process_directory };
     let mut runner =
         CorpusGuardedRunner::new(external, process_directory, repository_root, &corpora)?;
-    let result = run_with(&mut runner, markdown.paths(), workflows.paths());
+    let documents = run_with(&mut runner, markdown.paths(), workflows.paths());
+    let schemas = witness_schema::check(&mut runner);
     let cleanup = runner.close();
-    finish_run(result, cleanup)
+    finish_run(combine_checks(documents, schemas), cleanup)
 }
 
 fn finish_run(

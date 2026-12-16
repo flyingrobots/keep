@@ -32,7 +32,7 @@ does not require rewriting pages that are merely below the bar; apply it when
 a change would otherwise add new documentation debt.
 
 Documentation validation uses `markdownlint-cli2` 0.24.2, `lychee` 0.21.0,
-and `actionlint` 1.7.12. Install those exact versions, then run the
+`actionlint` 1.7.12, and `@jirutka/ajv-cli` 6.0.0 over `ajv` 8.20.0 for JSON Schema validation. Install those exact versions (the `npm ci` line installs both Node tools), then run the
 repository-owned checks from the repository root:
 
 ```bash

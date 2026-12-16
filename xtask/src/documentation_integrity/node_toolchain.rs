@@ -15,8 +15,8 @@ const INSTALLER_DIGEST: [u8; 32] = [
     0x8b, 0x35, 0x54, 0xea, 0x2a, 0x90, 0xeb, 0xd4, 0x82, 0xd7, 0x4a, 0x61, 0x1f, 0xf6, 0xd3, 0xfd,
 ];
 const LOCK_DIGEST: [u8; 32] = [
-    0x50, 0x6e, 0x26, 0xc6, 0xb6, 0x38, 0xa0, 0x85, 0x10, 0x58, 0xc7, 0xdf, 0x00, 0x79, 0xb2, 0x1f,
-    0x05, 0x13, 0xf7, 0x34, 0x1b, 0x06, 0x68, 0xff, 0xbc, 0x34, 0x03, 0x56, 0x4f, 0xdb, 0x92, 0x12,
+    0xd1, 0x06, 0x43, 0xb7, 0x96, 0xe3, 0x53, 0x81, 0x7e, 0x10, 0xdf, 0x25, 0xde, 0xae, 0xfb, 0x73,
+    0x1a, 0x77, 0x8f, 0x75, 0xf8, 0x8a, 0xe8, 0x10, 0x9a, 0x60, 0x4c, 0xf7, 0x45, 0x6c, 0xea, 0x53,
 ];
 const LOCK_PATH: &str = "scripts/documentation-tools/package-lock.json";
 const MANIFEST_PATH: &str = "scripts/documentation-tools/package.json";
@@ -43,25 +43,100 @@ fn admit(manifest: &str, lock: &str, installer: &str) -> Result<(), Documentatio
     admit_installer(installer)
 }
 
+/// The direct dependencies the manifest pins, each with its exact version.
+const DIRECT_DEPENDENCIES: [(&str, &str, &str); 3] = [
+    (
+        "markdownlint-cli2",
+        "dependencies.markdownlint-cli2",
+        "0.24.2",
+    ),
+    ("@jirutka/ajv-cli", "dependencies.@jirutka/ajv-cli", "6.0.0"),
+    ("ajv", "dependencies.ajv", "8.20.0"),
+];
+
 fn admit_manifest(manifest: &Value) -> Result<(), DocumentationError> {
     if manifest.get("overrides").is_some() {
         return Err(contract(MANIFEST_PATH, "dependency overrides are absent"));
     }
-    let observed = manifest
-        .get("dependencies")
-        .and_then(|dependencies| dependencies.get("markdownlint-cli2"))
-        .and_then(Value::as_str);
-    if observed == Some("0.24.2") {
-        Ok(())
-    } else {
-        Err(DocumentationError::RepositoryValue {
-            path: MANIFEST_PATH,
-            field: "dependencies.markdownlint-cli2",
-            expected: "0.24.2",
-            observed: observed.map(str::to_owned),
-        })
+    for (name, field, expected) in DIRECT_DEPENDENCIES {
+        let observed = manifest
+            .get("dependencies")
+            .and_then(|dependencies| dependencies.get(name))
+            .and_then(Value::as_str);
+        if observed != Some(expected) {
+            return Err(DocumentationError::RepositoryValue {
+                path: MANIFEST_PATH,
+                field,
+                expected,
+                observed: observed.map(str::to_owned),
+            });
+        }
     }
+    Ok(())
 }
+
+/// One lock value the admission requires: the package record, the path of
+/// fields inside it, the field as a refusal names it, and the exact value.
+type LockValue = (
+    &'static str,
+    &'static [&'static str],
+    &'static str,
+    &'static str,
+);
+
+const LOCK_VALUES: [LockValue; 8] = [
+    (
+        "",
+        &["dependencies", "markdownlint-cli2"],
+        "packages[\"\"].dependencies.markdownlint-cli2",
+        "0.24.2",
+    ),
+    (
+        "",
+        &["dependencies", "@jirutka/ajv-cli"],
+        "packages[\"\"].dependencies.@jirutka/ajv-cli",
+        "6.0.0",
+    ),
+    (
+        "",
+        &["dependencies", "ajv"],
+        "packages[\"\"].dependencies.ajv",
+        "8.20.0",
+    ),
+    (
+        "node_modules/markdownlint-cli2",
+        &["dependencies", "js-yaml"],
+        "packages[\"node_modules/markdownlint-cli2\"].dependencies.js-yaml",
+        "5.5.0",
+    ),
+    (
+        "node_modules/js-yaml",
+        &["version"],
+        "packages[\"node_modules/js-yaml\"].version",
+        "5.5.0",
+    ),
+    (
+        "node_modules/markdown-it",
+        &["version"],
+        "packages[\"node_modules/markdown-it\"].version",
+        "15.0.3",
+    ),
+    (
+        "node_modules/@jirutka/ajv-cli",
+        &["version"],
+        "packages[\"node_modules/@jirutka/ajv-cli\"].version",
+        "6.0.0",
+    ),
+    (
+        "node_modules/ajv",
+        &["version"],
+        "packages[\"node_modules/ajv\"].version",
+        "8.20.0",
+    ),
+];
+
+/// A copy of `ajv` nested under the command line would bypass the pin.
+const NESTED_AJV: &str = "node_modules/@jirutka/ajv-cli/node_modules/ajv";
 
 fn admit_lock(lock: &Value) -> Result<(), DocumentationError> {
     if lock.get("lockfileVersion").and_then(Value::as_u64) != Some(3) {
@@ -73,34 +148,15 @@ fn admit_lock(lock: &Value) -> Result<(), DocumentationError> {
             requirement: "packages is an object",
         },
     )?;
-    require_package_value(
-        packages,
-        "",
-        &["dependencies", "markdownlint-cli2"],
-        "packages[\"\"].dependencies.markdownlint-cli2",
-        "0.24.2",
-    )?;
-    require_package_value(
-        packages,
-        "node_modules/markdownlint-cli2",
-        &["dependencies", "js-yaml"],
-        "packages[\"node_modules/markdownlint-cli2\"].dependencies.js-yaml",
-        "5.5.0",
-    )?;
-    require_package_value(
-        packages,
-        "node_modules/js-yaml",
-        &["version"],
-        "packages[\"node_modules/js-yaml\"].version",
-        "5.5.0",
-    )?;
-    require_package_value(
-        packages,
-        "node_modules/markdown-it",
-        &["version"],
-        "packages[\"node_modules/markdown-it\"].version",
-        "15.0.3",
-    )?;
+    for (package, fields, field, expected) in LOCK_VALUES {
+        require_package_value(packages, package, fields, field, expected)?;
+    }
+    if packages.contains_key(NESTED_AJV) {
+        return Err(contract(
+            LOCK_PATH,
+            "the ajv command line resolves the pinned top-level ajv",
+        ));
+    }
     require_provenance(packages)?;
     Ok(())
 }

@@ -11,6 +11,15 @@ use std::string::FromUtf8Error;
 use crate::bounded_process::ProcessError;
 use crate::git_inventory::GitInventoryError;
 
+/// The outcome a witness schema fixture is listed with.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SchemaVerdict {
+    /// The validator must report the fixture valid.
+    Accepted,
+    /// The validator must report the fixture invalid, and nothing else.
+    Rejected,
+}
+
 pub(crate) enum DocumentationError {
     CheckFailures {
         first: Box<Self>,
@@ -120,6 +129,17 @@ pub(crate) enum DocumentationError {
         expected: &'static str,
         observed: Option<String>,
     },
+    /// A witness schema fixture the validator did not judge as listed.
+    SchemaOutcome {
+        /// The repository-relative fixture path.
+        path: &'static str,
+        /// The listed outcome.
+        expected: SchemaVerdict,
+        /// The validator's exit code, absent when a signal ended it.
+        code: Option<i32>,
+        /// The validator's diagnostics.
+        stderr: String,
+    },
     /// A filesystem operation could not construct or remove a tool-input snapshot.
     Snapshot {
         /// Snapshot operation that could not complete.
@@ -194,6 +214,7 @@ impl Error for DocumentationError {
             | Self::RepositoryContractAt { .. }
             | Self::RepositoryRootChanged(_)
             | Self::RepositoryValue { .. }
+            | Self::SchemaOutcome { .. }
             | Self::ToolFailed { .. }
             | Self::VersionMismatch { .. } => None,
         }

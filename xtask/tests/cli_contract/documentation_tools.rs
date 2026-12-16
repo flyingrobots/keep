@@ -40,6 +40,7 @@ impl DocumentationTools {
         )?;
         tools.install("lychee", "--version", "lychee 0.21.0")?;
         tools.install("actionlint", "-version", "1.7.12")?;
+        tools.install_ajv()?;
         Ok(tools)
     }
 
@@ -51,7 +52,7 @@ impl DocumentationTools {
     }
 
     pub(crate) fn require_every_tool(&self) -> Result<(), io::Error> {
-        for program in ["markdownlint-cli2", "lychee", "actionlint"] {
+        for program in ["markdownlint-cli2", "lychee", "actionlint", "ajv"] {
             let marker = self.markers()?.join(program);
             if !marker.is_file() {
                 return Err(io::Error::other(format!(
@@ -88,11 +89,43 @@ impl DocumentationTools {
              done\n\
              exit 0\n"
         );
+        self.write_program(program, &script)
+    }
+
+    fn write_program(&self, program: &str, script: &str) -> Result<(), io::Error> {
         let path = self.bin()?.join(program);
         fs::write(&path, script)?;
         let mut permissions = fs::metadata(&path)?.permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(path, permissions)
+    }
+
+    /// Installs a fake `ajv` that judges each data file the way the
+    /// committed fixtures are listed: bare witnesses and fixtures under
+    /// `rejected/` invalid with exit code 1, every other file valid.
+    fn install_ajv(&self) -> Result<(), io::Error> {
+        let marker = shell_word(&self.markers()?.join("ajv"))?;
+        let script = format!(
+            "#!/bin/sh\n\
+             : > {marker}\n\
+             if [ \"$1\" = \"--version\" ]; then\n\
+             \x20 printf '%s\\n' '@jirutka/ajv-cli 6.0.0'\n\
+             \x20 exit 0\n\
+             fi\n\
+             status=0\n\
+             data=0\n\
+             for argument in \"$@\"; do\n\
+             \x20 if [ \"$data\" = 1 ]; then\n\
+             \x20   case \"$argument\" in\n\
+             \x20     */rejected/*|*.witness.json) printf '%s invalid\\n' \"$argument\" >&2; status=1 ;;\n\
+             \x20     *) printf '%s valid\\n' \"$argument\" >&2 ;;\n\
+             \x20   esac\n\
+             \x20 fi\n\
+             \x20 if [ \"$argument\" = \"--\" ]; then data=1; fi\n\
+             done\n\
+             exit $status\n"
+        );
+        self.write_program("ajv", &script)
     }
 
     fn path_environment(&self) -> Result<OsString, io::Error> {

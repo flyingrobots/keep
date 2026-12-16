@@ -7,8 +7,10 @@ use crate::diagnostic::{escaped_controls, escaped_path};
 use super::DocumentationError;
 
 mod refusal;
+mod schema;
 
 use refusal::{refusal_fixture, refusal_mismatch};
+use schema::schema_outcome;
 
 #[derive(Clone, Copy)]
 enum SourcePathDiagnostic {
@@ -75,6 +77,7 @@ impl fmt::Display for DocumentationError {
             Self::RepositoryRootInspect { path, .. } => {
                 repository_root(formatter, RepositoryRootDiagnostic::Inspect, path)
             }
+            error @ Self::SchemaOutcome { .. } => schema_outcome(formatter, error),
             Self::Snapshot { action, .. } => {
                 write!(formatter, "cannot {action}")
             }
