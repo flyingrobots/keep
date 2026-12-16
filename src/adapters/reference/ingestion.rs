@@ -2,10 +2,10 @@
 
 use std::io::{ErrorKind, Read};
 
-use crate::layout::check_entry_limit;
+use crate::layout::LayoutAdmission;
 use crate::{
-    AdmittedLayout, BlobHasher, BlobId, ChunkId, ChunkSpan, FastCdc, LayoutEntryLimit,
-    StagedByteLimit, StagingLimits,
+    BlobHasher, BlobId, ChunkId, ChunkSpan, FastCdc, LayoutEntry, LayoutEntryLimit,
+    LayoutValidationError, StagedByteLimit, StagingLimits,
 };
 
 use super::chunk_staging::ReferenceChunkStaging;
@@ -51,9 +51,11 @@ impl ReferenceStore {
     ///
     /// The streaming engine retains one fixed 8 KiB read buffer, one buffer
     /// bounded by [`FastCdc::MAXIMUM_CHUNK_LENGTH`], detector/hash state, and
-    /// layout metadata bounded by `entry_limit`. Layout admission transiently
-    /// materializes metadata proportional to that bounded entry count.
-    /// Canonical layout identity is derived by streaming the canonical record
+    /// layout metadata bounded by `entry_limit`. Each detector span is admitted
+    /// as a layout entry as soon as it is cut, straight into the entry list the
+    /// returned layout retains; no separate span buffer is held. That list's
+    /// growth, and its final compaction to exact length, are the only
+    /// transient metadata proportional to the bounded entry count. Canonical layout identity is derived by streaming the canonical record
     /// bytes into its hash states, without allocating the record. The
     /// returned [`StagedBlob`] explicitly
     /// materializes new unique chunk bytes because this reference adapter is in
@@ -100,16 +102,9 @@ impl ReferenceStore {
     where
         R: Read + ?Sized,
     {
-        let entry_limit = limits.entry_limit();
         let mut staging = ReferenceChunkStaging::new(self);
-        let (target, spans) = ingest_stream(source, &mut staging, limits)?;
-        let layout = AdmittedLayout::from_spans(
-            target,
-            crate::RegisteredStorageProfile::FAST_CDC_64K_V1,
-            spans,
-            entry_limit,
-        )
-        .map_err(IngestionError::Layout)?;
+        let (target, admission) = ingest_stream(source, &mut staging, limits)?;
+        let layout = admission.finish(target).map_err(IngestionError::Layout)?;
         let layout_id = layout
             .canonical_layout_id()
             .map_err(IngestionError::LayoutEncoding)?;
@@ -150,7 +145,7 @@ fn ingest_stream<R>(
     source: &mut R,
     staging: &mut ReferenceChunkStaging<'_>,
     limits: StagingLimits,
-) -> Result<(crate::BlobId, Vec<ChunkSpan>), IngestionError>
+) -> Result<(crate::BlobId, LayoutAdmission), IngestionError>
 where
     R: Read + ?Sized,
 {
@@ -193,9 +188,8 @@ struct StreamState {
     detector: FastCdc,
     blob_hasher: BlobHasher,
     chunk_buffer: Vec<u8>,
-    spans: Vec<ChunkSpan>,
+    admission: LayoutAdmission,
     accepted: u64,
-    entry_limit: LayoutEntryLimit,
     byte_limit: StagedByteLimit,
 }
 
@@ -205,9 +199,11 @@ impl StreamState {
             detector: FastCdc::new(),
             blob_hasher: BlobHasher::new(),
             chunk_buffer,
-            spans: Vec::new(),
+            admission: LayoutAdmission::new(
+                crate::RegisteredStorageProfile::FAST_CDC_64K_V1,
+                limits.entry_limit(),
+            ),
             accepted: 0,
-            entry_limit: limits.entry_limit(),
             byte_limit: limits.byte_limit(),
         }
     }
@@ -266,10 +262,9 @@ impl StreamState {
                 boundary: span.end().get(),
                 feed_length: bytes.len(),
             })?;
-        prepare_span(&mut self.spans, self.entry_limit)?;
+        admit_entry(&mut self.admission, span)?;
         self.chunk_buffer.extend_from_slice(prefix);
         stage_exact_chunk(staging, span, &self.chunk_buffer)?;
-        self.spans.push(span);
         self.chunk_buffer.clear();
         self.chunk_buffer.extend_from_slice(remainder);
         Ok(())
@@ -278,13 +273,12 @@ impl StreamState {
     fn finish(
         mut self,
         staging: &mut ReferenceChunkStaging<'_>,
-    ) -> Result<(crate::BlobId, Vec<ChunkSpan>), IngestionError> {
+    ) -> Result<(crate::BlobId, LayoutAdmission), IngestionError> {
         if let Some(span) = self.detector.finish().map_err(IngestionError::Chunking)? {
-            prepare_span(&mut self.spans, self.entry_limit)?;
+            admit_entry(&mut self.admission, span)?;
             stage_exact_chunk(staging, span, &self.chunk_buffer)?;
-            self.spans.push(span);
         }
-        Ok((self.blob_hasher.finish(), self.spans))
+        Ok((self.blob_hasher.finish(), self.admission))
     }
 }
 
@@ -344,25 +338,20 @@ fn stage_exact_chunk(
     staging.stage_chunk(span.id(), bytes)
 }
 
-fn reserve_span(spans: &mut Vec<ChunkSpan>) -> Result<(), IngestionError> {
-    spans
-        .try_reserve(1)
-        .map_err(|source| IngestionError::Allocation {
-            target: IngestionAllocation::LayoutSpans,
-            requested: 1,
-            source,
+/// Admits `span` as the next layout entry before its bytes are staged.
+///
+/// The entry limit refuses the first excess span here, before any of its
+/// bytes are copied. Ordering and length refusals are recorded by the
+/// admission and reported when it finishes, after the stream ends.
+fn admit_entry(admission: &mut LayoutAdmission, span: ChunkSpan) -> Result<(), IngestionError> {
+    admission
+        .push(LayoutEntry::from(span))
+        .map_err(|error| match error {
+            LayoutValidationError::Allocation { source } => IngestionError::Allocation {
+                target: IngestionAllocation::LayoutSpans,
+                requested: 1,
+                source,
+            },
+            refusal => IngestionError::Layout(refusal),
         })
-}
-
-fn prepare_span(
-    spans: &mut Vec<ChunkSpan>,
-    entry_limit: LayoutEntryLimit,
-) -> Result<(), IngestionError> {
-    let observed = spans.len().checked_add(1).ok_or({
-        IngestionError::Layout(crate::LayoutValidationError::EntryIndexOutOfRange {
-            observed: usize::MAX,
-        })
-    })?;
-    check_entry_limit(observed, entry_limit).map_err(IngestionError::Layout)?;
-    reserve_span(spans)
 }
