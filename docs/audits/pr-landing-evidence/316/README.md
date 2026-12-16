@@ -10,7 +10,13 @@ All runs are at commit `d3eb21fec067d1b76de09a3b20b1a4ddd166aed8` (clean tree), 
 
 The command was `scripts/transfer_pipeline_samples.sh RESULTS_DIR 500 20`. It ran from 2026-12-16T06:51:58Z to 06:58:58Z. Each run times 500 pairs after 20 untimed warmup pairs, for each of read-to-write and copy-to-write at 1 MiB and 4 MiB. Runs 1, 3 and 5 time the pipeline first in each pair; runs 2 and 4 time the copy loop first.
 
-[summary-all.tsv](summary-all.tsv) holds every run's p50, p90, p99 and maximum, in nanoseconds, for both paths and both clocks. `elapsed` is wall-clock time. `process-cpu` is the process CPU clock (user plus system), read independently at the start and end of each sample. The harness is single-threaded, so it is the workload's CPU consumption. All rows are included. The raw sample files (500 samples per workload and run, about 1 MiB in all) are not committed. That is a gap: a reviewer cannot recompute the percentiles from the committed data, only check a copy of the raw files against these SHA-256 digests:
+[summary-all.tsv](summary-all.tsv) holds every run's p50, p90, p99 and maximum, in nanoseconds, for both paths and both clocks. `elapsed` is wall-clock time. `process-cpu` is the process CPU clock (user plus system), read independently at the start and end of each sample. The harness is single-threaded, so it is the workload's CPU consumption. All rows are included.
+
+## Raw samples
+
+The five original raw sample files are committed unchanged as `run-N/samples.tsv`. Each file holds 4,000 samples: 500 pairs, of two samples each, for each of the four operation-and-size comparisons, 270 to 274 KB as uncompressed LF text. Each run directory also holds that run's `/usr/bin/time -l` output (`process-time.txt`) and its `uptime` before and after (`load-before.txt`, `load-after.txt`). The per-run `summary.tsv` files are not kept, because `summary-all.tsv` holds the same rows.
+
+The SHA-256 digests below were recorded before the files were committed. Each file was checked against its digest on 2026-12-16, before commit and again after copying it into the repository, and all five matched. The files are the originals the runs wrote, not regenerated measurements. To check them: `shasum -a 256 docs/audits/pr-landing-evidence/316/run-*/samples.tsv`.
 
 | Run (lead) | `samples.tsv` SHA-256 |
 | --- | --- |
@@ -19,6 +25,16 @@ The command was `scripts/transfer_pipeline_samples.sh RESULTS_DIR 500 20`. It ra
 | 3 (pipeline) | `bba1d6973313d709c55472db5f6c36e5d44dcbe9262201fdecbef03f9fc1a89f` |
 | 4 (copy loop) | `edebe930b6b534a3a24b62a9a211f53c5613013f8a0e8bb913e9e11077331699` |
 | 5 (pipeline) | `d05505a975c7ecbc441d11d76f21a042a6d80998b9b504b3dbd22d606b1c6b58` |
+
+To recompute the summary from the committed samples:
+
+```sh
+cargo run --locked -p keep-benchmark --bin keep-transfer-pipeline-samples -- summarize \
+  docs/audits/pr-landing-evidence/316/run-{1,2,3,4,5}/samples.tsv \
+  | cmp - docs/audits/pr-landing-evidence/316/summary-all.tsv
+```
+
+Its output is byte-for-byte `summary-all.tsv`. The law `the_committed_summary_is_recomputed_byte_for_byte_from_the_committed_samples` in `benchmark/src/transfer_sample_ingress_tests.rs` checks the same thing on every `cargo test -p keep-benchmark`, so the summary and the samples cannot drift apart. With one sample in run 3 changed, the law fails. Admission of a sample file is strict: an exact header, seven fields, known names, canonical numbers, one order per file and no repeated pair.
 
 `/usr/bin/time -l` for each whole run process, which includes input generation, publication, warmup and both paths, gave 83.21 to 84.73 s elapsed, 82.55 to 83.38 s user and 0.63 to 1.03 s system.
 
@@ -30,7 +46,7 @@ Testing Standards §16 asks that the measurement distinguish a deliberately wors
 std::hint::black_box(blake3::hash(bytes.get(..bytes.len() / 4).unwrap_or_default()));
 ```
 
-The worsened-sixteenth run came first, then control, then worsened-quarter. They ran from 23:00 to 23:02 local time, with load averages of 2.3 to 3.4. [calibration.tsv](calibration.tsv) holds all three summaries. Each table below gives the read-to-write pipeline's percentile relative to the same run's copy loop, rounded half up to two decimals. The first table is elapsed time:
+The worsened-sixteenth run came first, then control, then worsened-quarter. They ran from 23:00 to 23:02 local time, with load averages of 2.3 to 3.4. [calibration.tsv](calibration.tsv) holds all three summaries. The calibration runs' raw samples are not committed, so those summaries cannot be recomputed from the repository. Each table below gives the read-to-write pipeline's percentile relative to the same run's copy loop, rounded half up to two decimals. The first table is elapsed time:
 
 | Build | 1 MiB p50 / p90 / p99 | 4 MiB p50 / p90 / p99 |
 | --- | --- | --- |
@@ -54,7 +70,7 @@ The September divan medians (closed #107 branch, `1dbbf7f`) put the copy loop's 
 
 ## Observation rule and tolerance
 
-The reading applies one rule: no regression is reported when every p50, p90 and p99 of the pipeline is at or below the same-run baseline in every run, on both clocks. Maxima are reported but not ruled on. Testing Standards §16 asks for declared tolerances, and **no tolerance is declared**. Choosing one is an owner policy decision, and this record leaves it open as a gap.
+The reading applies one rule: no regression is reported when every p50, p90 and p99 of the pipeline is at or below the same-run baseline in every run, on both clocks. Maxima are reported but not ruled on. Testing Standards §16 asks for declared tolerances, and **no tolerance is declared**. The owner accepts this as an explicit gap. A tolerance is to be set prospectively, before a future benchmark that is meant to adjudicate regressions. None was selected after seeing these results.
 
 ## Limits
 
