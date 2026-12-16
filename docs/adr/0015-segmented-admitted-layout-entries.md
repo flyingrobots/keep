@@ -12,7 +12,7 @@ This record decides that consumers of an admitted layout must not depend on its 
 
 `AdmittedLayout` holds its entries as `Box<[LayoutEntry]>` (`src/layout/admitted.rs`), and `entries()` returns that storage as `&[LayoutEntry]`. The signature makes contiguity part of the public API: any caller may index, slice, pattern-match or pass the slice to a function that takes `&[LayoutEntry]`.
 
-#422 requires that the transient working memory of ingest and copy-to-write be independent of the blob's length and of its chunk count. Ingest and copy admit a layout from a one-pass `Read` whose length is unknown until the stream ends. The design for #422 measured the cost of building a contiguous entry array from that stream: the span vector and the final entry array are live together, and the span vector's geometric growth briefly holds its old and new buffers as well. At 16,384 chunks that is 917,504 bytes of spans on top of 786,432 bytes of entries, all of it proportional to the chunk count.
+Issue #422 requires that the transient working memory of ingest and copy-to-write be independent of the blob's length and of its chunk count. Ingest and copy admit a layout from a one-pass `Read` whose length is unknown until the stream ends. The design for #422 measured the cost of building a contiguous entry array from that stream: the span vector and the final entry array are live together, and the span vector's geometric growth briefly holds its old and new buffers as well. At 16,384 chunks that is 917,504 bytes of spans on top of 786,432 bytes of entries, all of it proportional to the chunk count.
 
 ### The impossibility argument
 
