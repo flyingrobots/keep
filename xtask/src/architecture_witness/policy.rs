@@ -196,8 +196,8 @@ impl Preimage {
             resolution_depth,
             resolution_lookups,
             expanded_segments,
-            use_group_depth: _,
-            inline_module_depth: _,
+            use_group_depth,
+            inline_module_depth,
         } = bounds;
         for bound in [
             source_bytes,
@@ -205,6 +205,8 @@ impl Preimage {
             resolution_depth,
             resolution_lookups,
             expanded_segments,
+            use_group_depth,
+            inline_module_depth,
         ] {
             self.0.extend_from_slice(&bound.to_be_bytes());
         }

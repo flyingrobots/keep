@@ -279,7 +279,7 @@ JSON is never hashed.
 
 Integers are **big-endian**, as Keep's other identity preimages are: the
 `text` length prefixes, the list counts, the rule version, the ceiling and
-the five bounds. `text` is a `u32` byte length followed by that many UTF-8
+the seven bounds. `text` is a `u32` byte length followed by that many UTF-8
 bytes. A list is a `u32` count followed by its items in
 strictly ascending order.
 
@@ -299,16 +299,20 @@ strictly ascending order.
 | 12 | Resolution depth bound | `u64` | `16` |
 | 13 | Resolution lookup bound | `u64` | `1000` |
 | 14 | Expanded segment bound | `u64` | `4096` |
+| 15 | Use-tree group depth bound | `u64` | `16` |
+| 16 | Inline module depth bound | `u64` | `16` |
 
-The preimage for `main` is 195 bytes and its digest is
-`8d3346da7302e2bd936e4107727b9605a1b1f860bc85adae813ec5a6ab35267f`.
+Fields 10 to 16 are the limits under which the resolver refuses its input instead of reaching a verdict, each the constant it runs with: `SOURCE_BYTE_LIMIT` (`import_direction.rs`), `MODULE_LOAD_BUDGET` (`crate_modules.rs`), `RESOLUTION_DEPTH_LIMIT` and `RESOLUTION_LOOKUP_BUDGET` (`name_resolution.rs`), `EXPANDED_SEGMENT_LIMIT` and `GROUP_DEPTH_LIMIT` (`use_tree.rs`, refusing with `UseTreeError::TooLarge` and `UseTreeError::TooDeep`), and `INLINE_MODULE_DEPTH_LIMIT` (`module_source.rs`), all under `xtask/src/source_structure/import_direction/`. The law `the_policy_the_resolver_runs_with_has_the_committed_digest` builds the policy from those constants, so changing any of them fails it until this page and the fixtures change with it.
+
+The preimage for `main` is 211 bytes and its digest is
+`95bc7e866cf89b8ead3a9828893b913d454ff8f6b205c37a144cea80b154d4ec`.
 
 The golden policy with one register entry (file
 `src/store/reference_port_tests.rs`, name `ReferenceStore`, owner
 `flyingrobots`, retirement issue `flyingrobots/keep#255`, decision record
 `docs/adr/0004-hexagonal-boundary-architecture.md`) and a ceiling of `1` has
-a preimage of 343 bytes and the digest
-`40751a50143d65bd7c29a85d10f1307e4bc1eb055412f9b7bf165030fbb56c58`.
+a preimage of 359 bytes and the digest
+`e3826e43149adf6450fa4a0d1770c97d216d687531c219021a280c416148da24`.
 
 The first bytes of the `main` preimage show the layout: the domain and its
 zero byte, then `00 00 00 1e`, the 30-byte length of the mechanism
@@ -324,7 +328,7 @@ In, because changing it can change the verdict on unchanged source:
   module's name;
 - the governed modules;
 - the exception register, entry by entry, and its ceiling;
-- the five bounds that turn a pass into a refusal.
+- the seven bounds that turn a pass into a refusal.
 
 Out:
 
@@ -345,7 +349,7 @@ Out:
 
 A policy input left out of the preimage would make two different rule sets
 look identical. The law `changing_any_one_policy_input_changes_the_digest`
-changes each of 20 inputs in turn and destructures the policy without a rest
+changes each of 22 inputs in turn and destructures the policy without a rest
 pattern, so a new input does not compile until it has a mutation there.
 
 ### Mechanism identifiers

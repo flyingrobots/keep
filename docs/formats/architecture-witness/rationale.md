@@ -184,6 +184,8 @@ The bounds are inside because a bound turns a pass into a refusal: a tree
 that resolves within 1,000 lookups and one that needs 1,001 get different
 outcomes from the same rules.
 
+The bounds are every limit under which the resolver refuses its input: the source size, the module loads, the resolution depth and lookups, the expanded segments of one `use` item, the nesting of brace groups in one `use` item, and the nesting of inline modules in one file. The last two were missing from the first three builds of the preimage, which therefore gave two rule sets that refuse different trees the same digest; review found them and they became fields 15 and 16.
+
 ### The rule version is a `u32`
 
 The profile admits integers to 2^53 - 1. The record caps `rule_version` at
