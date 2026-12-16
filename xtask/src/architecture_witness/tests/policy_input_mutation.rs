@@ -10,8 +10,8 @@ use super::{Law, main_parts};
 
 type Mutations = Vec<(&'static str, PolicyParts<'static>)>;
 
-/// One changed copy of the base policy for each input that is not a bound
-/// or a register entry.
+/// One changed copy of the base policy for each input that is not a bound,
+/// a governed module or a register entry.
 ///
 /// The base is destructured without `..`, so a new policy input does not
 /// compile until it is given a mutation.
@@ -27,10 +27,6 @@ fn rule_mutations() -> Mutations {
         exception_ceiling,
         bounds: _,
     } = main_parts();
-    let governed = |modules| PolicyParts {
-        governed_modules: modules,
-        ..main_parts()
-    };
     vec![
         (
             "mechanism",
@@ -74,6 +70,17 @@ fn rule_mutations() -> Mutations {
                 ..main_parts()
             },
         ),
+    ]
+}
+
+/// One changed copy of the base policy for each way the governed modules
+/// can change: one added, one removed, one renamed.
+fn governed_mutations() -> Mutations {
+    let governed = |modules| PolicyParts {
+        governed_modules: modules,
+        ..main_parts()
+    };
+    vec![
         (
             "governed module added",
             governed(&["authenticated_read", "pipeline", "retention", "store"]),
@@ -206,6 +213,7 @@ fn changing_any_one_policy_input_changes_the_digest() -> Law {
     let base = ArchitecturePolicy::new(main_parts())?;
     let mut digests = BTreeSet::from([base.digest().clone()]);
     let mut mutations = rule_mutations();
+    mutations.extend(governed_mutations());
     mutations.extend(register_mutations()?);
     mutations.extend(bound_mutations());
     for (input, parts) in mutations {

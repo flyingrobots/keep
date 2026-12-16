@@ -9,7 +9,7 @@ use super::mutation::{assert_each_is_refused, missing, swap, text, unknown, wron
 use super::{CLEAN, Law};
 
 #[test]
-fn each_mutation_of_the_witness_members_is_refused() -> Law {
+fn each_mutation_of_the_record_identity_members_is_refused() -> Law {
     let mutations = [
         swap(
             CLEAN,
@@ -56,6 +56,13 @@ fn each_mutation_of_the_witness_members_is_refused() -> Law {
         .breaks("a string mechanism", 0, |_| {
             wrong_kind(WitnessObject::Witness, "mechanism", JsonKind::String)
         }),
+    ];
+    Ok(assert_each_is_refused(&mutations, 6)?)
+}
+
+#[test]
+fn each_mutation_of_the_policy_and_findings_members_is_refused() -> Law {
+    let mutations = [
         swap(CLEAN, b"\"rule_version\":1,", b"\"rule_version\":\"1\",").breaks(
             "an integer rule version",
             0,
@@ -93,7 +100,7 @@ fn each_mutation_of_the_witness_members_is_refused() -> Law {
             |_| wrong_kind(WitnessObject::Witness, "violations", JsonKind::Array),
         ),
     ];
-    Ok(assert_each_is_refused(&mutations, 11)?)
+    Ok(assert_each_is_refused(&mutations, 5)?)
 }
 
 #[test]

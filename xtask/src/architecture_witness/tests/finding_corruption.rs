@@ -10,6 +10,10 @@ use super::super::{
 use super::mutation::{assert_each_is_refused, missing, path, swap, text, unknown};
 use super::{CLEAN, EXCEPTION, Law, VIOLATION};
 
+/// The exception fixture's one entry, and that entry written twice.
+const ENTRY: &[u8] = b"{\"approving_adr\":\"docs/adr/0004-hexagonal-boundary-architecture.md\",\"file\":\"src/store/reference_port_tests.rs\",\"name\":\"ReferenceStore\",\"owner\":\"flyingrobots\",\"retirement_issue\":\"flyingrobots/keep#255\"}";
+const TWICE: &[u8] = b"{\"approving_adr\":\"docs/adr/0004-hexagonal-boundary-architecture.md\",\"file\":\"src/store/reference_port_tests.rs\",\"name\":\"ReferenceStore\",\"owner\":\"flyingrobots\",\"retirement_issue\":\"flyingrobots/keep#255\"},{\"approving_adr\":\"docs/adr/0004-hexagonal-boundary-architecture.md\",\"file\":\"src/store/reference_port_tests.rs\",\"name\":\"ReferenceStore\",\"owner\":\"flyingrobots\",\"retirement_issue\":\"flyingrobots/keep#255\"}";
+
 #[test]
 fn each_mutation_of_the_violations_is_refused() -> Law {
     let file = b"\"file\":\"src/pipeline/sink.rs\"";
@@ -65,9 +69,7 @@ fn each_mutation_of_the_violations_is_refused() -> Law {
 }
 
 #[test]
-fn each_mutation_of_the_exceptions_used_is_refused() -> Law {
-    let entry = b"{\"approving_adr\":\"docs/adr/0004-hexagonal-boundary-architecture.md\",\"file\":\"src/store/reference_port_tests.rs\",\"name\":\"ReferenceStore\",\"owner\":\"flyingrobots\",\"retirement_issue\":\"flyingrobots/keep#255\"}";
-    let twice = b"{\"approving_adr\":\"docs/adr/0004-hexagonal-boundary-architecture.md\",\"file\":\"src/store/reference_port_tests.rs\",\"name\":\"ReferenceStore\",\"owner\":\"flyingrobots\",\"retirement_issue\":\"flyingrobots/keep#255\"},{\"approving_adr\":\"docs/adr/0004-hexagonal-boundary-architecture.md\",\"file\":\"src/store/reference_port_tests.rs\",\"name\":\"ReferenceStore\",\"owner\":\"flyingrobots\",\"retirement_issue\":\"flyingrobots/keep#255\"}";
+fn each_mutation_of_a_required_exception_field_is_refused() -> Law {
     let mutations = [
         swap(EXCEPTION, b",\"owner\":\"flyingrobots\"", b"").breaks(
             "the required exception owner",
@@ -95,6 +97,13 @@ fn each_mutation_of_the_exceptions_used_is_refused() -> Law {
         .breaks("a non-empty retirement issue", 0, |_| {
             text(WitnessField::ExceptionRetirementIssue, TextRefusal::Empty)
         }),
+    ];
+    Ok(assert_each_is_refused(&mutations, 4)?)
+}
+
+#[test]
+fn each_mutation_of_an_exception_path_member_set_or_order_is_refused() -> Law {
+    let mutations = [
         swap(
             EXCEPTION,
             b"\"approving_adr\":\"docs/adr/0004-hexagonal-boundary-architecture.md\",",
@@ -130,12 +139,12 @@ fn each_mutation_of_the_exceptions_used_is_refused() -> Law {
         .breaks("an exception path with no backslash", 0, |_| {
             path(WitnessField::ExceptionFile, RelativePathError::Backslash)
         }),
-        swap(EXCEPTION, entry, twice).breaks("distinct exceptions", 0, |_| Refusal::NotAscending {
+        swap(EXCEPTION, ENTRY, TWICE).breaks("distinct exceptions", 0, |_| Refusal::NotAscending {
             field: WitnessField::ExceptionsUsed,
             index: 1,
         }),
     ];
-    Ok(assert_each_is_refused(&mutations, 9)?)
+    Ok(assert_each_is_refused(&mutations, 5)?)
 }
 
 #[test]
