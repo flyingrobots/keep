@@ -3,7 +3,8 @@
 //! only at these sizes: copy-to-write's transient is not independent of blob
 //! size, and a release measurement found 628,136 bytes at 1 GiB, above the
 //! ceiling (`docs/architecture/content-store/pipeline.md`, "Transient and
-//! retained allocation").
+//! retained allocation"). These laws do not establish size-independent
+//! working memory; that requirement remains open under #72.
 //!
 //! At 1 MiB, 4 MiB and 16 MiB: read-to-write delivers the published bytes
 //! and allocates nothing beyond the sink, during the transfer or after it;
@@ -13,7 +14,15 @@
 //! bookkeeping, so memory the pipeline kept cannot hide in the subtraction.
 //! A caller-owned copy loop is measured the same way as the positive
 //! control: its transient allocation is at least the whole blob at every
-//! size, so the measurement would see a pipeline that buffered one.
+//! size, so the measurement sees a pipeline that holds a whole-blob buffer
+//! while the destination stages.
+//!
+//! Blind spot: peak minus retained cannot see a whole-blob temporary buffer
+//! that is allocated and freed before staging begins. Its peak, about the
+//! blob's length, sits under the staging peak (the retained blob plus the
+//! scratch), so neither the transient nor the retained law fails. These
+//! laws do not rule that pattern out. The stronger measurement obligation
+//! transfers to #422.
 //!
 //! Size class: small. One process, memory only, no filesystem, network,
 //! spawned thread or sleep. Allocation is counted per thread by
@@ -105,6 +114,9 @@ fn published(length: usize) -> Result<(ReferenceStore, PublishedBlob), Box<dyn E
 
 /// Peak allocation minus what is still held when the operation returns:
 /// what the operation needed in passing, beyond what the destination keeps.
+/// It reflects only the single highest moment: an earlier buffer freed
+/// before that peak, including a whole-blob buffer freed before staging, is
+/// absorbed by it (see the module documentation).
 fn transient_bytes(observed: &AllocationInfo) -> Result<u64, Box<dyn Error>> {
     let retained = u64::try_from(observed.bytes_current)?;
     observed

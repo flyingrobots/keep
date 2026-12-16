@@ -97,11 +97,14 @@ Transient allocation is an operation's peak allocation minus what is still
 held when it returns: what the operation needed in passing. Retained
 allocation is what is still held when it returns. A `ReferenceStore`
 destination keeps the whole blob in memory, so the retained bytes grow with
-the blob by design. The pipeline's claim has two parts: the transient stays
-under one ceiling at the tested sizes, and nothing is retained beyond the blob and the
-destination's bookkeeping for it. The second part is needed because the
-transient is a difference: memory a pipeline kept would be subtracted out
-of it.
+the blob by design.
+
+What the laws and measurements establish:
+
+> At 1, 4 and 16 MiB, read-to-write allocated nothing beyond the sink, and copy-to-write's measured peak allocation less retained allocation remained below 393,216 bytes. Additional measurements at 32, 64, 128 and 256 MiB remained below that ceiling. A single release measurement at 1 GiB reached 628,136 bytes. These measurements do not establish size-independent working memory. The retained-allocation laws enforce the documented destination storage and bookkeeping bound at the tested sizes. The stronger transient-allocation requirement remains open under #72.
+
+The retained-allocation law is needed because the transient is a
+difference: memory a pipeline kept would be subtracted out of it.
 
 Measured on 2026-12-05 with `allocation-counter` 0.8.1 through the public
 API, release profile, one run per size (allocation counts are deterministic
@@ -167,15 +170,25 @@ The copies and kept allocations were made opaque to the optimizer with
 `std::hint::black_box`: in a release build it removes a segment copy that
 nothing observes, and such a build really allocates nothing.
 
+**Blind spot.** Peak minus retained cannot detect a whole-blob temporary
+buffer allocated and freed before staging begins: its peak, about the
+blob's length, sits under the staging peak (the retained blob plus the
+scratch), so neither the transient law nor the retained law fails. The
+calibration row "buffer the whole blob, then free it" fails only because
+that buffer is still live while the destination stages. The laws do not
+rule out the earlier pattern, and the positive control is caught only
+because its buffer is held during staging. The stronger measurement
+obligation transfers to #422.
+
 ## The CPU criterion: measured, no improvement claimed
 
 The task's acceptance asked for a benchmark showing lower CPU and lower allocation than a caller-owned copy loop. The [owner's ruling on #72](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936) supersedes the CPU half of the [earlier amendment](https://github.com/flyingrobots/keep/issues/72#issuecomment-7440963966) and states the closure criteria:
 
-- **Allocation and retention bounds are mandatory.** Transient allocation must remain bounded independently of blob size, and retained allocation must remain within the documented destination storage and bookkeeping bound. Both require calibrated, falsifiable laws. Both are met in `tests/transfer_pipeline_allocation_bound.rs` and documented [above](#transient-and-retained-allocation). The retained bound is met. The transient ceiling is met at the tested sizes, 1, 4 and 16 MiB, but a measurement at 1 GiB exceeds it, so the transient is not bounded independently of blob size beyond the tested range (see [the transient bound](#transient-and-retained-allocation)):
-  - `copy_to_write_holds_its_transient_allocation_under_one_bound_at_the_tested_blob_sizes` holds the transient bound.
+- **Allocation and retention bounds are mandatory.** Transient allocation must remain bounded independently of blob size, and retained allocation must remain within the documented destination storage and bookkeeping bound. Both require calibrated, falsifiable laws. The retained bound is enforced at the tested sizes, 1, 4 and 16 MiB, by `tests/transfer_pipeline_allocation_bound.rs`. The size-independent transient requirement is not met: the transient ceiling holds at the tested sizes, but a release measurement at 1 GiB exceeds it, and the laws cannot see a whole-blob buffer freed before staging. That requirement remains open under #72; this pull request does not close #72 (see [above](#transient-and-retained-allocation)):
+  - `copy_to_write_holds_its_transient_allocation_under_one_bound_at_the_tested_blob_sizes` holds the transient ceiling at the tested sizes only.
   - `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_the_tested_blob_sizes` holds the retained bound: the blob's length plus the length over 256 plus 4,096 bytes.
   - `read_to_write_allocates_nothing_at_the_tested_blob_sizes` holds read-to-write to zero for both.
-  - The changed pipelines listed there calibrated these laws: each one fails at least one of them.
+  - The changed pipelines listed there calibrated these laws: each one fails at least one of them. None of them is a whole-blob buffer freed before staging, which the laws cannot detect.
 - **Performance measurements are mandatory evidence for review**, in the form described below. They report elapsed time and CPU consumption separately. The CPU consumption is measured independently of elapsed time, per sample.
 - Overlap between the minimum and maximum of two paths is not an acceptance rule.
 - No CPU improvement is claimed.

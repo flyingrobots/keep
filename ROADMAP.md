@@ -1558,7 +1558,9 @@ error precision.
     with the memory bound; CHANGELOG.
   - **Dependencies:** T-24.1, T-06.3, T-06.4, F-18, F-21 (representation
     verification depth), F-23.
-- [x] T-24.3 Bounded streaming write-through pipeline (#72, P3). On `main`
+- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). Open: #72
+  stays open until its size-independent transient-allocation requirement is
+  met (#422). The pipeline code is on `main`
   (PR #193, salvaged from the archived #107 branch):
   `transfer_{layout,blob,range,layout_range}` over any
   `ContentReads` view into a `TransferSink` under `TransferBounds`
@@ -1571,7 +1573,8 @@ error precision.
   `tests/transfer_pipeline_memory.rs` (no allocation beyond the sink;
   less allocation than a caller-owned copy loop) and
   `tests/transfer_pipeline_allocation_bound.rs` (the same at 1, 4 and
-  16 MiB, with copy-to-write's transient allocation under one bound);
+  16 MiB, with copy-to-write's transient allocation under one ceiling at
+  those sizes);
   benchmark `benches/transfer_pipeline.rs`; sampling harness
   `benchmark/src/bin/transfer_pipeline_samples.rs` with runner
   `scripts/transfer_pipeline_samples.sh`; page
@@ -1579,13 +1582,14 @@ error precision.
   `docs/audits/pr-landing-evidence/316/`. The acceptance criterion's
   "lower CPU" is not claimed. Under the
   [owner's ruling](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936),
-  allocation and retention bounds are mandatory. Retained allocation stays
-  within the documented destination storage and bookkeeping bound, and
-  transient allocation stays under 393,216 bytes at the tested sizes; both
-  are held by calibrated laws in
-  `tests/transfer_pipeline_allocation_bound.rs`. The transient is not
-  independent of blob size: one measurement exceeded the ceiling at 1 GiB
-  (see the pipeline page). Performance
+  allocation and retention bounds are mandatory. The retained-allocation
+  laws in `tests/transfer_pipeline_allocation_bound.rs` enforce the
+  documented destination storage and bookkeeping bound at the tested sizes.
+  The size-independent transient requirement is not met and remains open
+  under #72: the transient stayed under 393,216 bytes at 1 to 256 MiB but
+  reached 628,136 bytes at 1 GiB, and peak minus retained cannot detect a
+  whole-blob buffer freed before staging. The stronger measurement
+  obligation is #422 (see the pipeline page). Performance
   measurements are mandatory evidence for review. Five runs, each with a
   same-run copy-loop baseline and an alternating lead path, report p50,
   p90, p99 and maximum at 1 and 4 MiB for both operations. They report
