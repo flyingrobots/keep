@@ -1,6 +1,9 @@
 //! Transfer pipeline allocation laws across blob sizes, measured against the
-//! library as shipped: what the pipeline allocates does not grow with the
-//! blob it moves.
+//! library as shipped, at the tested sizes. The transient ceiling is proved
+//! only at these sizes: copy-to-write's transient is not independent of blob
+//! size, and a release measurement found 628,136 bytes at 1 GiB, above the
+//! ceiling (`docs/architecture/content-store/pipeline.md`, "Transient and
+//! retained allocation").
 //!
 //! At 1 MiB, 4 MiB and 16 MiB: read-to-write delivers the published bytes
 //! and allocates nothing beyond the sink, during the transfer or after it;
@@ -18,7 +21,7 @@
 //! takes about 10 s in a debug build and under a second in release,
 //! well above the milliseconds the standard asks of a small test where
 //! practical: the time is unoptimized chunking and hashing of 21 MiB per
-//! law, and the 16 MiB size is what shows the bounds do not grow. Size
+//! law, and the 16 MiB size is the largest the laws test. Size
 //! names resources, not duration, and these laws use none beyond memory,
 //! so they stay small.
 
@@ -46,8 +49,11 @@ const BLOB_BYTES: [usize; 3] = [MEBIBYTE, 4 * MEBIBYTE, 16 * MEBIBYTE];
 /// 259,592, 259,632, 259,496 and 257,976 bytes at 1, 4, 16 and 32 MiB, the
 /// same in debug and release. The bound is one and a half maximum chunks,
 /// 393,216 bytes: half a chunk above the measurement, so bookkeeping does
-/// not trip it, and below two chunks, so a pipeline that holds one more
-/// maximum chunk while staging (about 521,700 bytes) fails it.
+/// not trip it at the tested sizes, and below two chunks, so a pipeline that
+/// holds one more maximum chunk while staging (about 521,700 bytes) fails
+/// it. It is not a size-independent bound: per-chunk bookkeeping held during
+/// the copy grows with the chunk count, and at 1 GiB the transient measured
+/// 628,136 bytes, above it.
 fn transient_bound() -> u64 {
     let chunk = u64::from(FastCdc::MAXIMUM_CHUNK_LENGTH.get());
     chunk.saturating_add(chunk >> 1)
@@ -153,7 +159,7 @@ fn read_to_write_allocates_nothing_at_any_blob_size() -> Result<(), Box<dyn Erro
 }
 
 #[test]
-fn copy_to_write_holds_its_transient_allocation_under_one_bound_at_any_blob_size()
+fn copy_to_write_holds_its_transient_allocation_under_one_bound_at_the_tested_blob_sizes()
 -> Result<(), Box<dyn Error>> {
     let limits = StagingLimits::entries(LayoutEntryLimit::MAXIMUM);
     let mut over_bound = Vec::new();
