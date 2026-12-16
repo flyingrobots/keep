@@ -17,7 +17,7 @@ use crate::event_log;
 pub struct MeteredAllocator(());
 
 impl MeteredAllocator {
-    pub(crate) const fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self(())
     }
 }

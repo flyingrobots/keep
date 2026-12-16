@@ -10,7 +10,7 @@ const PHASE_STARTED: usize = 4;
 
 /// One recorded heap event, in program order on the recording thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AllocationEvent {
+pub(super) enum AllocationEvent {
     /// A block of `size` bytes was allocated at `address`.
     Allocated { address: usize, size: usize },
     /// The block at `address`, of `size` bytes, was freed.
@@ -30,7 +30,7 @@ pub(crate) enum AllocationEvent {
 
 impl AllocationEvent {
     /// The slot words for this event.
-    pub(crate) const fn encode(self) -> [usize; EVENT_WORDS] {
+    pub(super) const fn encode(self) -> [usize; EVENT_WORDS] {
         match self {
             Self::Allocated { address, size } => [ALLOCATED, address, size, 0, 0],
             Self::Freed { address, size } => [FREED, address, size, 0, 0],
@@ -45,7 +45,7 @@ impl AllocationEvent {
     }
 
     /// The event encoded in `words`, or `None` for a slot no event wrote.
-    pub(crate) const fn decode(words: [usize; EVENT_WORDS]) -> Option<Self> {
+    pub(super) const fn decode(words: [usize; EVENT_WORDS]) -> Option<Self> {
         let [kind, first, second, third, fourth] = words;
         match kind {
             ALLOCATED => Some(Self::Allocated {

@@ -79,7 +79,10 @@ impl Drop for NestingGuard {
 ///   events than `capacity`; its output is dropped.
 /// - [`MeterRefusal::PhaseLimitExceeded`] when `operation` started more
 ///   phases than a measurement admits.
-/// - [`MeterRefusal::InconsistentFree`] and
+/// - [`MeterRefusal::UnrecordedFree`] when a block the operation allocated
+///   was freed on another thread and its address reused.
+/// - [`MeterRefusal::InconsistentFree`],
+///   [`MeterRefusal::UndecodableEvent`] and
 ///   [`MeterRefusal::ByteCountOverflow`] when the log cannot be analysed
 ///   exactly.
 pub fn measure<T>(

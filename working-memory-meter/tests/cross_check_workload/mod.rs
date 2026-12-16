@@ -9,6 +9,10 @@
 //! the trait's default runs: allocate the new block, copy, free the old
 //! one. That is the meter's realloc model, so both instruments must agree
 //! exactly, including at the reallocation.
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "the workload is crate-visible to the cross-check law in each binary"
+)]
 
 use std::hint::black_box;
 

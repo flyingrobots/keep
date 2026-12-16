@@ -17,11 +17,11 @@ use std::hint::black_box;
 use std::sync::mpsc;
 use std::thread;
 
-use working_memory_meter::{EventCapacity, MeterRefusal, PhaseLabel, measure};
+use working_memory_meter::{EventCapacity, MeterRefusal, PhaseLabel, PhaseRow, measure};
 
 const OPERATION: PhaseLabel = PhaseLabel::new("operation");
 
-fn capacity() -> Result<EventCapacity, MeterRefusal> {
+const fn capacity() -> Result<EventCapacity, MeterRefusal> {
     EventCapacity::new(1_024)
 }
 
@@ -205,12 +205,12 @@ fn phase_rows_partition_the_operation() -> Result<(), MeterRefusal> {
             (FINISH, 0, 512)
         ]
     );
-    let retained: usize = report.phases().iter().map(|row| row.retained()).sum();
+    let retained: usize = report.phases().iter().map(PhaseRow::retained).sum();
     assert_eq!(retained, report.retained());
     let highest = report
         .phases()
         .iter()
-        .map(|row| row.working_high_water())
+        .map(PhaseRow::working_high_water)
         .max();
     assert_eq!(highest, Some(report.working_high_water()));
     let starts: Vec<_> = report

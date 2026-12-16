@@ -4,7 +4,7 @@ use crate::allocation_event::AllocationEvent;
 use crate::event_log;
 
 /// Phases one measurement admits, including the initial phase.
-pub(crate) const PHASE_LIMIT: usize = 16;
+pub(super) const PHASE_LIMIT: usize = 16;
 
 /// The name of a phase, such as `"stage"` or `"commit"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub struct PhaseMarker {
 }
 
 impl PhaseMarker {
-    pub(crate) const fn new(initial: PhaseLabel) -> Self {
+    pub(super) const fn new(initial: PhaseLabel) -> Self {
         Self {
             labels: [initial; PHASE_LIMIT],
             started: 1,
@@ -58,7 +58,7 @@ impl PhaseMarker {
 
     /// The labels of the started phases, in order, or the refusal when the
     /// operation attempted more than the limit.
-    pub(crate) fn labels(&self) -> Result<&[PhaseLabel], crate::MeterRefusal> {
+    pub(super) fn labels(&self) -> Result<&[PhaseLabel], crate::MeterRefusal> {
         if self.attempted > PHASE_LIMIT {
             return Err(crate::MeterRefusal::PhaseLimitExceeded {
                 limit: PHASE_LIMIT,

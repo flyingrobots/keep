@@ -7,7 +7,7 @@ use crate::PhaseLabel;
 pub struct EventIndex(usize);
 
 impl EventIndex {
-    pub(crate) const fn new(index: usize) -> Self {
+    pub(super) const fn new(index: usize) -> Self {
         Self(index)
     }
 
@@ -20,10 +20,10 @@ impl EventIndex {
 /// The figures for one phase of a measured operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PhaseRow {
-    pub(crate) label: PhaseLabel,
-    pub(crate) first_event: EventIndex,
-    pub(crate) working_high_water: usize,
-    pub(crate) retained: usize,
+    pub(super) label: PhaseLabel,
+    pub(super) first_event: EventIndex,
+    pub(super) working_high_water: usize,
+    pub(super) retained: usize,
 }
 
 impl PhaseRow {
@@ -58,14 +58,14 @@ impl PhaseRow {
 /// old one is freed, whatever the allocator did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkingMemoryReport {
-    pub(crate) working_high_water: usize,
-    pub(crate) high_water_event: Option<EventIndex>,
-    pub(crate) composition: Vec<usize>,
-    pub(crate) retained: usize,
-    pub(crate) live_high_water: usize,
-    pub(crate) preexisting_freed: usize,
-    pub(crate) events: usize,
-    pub(crate) phases: Vec<PhaseRow>,
+    pub(super) working_high_water: usize,
+    pub(super) high_water_event: Option<EventIndex>,
+    pub(super) composition: Vec<usize>,
+    pub(super) retained: usize,
+    pub(super) live_high_water: usize,
+    pub(super) preexisting_freed: usize,
+    pub(super) events: usize,
+    pub(super) phases: Vec<PhaseRow>,
 }
 
 impl WorkingMemoryReport {

@@ -43,6 +43,13 @@ pub enum MeterRefusal {
     },
     /// A byte total does not fit in `usize`.
     ByteCountOverflow,
+    /// An allocation returned the address of a block the log still holds
+    /// live, so that block was freed on a thread the meter does not record
+    /// and the figures cannot be exact.
+    UnrecordedFree {
+        /// Index of the allocation event that reused the address.
+        event: usize,
+    },
     /// A log slot below the attempted count holds no event, so a write was
     /// lost.
     UndecodableEvent {
@@ -87,6 +94,10 @@ impl fmt::Display for MeterRefusal {
                 "the operation started {attempted} phases; a measurement admits {limit}"
             ),
             Self::ByteCountOverflow => formatter.write_str("a byte total does not fit in usize"),
+            Self::UnrecordedFree { event } => write!(
+                formatter,
+                "event {event} reuses the address of a block freed on an unrecorded thread"
+            ),
             Self::UndecodableEvent { event } => {
                 write!(formatter, "log slot {event} holds no recorded event")
             }

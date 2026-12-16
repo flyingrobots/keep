@@ -12,7 +12,20 @@
 //! Linking this crate installs [`MeteredAllocator`] as the process's global
 //! allocator. A binary has exactly one global allocator, so a test binary
 //! that links this crate cannot also link `allocation-counter`; the linker
-//! refuses the pair. Measure with [`measure`].
+//! refuses the pair. Measure with [`measure`]:
+//!
+//! ```
+//! use std::hint::black_box;
+//! use working_memory_meter::{EventCapacity, PhaseLabel, measure};
+//!
+//! let measured = measure(EventCapacity::new(64)?, PhaseLabel::new("example"), |_| {
+//!     drop(black_box(Vec::<u8>::with_capacity(4_096)));
+//!     black_box(Vec::<u8>::with_capacity(512))
+//! })?;
+//! assert_eq!(measured.report().working_high_water(), 4_096);
+//! assert_eq!(measured.report().retained(), 512);
+//! # Ok::<(), working_memory_meter::MeterRefusal>(())
+//! ```
 //!
 //! The crate is Keep's second unsafe boundary, after
 //! `repository-process-spawn`. A `GlobalAlloc` implementation is unsafe by
@@ -26,13 +39,34 @@
 )]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the allocator, the log and analysis share the event vocabulary"
+)]
 mod allocation_event;
 mod event_capacity;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the allocator writes and the measurement session reads this log"
+)]
 mod event_log;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "analysis replays block lifetimes through this module"
+)]
+mod live_blocks;
 mod measurement;
 mod meter_refusal;
 mod metered_allocator;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the measurement session reads the marker's labels and limit"
+)]
 mod phase_marker;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the measurement session hands its log to this analysis"
+)]
 mod survival_analysis;
 mod working_memory_report;
 

@@ -12,23 +12,23 @@ use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 /// Words in one recorded event: a kind tag and up to four operands.
-pub(crate) const EVENT_WORDS: usize = 5;
+pub(super) const EVENT_WORDS: usize = 5;
 
 /// One preallocated event record.
 ///
 /// Atomic words make every store well defined even if the single-writer
 /// invariant were broken; the invariant is still what makes the contents
 /// meaningful.
-pub(crate) struct Slot([AtomicUsize; EVENT_WORDS]);
+pub(super) struct Slot([AtomicUsize; EVENT_WORDS]);
 
 impl Slot {
     /// An unwritten slot.
-    pub(crate) const fn empty() -> Self {
+    pub(super) const fn empty() -> Self {
         Self([const { AtomicUsize::new(0) }; EVENT_WORDS])
     }
 
     /// The words written into this slot.
-    pub(crate) fn words(&self) -> [usize; EVENT_WORDS] {
+    pub(super) fn words(&self) -> [usize; EVENT_WORDS] {
         self.0.each_ref().map(|word| word.load(Ordering::Acquire))
     }
 }
@@ -48,7 +48,7 @@ thread_local! {
 /// Never allocates. An event past the capacity is counted and dropped; the
 /// measurement then refuses with `LogCapacityExceeded` rather than report
 /// figures computed from an incomplete log.
-pub(crate) fn record(words: [usize; EVENT_WORDS]) {
+pub(super) fn record(words: [usize; EVENT_WORDS]) {
     if !RECORDING.try_with(Cell::get).unwrap_or(false) {
         return;
     }
@@ -78,13 +78,13 @@ pub(crate) fn record(words: [usize; EVENT_WORDS]) {
 /// While it exists, `BASE` and `CAPACITY` describe `slots`. Dropping it stops
 /// recording on this thread and unpublishes the log, so the borrow checker
 /// guarantees the slots outlive every write through `BASE`.
-pub(crate) struct Publication<'log> {
+pub(super) struct Publication<'log> {
     slots: &'log [Slot],
 }
 
 impl<'log> Publication<'log> {
     /// Publishes `slots` as the log and resets the attempted-event count.
-    pub(crate) fn new(slots: &'log [Slot]) -> Self {
+    pub(super) fn new(slots: &'log [Slot]) -> Self {
         ATTEMPTED.store(0, Ordering::Release);
         CAPACITY.store(slots.len(), Ordering::Release);
         BASE.store(slots.as_ptr().cast_mut(), Ordering::Release);
@@ -92,7 +92,11 @@ impl<'log> Publication<'log> {
     }
 
     /// Runs `operation` with recording enabled on this thread.
-    pub(crate) fn record<T>(&self, operation: impl FnOnce() -> T) -> T {
+    #[expect(
+        clippy::unused_self,
+        reason = "the receiver proves the log is published while recording is on"
+    )]
+    pub(super) fn record<T>(&self, operation: impl FnOnce() -> T) -> T {
         RECORDING.set(true);
         let output = operation();
         RECORDING.set(false);
@@ -101,13 +105,17 @@ impl<'log> Publication<'log> {
 
     /// Stops recording and returns the number of events the operation
     /// attempted to record, which may exceed the capacity.
-    pub(crate) fn attempted(&self) -> usize {
+    #[expect(
+        clippy::unused_self,
+        reason = "the count is meaningful only for the publication that reset it"
+    )]
+    pub(super) fn attempted(&self) -> usize {
         RECORDING.set(false);
         ATTEMPTED.load(Ordering::Acquire)
     }
 
     /// The published slots.
-    pub(crate) const fn slots(&self) -> &'log [Slot] {
+    pub(super) const fn slots(&self) -> &'log [Slot] {
         self.slots
     }
 }
