@@ -67,8 +67,8 @@ fn require_equal_identities(seed: u64, pair: &PopulatedPair) {
 fn require_logical_state<R: ObservedReads>(
     seed: u64,
     adapter: &str,
-    moment: &str,
     view: &R,
+    moment: &str,
     pair: &PopulatedPair,
 ) -> TestResult {
     for (content, identity) in pair.contents.stored().iter().zip(&pair.reference.stored) {
