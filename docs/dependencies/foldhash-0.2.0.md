@@ -19,7 +19,7 @@
 
 - `CONTRIBUTING.md` and `docs/Rust Standards.md` list the gate as `cargo deny --workspace check`.
 - Wildcard path dependencies on `keep` and `repository-process-spawn` (in `xtask`) and on `keep` (in `keep-benchmark`) now name `version = "=0.0.0"`, the workspace members' own version. `wildcards = "deny"` is unchanged.
-- The `libfuzzer-sys@0.4.13` exception is reported as not encountered by the workspace check, because that crate lives in the separate fuzz workspace. The fuzz check, which uses the same `deny.toml`, still matches it; the warning is expected.
+- The `libfuzzer-sys@0.4.13` exception is not encountered by the workspace check, because that crate lives in the separate fuzz workspace, and the `foldhash@0.2.0` exception is not encountered by the fuzz check, which does not build `xtask`. Both checks use the same `deny.toml`, which sets `unused-license-exception = "allow"` so that neither reports the other's exception (#424). Each exception names an exact version, so a version change still fails the license check.
 
 ## Reopen conditions
 
