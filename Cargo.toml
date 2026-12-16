@@ -47,6 +47,10 @@ harness = false
 name = "transfer_pipeline"
 harness = false
 
+[[bench]]
+name = "range_plan"
+harness = false
+
 [workspace]
 members = [".", "benchmark", "repository-process-spawn", "working-memory-meter", "xtask"]
 resolver = "3"
