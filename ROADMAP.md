@@ -1452,14 +1452,14 @@ and no hidden whole-blob allocation.
 
 ### F-24 Bounded production ingestion through the durable store
 
-**Status:** Planned (#82, #72; P1). Nothing in this feature is on `main`;
+**Status:** Planned (#82, #72; P1). Durable ingestion is not on `main`;
 the crate documentation there says production durable ingestion remains
 unimplemented. T-24.1 (the content-store port) and T-24.2 (`DurableWriter`)
 exist only on the archived #107 branch
 (`feature/roadmap-m4-tasks` at `57b6c37`); salvage is tracked in the #107 salvage ledger.
 Salvage of the T-24.1 port is in progress. The T-24.3 transfer pipeline is
 the exception: it is on `main` (PR #193). The
-items still owed are named under T-24.2 and T-24.3.
+items still owed are named under T-24.2; T-24.3 names what it leaves to other tasks.
 
 One bounded production path from an unknown-length source through the
 registered CDC profile, chunk verification and deduplication, immutable
@@ -1559,7 +1559,7 @@ error precision.
     with the memory bound; CHANGELOG.
   - **Dependencies:** T-24.1, T-06.3, T-06.4, F-18, F-21 (representation
     verification depth), F-23.
-- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). On `main`
+- [x] T-24.3 Bounded streaming write-through pipeline (#72, P3). On `main`
   (PR #193, salvaged from the archived #107 branch):
   `transfer_{layout,blob,range,layout_range}` over any
   `ContentReads` view into a `TransferSink` under `TransferBounds`
