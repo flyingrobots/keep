@@ -35,7 +35,7 @@ fn a_commit_publishes_exactly_the_staged_chunks() -> Result<(), Box<dyn Error>> 
     let staged = store.stage(&mut Cursor::new(&source), LayoutEntryLimit::MAXIMUM)?;
     let expected: BTreeSet<ChunkId> = staged
         .layout()
-        .entries()
+        .entry_view()
         .iter()
         .map(|entry| entry.chunk_id())
         .collect();

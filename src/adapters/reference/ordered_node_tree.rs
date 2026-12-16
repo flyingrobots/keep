@@ -291,57 +291,9 @@ fn visit_in_order<K, V, E>(
     visit_in_order(node.right.as_deref(), visit)
 }
 
-/// Private-state access for corruption and operation-count laws only.
 #[cfg(test)]
-impl<K: Ord, V> OrderedNodeTree<K, V> {
-    /// Returns and clears the visits recorded since the last call.
-    pub(super) fn take_probes(&self) -> ProbeLog {
-        self.probes.take()
-    }
-
-    pub(super) fn height(&self) -> u8 {
-        height(&self.root)
-    }
-
-    pub(super) fn get_mut(&mut self, key: &K) -> Option<&mut V> {
-        let mut next = self.root.as_deref_mut();
-        while let Some(node) = next {
-            match key.cmp(&node.key) {
-                Ordering::Less => next = node.left.as_deref_mut(),
-                Ordering::Greater => next = node.right.as_deref_mut(),
-                Ordering::Equal => return Some(&mut node.value),
-            }
-        }
-        None
-    }
-
-    /// Keeps only the entries for which `keep` holds, by rebuilding.
-    pub(super) fn retain(&mut self, mut keep: impl FnMut(&K, &mut V) -> bool) {
-        let mut old = Self::new();
-        old.root = self.root.take();
-        old.len = std::mem::take(&mut self.len);
-        while let Some(mut node) = old.detach_any() {
-            if keep(&node.key, &mut node.value) {
-                drop(self.insert_node(node));
-            }
-        }
-    }
-
-    pub(super) fn remove(&mut self, key: &K) -> Option<V> {
-        let mut removed = None;
-        let mut old = Self::new();
-        old.root = self.root.take();
-        old.len = std::mem::take(&mut self.len);
-        while let Some(node) = old.detach_any() {
-            if node.key.cmp(key) == Ordering::Equal {
-                removed = Some(node.value);
-            } else {
-                drop(self.insert_node(node));
-            }
-        }
-        removed
-    }
-}
+#[path = "ordered_node_tree_test_access.rs"]
+mod test_access;
 
 #[cfg(test)]
 #[path = "ordered_node_tree_tests.rs"]
