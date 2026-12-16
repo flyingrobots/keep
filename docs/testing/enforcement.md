@@ -135,6 +135,57 @@ These controls are not enforced. Do not describe the profile as providing them.
 - **Suite latency and flake budgets.** No p95 or flake budget is set for this profile.
 - **Classification of a ceiling hit.** A test that survives a refused allocation and then fails is reported as a failed test, without naming the ceiling.
 
+## CI job layout and budgets
+
+This section is the execution-profile record for the required jobs of [CI](../../.github/workflows/ci.yml) since flyingrobots/keep#460. Before it, `Rust quality gates` and `Native macOS storage` each ran their debug and release suites in series, and nothing was cached.
+
+| Field | Value |
+| --- | --- |
+| Budget | The slowest required job finishes in at most 10 minutes of wall time on a warm cache. The cold-cache time is recorded, not budgeted. |
+| Owner | `@flyingrobots`. |
+| Enforcing mechanism | Review of the measured times below. The macOS jobs carry `timeout-minutes: 30` as a resource deadline, not as the budget; the Linux jobs cannot carry a job key other than `name`, `runs-on` and `steps` under the [tool-install contract](../dependencies/ci-installed-tools.md), so they keep GitHub's default deadline. No mechanism fails a run that exceeds 10 minutes. |
+| Coverage guard | [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs), run by `cargo xtask documentation-integrity-check`, refuses a workflow in which any `cargo` command of the pre-split workflow (main `d67f0a798d2d8cfb10eb009c297ff79406c2e7b3`) does not run exactly once, in the same profile, on the same runner and APFS variant, in an unconditional step of an unconditional job. A law proves its table is exactly that workflow's commands. |
+| Build cache | [`actions/cache` 6.1.0](../dependencies/actions-cache-6.1.0.md), keyed on the job, profile, runner and the hash of `Cargo.lock` and `rust-toolchain.toml`, with no fallback key. |
+| Artifact destination | The job logs and the step timings of each run. |
+
+### Job layout
+
+| Job | Runner | Commands |
+| --- | --- | --- |
+| `Rust quality gates` (`quality`) | `ubuntu-latest` | Golden File Worldline and conformance corpora, the debug crash matrix, source structure, formatting, feature checks, Clippy, doctests, the documentation-policy profile, documentation build, MSRV and fuzz-target checks. |
+| `Rust debug tests` (`debug-tests`) | `ubuntu-latest` | `cargo test --workspace --all-features --locked`. |
+| `Rust release tests` (`release-tests`) | `ubuntu-latest` | The optimized crash matrix and `cargo test --workspace --all-features --release --locked`. |
+| `Native macOS storage` (`macos`) | `macos-15` | On default APFS: the debug crash matrix and the debug suite. |
+| `Native macOS storage (release)` (`macos-release`) | `macos-15` | Clippy; on default APFS: the optimized crash matrix and the release suite. |
+| `Native macOS storage (case-sensitive APFS)` (`macos-case-sensitive`) | `macos-15` | On the case-sensitive image: the debug suite, the volume-reattachment law and the debug crash matrix. |
+| `Documentation and workflow integrity`, `Runtime fuzz smoke`, `Dependency policy` | `ubuntu-latest` | Unchanged. |
+
+The case-sensitive job no longer inherits the default-APFS scratch selection that the serial job set before mounting the image. Its suite already set both `KEEP_TEST_SCRATCH_ROOT` and `KEEP_TEST_EXPECT_APFS_VARIANT` inline; the reattachment law and the crash matrix read neither variable, so the commands observe the same filesystem as before.
+
+### Debug-profile cost of `blake3`
+
+The workspace compiles `blake3` at `opt-level = 3` in the development profile; see the [`blake3` admission](../dependencies/blake3-1.8.9.md#optimized-in-the-development-profile). Measured locally on an Apple M-series host, debug profile, each target run alone through `cargo test --test <target>`:
+
+| Target | Before | After |
+| --- | --- | --- |
+| `catalog_verification_ceiling` | 122.2 s | 28.6 s |
+| `single_format` | 49.5 s | 9.0 s |
+| `golden_file_worldline` | 25.9 s | 4.1 s |
+| `differential_read_histories` | 24.6 s | 2.1 s |
+| `catalog_model` | 11.7 s | 2.8 s |
+
+No test, threshold, input size or profile changed. The large-input laws stay in the default suite: the large-input lane of flyingrobots/keep#450 had not merged when this layout was measured.
+
+### Measurements
+
+MEASUREMENTS_PLACEHOLDER
+
+### Remaining gaps
+
+- **No failing budget.** A run over 10 minutes is visible only in review.
+- **Unread setup steps.** The inventory reads `cargo` commands and the scratch-selection and mount steps. It does not read the toolchain, cache or tool-install steps, or a step that writes `$GITHUB_ENV` with another value between a selection and a command.
+- **Shared quota.** Cache eviction makes a job cold again; cold times are recorded above.
+
 ## Debt and expiry records
 
 A quarantine record contains test identity, first failing build/artifact, owner, issue, admission date, fix-by date two to four weeks later, non-gating diagnostic command and investigated root cause. Its executor preserves the first failure and reports all attempts. Expiry blocks use of the quarantine as an integration exception until fixed or explicitly deleted with displaced risk recorded.
