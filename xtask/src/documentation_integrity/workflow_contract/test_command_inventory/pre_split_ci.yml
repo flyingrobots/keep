@@ -1,0 +1,289 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Rust quality gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install Linux syscall observation tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes strace
+          strace --version
+
+      - name: Install independent vector tool
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/b3sum" "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin"
+          echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
+          sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
+          b3sum --version
+
+      - name: Check Golden File Worldline corpus
+        run: cargo xtask golden-file-worldline-check
+
+      - name: Run process-death crash matrix (debug)
+        run: cargo xtask durability-crash-matrix
+
+      - name: Run process-death crash matrix (optimized)
+        run: cargo run --quiet --release --locked --package xtask -- durability-crash-matrix
+
+      - name: Check protocol conformance corpora
+        run: cargo xtask conformance-check
+
+      - name: Check source structure
+        run: cargo xtask source-structure-check
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Check all features
+        run: cargo check --workspace --all-targets --all-features --locked
+
+      - name: Check minimal features
+        run: cargo check --workspace --all-targets --no-default-features --locked
+
+      - name: Lint all features
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Lint minimal features
+        run: cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings
+
+      - name: Test debug profile
+        run: cargo test --workspace --all-features --locked
+
+      # Every feature but keep/large-input-lane, which the Large-input release
+      # lane job runs; xtask/tests/release_feature_list_contract.rs pins this list.
+      - name: Test release profile
+        run: cargo test --workspace --release --locked --features keep/adapter-conformance,keep/repository-tasks,keep-benchmark/transfer-sample-fuzz,xtask/architecture-witness-fuzz,xtask/benchmark-report-fuzz,xtask/golden-protocol-fuzz,xtask/repository-json-fuzz,xtask/repository-tasks
+
+      - name: Test documentation
+        run: cargo test --workspace --doc --locked
+
+      - name: Run documentation-policy tests under their resource profile
+        run: cargo xtask documentation-policy-profile
+
+      - name: Build documentation
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Check MSRV contract
+        run: cargo +1.96.0 check --workspace --all-targets --all-features --locked
+
+      - name: Check fuzz targets
+        run: |
+          cargo fmt --manifest-path fuzz/Cargo.toml --all --check
+          cargo check --manifest-path fuzz/Cargo.toml --bins --locked
+          cargo clippy --manifest-path fuzz/Cargo.toml --bins --locked -- -D warnings
+
+  macos:
+    name: Native macOS storage
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      # The default macOS TMPDIR traverses the /var symlink, which admission refuses.
+      - name: Select an admitted scratch directory
+        run: echo "TMPDIR=$RUNNER_TEMP/" >> "$GITHUB_ENV"
+
+      - name: Lint all features
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Select default APFS for tests
+        run: |
+          mkdir "$RUNNER_TEMP/keep-default"
+          echo "KEEP_TEST_SCRATCH_ROOT=$RUNNER_TEMP/keep-default" >> "$GITHUB_ENV"
+          echo "KEEP_TEST_EXPECT_APFS_VARIANT=default" >> "$GITHUB_ENV"
+
+      - name: Run process-death crash matrix on default APFS (debug)
+        run: cargo run --quiet --locked --package xtask -- durability-crash-matrix
+
+      - name: Run process-death crash matrix on default APFS (optimized)
+        run: cargo run --quiet --profile release --locked --package xtask -- durability-crash-matrix
+
+      - name: Test debug profile on default APFS
+        run: cargo test --all-features --locked
+
+      # Every keep feature but large-input-lane: the lane is a hosted-Linux
+      # release lane, and its laws use memory only, not APFS.
+      - name: Test release profile on default APFS
+        run: cargo test --release --locked --features adapter-conformance,repository-tasks
+
+      - name: Mount case-sensitive APFS
+        run: |
+          hdiutil create -size 1g -type SPARSE -fs "Case-sensitive APFS" -volname keep-cs "$RUNNER_TEMP/keep-cs.sparseimage"
+          mkdir "$RUNNER_TEMP/keep-cs"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/keep-cs" "$RUNNER_TEMP/keep-cs.sparseimage"
+
+      - name: Test debug profile on case-sensitive APFS
+        run: KEEP_TEST_SCRATCH_ROOT="$RUNNER_TEMP/keep-cs" KEEP_TEST_EXPECT_APFS_VARIANT=case-sensitive cargo test --all-features --locked
+
+      - name: Reopen a store after reattaching its volume
+        run: |
+          hdiutil create -size 16m -type SPARSE -fs APFS -volname keep-occupier "$RUNNER_TEMP/keep-occupier.sparseimage"
+          mkdir "$RUNNER_TEMP/keep-occupier"
+          KEEP_TEST_SCRATCH_ROOT="$RUNNER_TEMP/keep-cs" \
+          KEEP_TEST_REATTACH_IMAGE="$RUNNER_TEMP/keep-cs.sparseimage" \
+          KEEP_TEST_REATTACH_MOUNT="$RUNNER_TEMP/keep-cs" \
+          KEEP_TEST_REATTACH_OCCUPIER="$RUNNER_TEMP/keep-occupier.sparseimage" \
+          KEEP_TEST_REATTACH_OCCUPIER_MOUNT="$RUNNER_TEMP/keep-occupier" \
+          cargo test --all-features --locked --test darwin_volume_reattach
+
+      - name: Run process-death crash matrix on case-sensitive APFS
+        run: TMPDIR="$RUNNER_TEMP/keep-cs/" cargo run --quiet --locked --package xtask -- durability-crash-matrix
+
+  documentation:
+    name: Documentation and workflow integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install pinned Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.18.0
+
+      - name: Install pinned documentation tools
+        run: |
+          documentation_tools="$RUNNER_TEMP/documentation-tools"
+          scripts/install_documentation_tools.sh "$documentation_tools"
+          printf '%s\n' \
+            "$documentation_tools/bin" \
+            "$documentation_tools/npm/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Verify malformed-input refusal laws
+        run: cargo xtask documentation-refusal-check
+
+      - name: Check documentation and workflows
+        run: cargo xtask documentation-integrity-check
+
+      - name: Check repository whitespace
+        run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
+
+  fuzz-smoke:
+    name: Runtime fuzz smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify fuzz campaign laws
+        run: cargo test --locked --package xtask fuzz_campaign
+
+      - name: Load bounded fuzz policy
+        run: |
+          cargo xtask fuzz github-env --profile smoke \
+            >> "$GITHUB_ENV"
+
+      - name: Install pinned fuzz toolchain
+        run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+
+      - name: Install pinned fuzz runner
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+
+      - name: Prepare deterministic fuzz seeds
+        run: cargo xtask prepare-fuzz-corpus
+
+      - name: Build every fuzz target
+        run: cargo xtask fuzz build --profile smoke
+
+      - name: Exercise every fuzz target
+        run: cargo xtask fuzz run --profile smoke
+
+      - name: Retain fuzz failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
+          retention-days: ${{ env.FUZZ_SMOKE_FAILURE_RETENTION_DAYS }}
+
+  dependency-policy:
+    name: Dependency policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install dependency policy tools
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: cargo-deny@0.18.9,cargo-audit@0.22.0
+
+      - name: Check dependency policy
+        run: cargo deny --workspace check
+
+      - name: Check fuzz dependency policy
+        run: cargo deny --manifest-path fuzz/Cargo.toml check --config ../deny.toml
+
+      - name: Check security advisories
+        run: cargo audit
+
+      - name: Check fuzz security advisories
+        run: cargo audit --file fuzz/Cargo.lock
+
+  # The large-input lane: the allocation laws at sizes too large for the
+  # default suite (tests/large_input_lane.rs). Its budget and owner are in
+  # docs/testing/enforcement.md, "Large-input release lane".
+  large-input-lane:
+    name: Large-input release lane
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Build the large-input lane
+        run: cargo test --release --locked --features large-input-lane --test large_input_lane --no-run
+
+      # One test thread keeps peak memory to one law's working set; GNU time
+      # reports the wall time and peak resident set the budget row records.
+      - name: Run the large-input lane
+        timeout-minutes: 5
+        run: /usr/bin/time --verbose cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1

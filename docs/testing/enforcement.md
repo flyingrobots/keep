@@ -135,6 +135,88 @@ These controls are not enforced. Do not describe the profile as providing them.
 - **Suite latency and flake budgets.** No p95 or flake budget is set for this profile.
 - **Classification of a ceiling hit.** A test that survives a refused allocation and then fails is reported as a failed test, without naming the ceiling.
 
+## CI job layout and budgets
+
+This section is the execution-profile record for the required jobs of [CI](../../.github/workflows/ci.yml) since flyingrobots/keep#460. Before it, `Rust quality gates` and `Native macOS storage` each ran their debug and release suites in series, and nothing was cached.
+
+| Field | Value |
+| --- | --- |
+| Budget | The slowest required job finishes in at most 10 minutes of wall time on a warm cache. The cold-cache time is recorded, not budgeted. |
+| Owner | `@flyingrobots`. |
+| Enforcing mechanism | Review of the measured times below. The macOS jobs carry `timeout-minutes: 30` as a resource deadline, not as the budget; the Linux jobs cannot carry a job key other than `name`, `runs-on` and `steps` under the [tool-install contract](../dependencies/ci-installed-tools.md), so they keep GitHub's default deadline. No mechanism fails a run that exceeds 10 minutes. |
+| Coverage guard | [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs), run by `cargo xtask documentation-integrity-check`, refuses a workflow in which any `cargo` command of the pre-split workflow (main `7495d7a0747b51a2d1ae1dc3b3ec2fb7011007f3`) does not run exactly once, in the same profile, on the same runner and APFS variant, in an unconditional step of an unconditional job. A law proves its table is exactly that workflow's commands. |
+| Build cache | [`actions/cache` 6.1.0](../dependencies/actions-cache-6.1.0.md), keyed on the job, profile, runner and the hash of `Cargo.lock` and `rust-toolchain.toml`, with no fallback key. |
+| Artifact destination | The job logs and the step timings of each run. |
+
+### Job layout
+
+| Job | Runner | Commands |
+| --- | --- | --- |
+| `Rust quality gates` (`quality`) | `ubuntu-latest` | Golden File Worldline and conformance corpora, the debug crash matrix, source structure, formatting, feature checks, Clippy, doctests, the documentation-policy profile, documentation build, MSRV and fuzz-target checks. |
+| `Rust debug tests` (`debug-tests`) | `ubuntu-latest` | `cargo test --workspace --all-features --locked`. |
+| `Rust release tests` (`release-tests`) | `ubuntu-latest` | The optimized crash matrix and the release suite with every feature but `keep/large-input-lane`. |
+| `Native macOS storage` (`macos`) | `macos-15` | On default APFS: the debug crash matrix and the debug suite. |
+| `Native macOS storage (release)` (`macos-release`) | `macos-15` | Clippy; on default APFS: the optimized crash matrix and the release suite. |
+| `Native macOS storage (case-sensitive APFS)` (`macos-case-sensitive`) | `macos-15` | On a case-sensitive image: the debug suite. |
+| `Native macOS storage (case-sensitive APFS recovery)` (`macos-case-sensitive-recovery`) | `macos-15` | On its own case-sensitive image: the volume-reattachment law and the debug crash matrix. |
+| `Documentation and workflow integrity`, `Runtime fuzz smoke`, `Dependency policy` | `ubuntu-latest` | Unchanged. |
+| `Large-input release lane` (`large-input-lane`) | `ubuntu-latest` | Added by flyingrobots/keep#450; unchanged here and not covered by the build cache. |
+
+The case-sensitive jobs no longer inherit the default-APFS scratch selection that the serial job set before mounting the image. Every case-sensitive command already names its scratch location inline (`KEEP_TEST_SCRATCH_ROOT` or `TMPDIR`), the suite also sets `KEEP_TEST_EXPECT_APFS_VARIANT` inline, and the reattachment law and the crash matrix do not read that variable, so each command observes the same filesystem as before. The reattachment law and the crash matrix now run on a fresh image instead of one the suite has used; each creates its own store, and neither reads state the suite leaves behind.
+
+### Debug-profile cost of `blake3`
+
+The workspace compiles `blake3` at `opt-level = 3` in the development profile; see the [`blake3` admission](../dependencies/blake3-1.8.9.md#optimized-in-the-development-profile). Measured locally on an Apple M-series host, debug profile, each target run alone through `cargo test --test <target>`:
+
+| Target | Before | After |
+| --- | --- | --- |
+| `catalog_verification_ceiling` | 122.2 s | 28.6 s |
+| `single_format` | 49.5 s | 9.0 s |
+| `golden_file_worldline` | 25.9 s | 4.1 s |
+| `differential_read_histories` | 24.6 s | 2.1 s |
+| `catalog_model` | 11.7 s | 2.8 s |
+
+No test, threshold, input size or profile changed. The timings above were measured before the large-input lane of flyingrobots/keep#450 merged; this change moved no law into that lane, and the lane runs as its own job (see [Large-input release lane](#large-input-release-lane)).
+
+### Job timings
+
+Wall time is from a job's first step to its last, which excludes runner queueing. All runs were on 2026-12-16.
+
+| Job | Before: main, run 49841825205 | After, cold cache: run 49858736027 | After, warm cache: run 49865623717 |
+| --- | --- | --- | --- |
+| `Rust quality gates` | 13 min 06 s (debug and release suites included) | failed early on an undeclared policy test | 1 min 52 s |
+| `Rust debug tests` | in `Rust quality gates` (step 457 s) | 4 min 00 s | 2 min 43 s |
+| `Rust release tests` | in `Rust quality gates` (steps 149 s and 33 s) | 3 min 08 s | 2 min 38 s |
+| `Native macOS storage` | 22 min 05 s (all macOS work) | 5 min 14 s | 3 min 29 s |
+| `Native macOS storage (release)` | in `Native macOS storage` | 5 min 10 s | 4 min 09 s |
+| `Native macOS storage (case-sensitive APFS)` | in `Native macOS storage` (step 535 s) | about 10 min, recovery steps included | 11 min 25 s, recovery steps included |
+| `Runtime fuzz smoke` | 5 min 35 s | 5 min 39 s | 6 min 13 s |
+| `Documentation and workflow integrity` | 41 s | 35 s | 36 s |
+| `Dependency policy` | 28 s | 24 s | 27 s |
+
+The case-sensitive job was the slowest after the split. Its debug suite took 461 s and 569 s in the two runs, of which the `keep` unit tests took about 270 s: they are bound by `F_FULLFSYNC` on the sparse image, not by computation, and the same tests take about 92 s on the runner's default volume. The reattachment law and the crash matrix therefore moved to their own job; the table below measures that final layout at d4b62233. Attempt 1 restored the caches saved by the earlier runs (the recovery job's key was new, so it ran cold); before attempt 2 every cache entry of the pull request was deleted, so attempt 2 is fully cold.
+
+| Job | Warm: run 49869771291 attempt 1 | Cold: run 49869771291 attempt 2 |
+| --- | --- | --- |
+| `Rust quality gates` | 1 min 56 s | 2 min 42 s |
+| `Rust debug tests` | 3 min 19 s | 3 min 08 s |
+| `Rust release tests` | 2 min 32 s | 3 min 09 s |
+| `Native macOS storage` | 5 min 25 s | 5 min 29 s |
+| `Native macOS storage (release)` | 3 min 21 s | 5 min 19 s |
+| `Native macOS storage (case-sensitive APFS)` | 8 min 19 s | 9 min 16 s |
+| `Native macOS storage (case-sensitive APFS recovery)` | 1 min 49 s (cold) | 1 min 50 s |
+| `Runtime fuzz smoke` | 5 min 40 s | 6 min 05 s |
+| `Documentation and workflow integrity` | 34 s | 40 s |
+| `Dependency policy` | 28 s | 24 s |
+
+The slowest required job is `Native macOS storage (case-sensitive APFS)`: 8 min 19 s warm and 9 min 16 s cold, against 22 min 05 s for the serial macOS job before. Its margin is thin because the suite's I/O cost on the sparse image varies between runs (461 s to 569 s observed); a faster case-sensitive medium or more test threads would change the command or the medium and is left to a separate decision. The cache saves little on macOS because the suites there are bound by synchronous I/O, not by compilation.
+
+### Layout gaps
+
+- **No failing budget.** A run over 10 minutes is visible only in review.
+- **Unread setup steps.** The inventory reads `cargo` commands and the scratch-selection and mount steps. It does not read the toolchain, cache or tool-install steps, or a step that writes `$GITHUB_ENV` with another value between a selection and a command.
+- **Shared quota.** One lockfile hash stores about 4.1 GB of entries across the seven keys (the Linux debug-suite entry alone is 1.3 GB), against the repository's cache quota. Eviction makes a job cold again; cold times are recorded above.
+
 ## Large-input release lane
 
 This section is the execution-profile record for the large-input lane, the allocation laws at sizes too large for the default suite. [pipeline.md](../architecture/content-store/pipeline.md#the-large-input-lane) lists its laws and sizes and says how a law joins it.
@@ -175,7 +257,7 @@ The first three hosted runs on `ubuntu-latest`, from the job logs (GNU `time` fo
 
 Across the three runs the lane step took 21.71 to 24.77 s and peaked at 790,560 to 790,692 KiB (about 772 MiB); the whole job took 47 to 52 s. The peak barely moves because one thread runs the laws in a fixed order on fixed inputs.
 
-Only this job runs the lane. The release test steps of the `Rust quality gates` and `Native macOS storage` jobs name every other feature explicitly instead of `--all-features`, and `xtask/tests/release_feature_list_contract.rs` derives the expected lists from the member manifests, so a new feature that those steps do not test, or the lane feature added back, fails it. macOS is excluded deliberately: the lane's laws use memory only, not the filesystem, so APFS adds no evidence, and its default parallel harness would hold up to about 3.5 GB on a smaller runner while duplicating the Linux job.
+Only this job runs the lane. The release test steps of the `Rust release tests` and `Native macOS storage (release)` jobs name every other feature explicitly instead of `--all-features`, and `xtask/tests/release_feature_list_contract.rs` derives the expected lists from the member manifests, so a new feature that those steps do not test, or the lane feature added back, fails it. macOS is excluded deliberately: the lane's laws use memory only, not the filesystem, so APFS adds no evidence, and its default parallel harness would hold up to about 3.5 GB on a smaller runner while duplicating the Linux job.
 
 **Headroom.** The lane step deadline is more than ten times the slowest hosted run, and the job deadline is more than twenty times the slowest whole job, so either one stops a hang, not a slow runner. The 2 GiB memory limit is about two and a half times the hosted peak and leaves the 16 GB hosted runner with ample room. When a law joins the lane, its pull request records the lane's new wall time and peak in this table; a figure past a limit changes the limit here, with the measurement, in the same pull request.
 

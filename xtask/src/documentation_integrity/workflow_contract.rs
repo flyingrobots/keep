@@ -1,7 +1,10 @@
-//! This module owns the CI workflow contract: the documentation job's execution and,
-//! through `tool_install`, the tool-install jobs.
+//! This module owns the CI workflow contract: the documentation job's execution,
+//! through `tool_install`, the tool-install jobs, and through
+//! `test_command_inventory`, the reviewed test commands every change runs.
 
+mod build_cache;
 mod reviewed_step;
+mod test_command_inventory;
 mod tool_install;
 
 use yaml_rust2::{Yaml, YamlLoader};
@@ -29,6 +32,7 @@ pub(super) fn check(
     let workflow = repository_text::read(repository_root, CI_PATH)?;
     admit(workflow.as_str())?;
     tool_install::admit(workflow.as_str())?;
+    test_command_inventory::admit(workflow.as_str())?;
     workflow.verify(repository_root)?;
     Ok(workflow)
 }

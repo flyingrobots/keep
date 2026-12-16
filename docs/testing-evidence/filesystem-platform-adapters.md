@@ -31,7 +31,7 @@ The volumes are sparse images: default APFS `data` and case-sensitive APFS
 `KEEP_TEST_SCRATCH_ROOT` at the selected image and sets
 `KEEP_TEST_EXPECT_APFS_VARIANT`, and the spelling laws fail if the volume is the
 other variant. Release-profile tests and the optimized crash matrix run in the
-`Native macOS storage` CI job. CI does not run `xtask` tests on macOS;
+`Native macOS storage (release)` CI job. CI does not run `xtask` tests on macOS;
 [local `xtask` tests on macOS](#local-xtask-tests-on-macos) records what a local
 run shows.
 
