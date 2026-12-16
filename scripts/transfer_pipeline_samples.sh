@@ -28,7 +28,6 @@ readonly runs=5
 repository="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly repository
 readonly binary_name=keep-transfer-pipeline-samples
-readonly binary="${CARGO_TARGET_DIR:-$repository/target}/release/$binary_name"
 
 case "$(uname -s)" in
   Darwin) time_flag=-l ;;
@@ -45,7 +44,21 @@ fi
 commit="$(git rev-parse HEAD)"
 readonly commit
 
-cargo build --release --locked -p keep-benchmark --bin "$binary_name"
+# Run the executable Cargo reports building, not a guessed target/ path:
+# CARGO_TARGET_DIR, build.target-dir and other configuration can move it, and
+# a stale binary left in the default place would be timed under this commit.
+binary="$(
+  cargo build --release --locked -p keep-benchmark --bin "$binary_name" \
+    --message-format=json-render-diagnostics \
+    | grep -F '"reason":"compiler-artifact"' \
+    | grep -F "\"name\":\"$binary_name\"" \
+    | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p'
+)" || binary=
+readonly binary
+if [[ -z "$binary" || "$binary" == *$'\n'* || "$binary" == *\\* || ! -x "$binary" ]]; then
+  printf 'refusing: Cargo did not report exactly one usable %s executable\n' "$binary_name" >&2
+  exit 1
+fi
 
 mkdir -- "$results"
 
