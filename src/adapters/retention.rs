@@ -239,6 +239,7 @@ mod stage_record_integrity;
 mod stage_root_policy_admission;
 mod verification_observation_error;
 mod verification_view_collector;
+use crate::retention::RetentionViewCoordinates;
 pub use admitted_manifest::AdmittedRetentionManifest;
 pub use admitted_root::AdmittedRetentionRoot;
 pub use canonical_head::CanonicalRetentionHead;
@@ -294,7 +295,7 @@ pub use retention_storage_progress::{
     RetentionStorageBoundary, RetentionStorageProgress,
 };
 pub use retention_view_collector::{
-    RetentionViewCoordinates, RetentionViewError, RetentionViewSource, collect_retention_view,
+    RetentionViewError, RetentionViewSource, collect_retention_view,
 };
 pub use root_decode_error::RetentionRootDecodeError;
 pub use root_encode_error::RetentionRootEncodeError;

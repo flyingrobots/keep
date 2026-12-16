@@ -164,8 +164,8 @@ remain non-durable before, during, and after the operation.
   malformed-layout refusal.
 - `tests/range_read_properties.rs` compares exhaustive short and generated
   multi-chunk ranges with direct reference slicing.
-- `src/reference/range_read_tests.rs` proves prefix and suffix chunks are not
-  loaded and selected-chunk corruption refuses before output.
+- `src/adapters/reference/range_read_tests.rs` proves prefix and suffix
+  chunks are not loaded and selected-chunk corruption refuses before output.
 - `tests/streaming_cas_memory.rs` proves committed-layout reconstruction and
   range reads allocate no adapter-owned heap memory.
 - `tests/golden_file_worldline/storage_assertions.rs` executes the Golden File

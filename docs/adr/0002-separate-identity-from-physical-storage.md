@@ -4,7 +4,8 @@
 - Date: 2026-07-19
 - Owners: Keep identity, layout, representation, catalog, and retention layers
 - Related issue: [#3](https://github.com/flyingrobots/keep/issues/3)
-- Depends on: [ADR-0001](0001-exact-logical-byte-identity.md)
+- Depends on: [ADR-0001](0001-exact-logical-byte-identity.md); amended by
+  [ADR-0013](0013-canonical-layout-format-layer.md#amendments)
 
 ## Context
 

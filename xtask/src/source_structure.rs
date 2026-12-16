@@ -1,5 +1,10 @@
 //! This module owns source inventory orchestration and the 500-line law.
 
+mod architectural_exception;
+mod decision_record;
+mod exception_ratchet;
+mod exception_record_error;
+mod exception_register;
 mod forbidden_filename;
 mod import_direction;
 mod python_source;
@@ -14,6 +19,9 @@ use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 
 use crate::repository_file::RepositoryRoot;
+use decision_record::DecisionRecords;
+use exception_ratchet::EXCEPTION_CEILING;
+use exception_register::ARCHITECTURAL_EXCEPTIONS;
 use repository_path::RepositoryPath;
 pub(super) use source_error::SourceStructureError;
 use source_file::{AdmittedSource, FileExecution, SourceFileAdmission, TrackedFileMode};
@@ -43,8 +51,15 @@ pub(super) fn check(repository_root: &Path) -> Result<(), SourceStructureError> 
     let paths = source_paths(&process_directory)?;
     verify_source_root(&source_root, repository_root)?;
     let crate_sources = import_direction::crate_sources(&paths.modules);
+    let decision_records = DecisionRecords::read(&source_root, &paths.executable_candidates)?;
     let violations = inventory_violations(&source_root, paths)?;
-    let import_direction = import_direction::check(&source_root, &crate_sources);
+    let import_direction = exception_ratchet::hold(
+        ARCHITECTURAL_EXCEPTIONS,
+        EXCEPTION_CEILING,
+        &decision_records,
+    )
+    .map_err(SourceStructureError::from)
+    .and_then(|register| import_direction::check(&source_root, &crate_sources, register));
     verify_source_root(&source_root, repository_root)?;
     if violations.is_empty() {
         import_direction

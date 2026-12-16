@@ -8,7 +8,7 @@ const ARCHITECTURE_RATIONALE: &str =
     include_str!("../docs/architecture/reference-store/rationale.md");
 const FORMAT_SPEC: &str = include_str!("../docs/formats/flat-chunk-layout-v1/README.md");
 const FORMAT_RATIONALE: &str = include_str!("../docs/formats/flat-chunk-layout-v1/rationale.md");
-const RANGE_READ_API: &str = include_str!("../src/reference/range_read.rs");
+const RANGE_READ_API: &str = include_str!("../src/adapters/reference/range_read.rs");
 const RANGE_READ_RECEIPT: &str = include_str!("../src/authenticated_read/range_read_receipt.rs");
 const RANGE_PLAN_TEST_ENTRYPOINT: &str = include_str!("range_plan.rs");
 const RANGE_READ_TEST_ENTRYPOINT: &str = include_str!("range_read.rs");

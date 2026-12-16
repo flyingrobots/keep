@@ -1,0 +1,25 @@
+keep.segment-store-mutations/v1
+case	record	base_fixture	operation	offset	span_length	parameter	checksum_posture	expected_outcome	stage	requirement
+segment-header-algorithm-record-checksum	segment-header	empty-segment.hex	replace-v1	48	1	02	preserve-v1	segment-header.record-checksum-algorithm(expected=1,observed=2)	framing	KEEP-SEGMENT-006
+segment-header-algorithm-segment-digest	segment-header	empty-segment.hex	replace-v1	49	1	02	preserve-v1	segment-header.segment-digest-algorithm(expected=1,observed=2)	framing	KEEP-SEGMENT-006
+segment-header-bound-record-count-above	segment-header	one-zero-segment.hex	replace-v1	44	4	00100001	preserve-v1	segment-header.maximum-record-count(expected=1048576,observed=1048577)	framing	KEEP-SEGMENT-006
+segment-header-bound-record-count-below	segment-header	empty-segment.hex	replace-v1	44	4	000fffff	preserve-v1	segment-header.maximum-record-count(expected=1048576,observed=1048575)	framing	KEEP-SEGMENT-006
+segment-header-bound-record-payload-above	segment-header	one-zero-segment.hex	replace-v1	28	8	0000000004000001	preserve-v1	segment-header.maximum-record-payload-length(expected=67108864,observed=67108865)	framing	KEEP-SEGMENT-006
+segment-header-bound-record-payload-below	segment-header	empty-segment.hex	replace-v1	28	8	0000000003ffffff	preserve-v1	segment-header.maximum-record-payload-length(expected=67108864,observed=67108863)	framing	KEEP-SEGMENT-006
+segment-header-bound-segment-length-above	segment-header	one-zero-segment.hex	replace-v1	36	8	0000000040000001	preserve-v1	segment-header.maximum-segment-length(expected=1073741824,observed=1073741825)	framing	KEEP-SEGMENT-006
+segment-header-bound-segment-length-below	segment-header	empty-segment.hex	replace-v1	36	8	000000003fffffff	preserve-v1	segment-header.maximum-segment-length(expected=1073741824,observed=1073741823)	framing	KEEP-SEGMENT-006
+segment-header-flags-high-bit-resealed	segment-header	one-zero-segment.hex	replace-v1	18	2	8000	recompute-v1	segment-header.unknown-flags(expected=0,observed=32768)	framing	KEEP-SEGMENT-006
+segment-header-flags-low-bit-preserved	segment-header	empty-segment.hex	replace-v1	18	2	0001	preserve-v1	segment-header.unknown-flags(expected=0,observed=1)	framing	KEEP-SEGMENT-006
+segment-header-flags-low-bit-resealed	segment-header	empty-segment.hex	replace-v1	18	2	0001	recompute-v1	segment-header.unknown-flags(expected=0,observed=1)	framing	KEEP-SEGMENT-006
+segment-header-header-length-above	segment-header	one-zero-segment.hex	replace-v1	20	2	0041	preserve-v1	segment-header.header-length(expected=64,observed=65)	framing	KEEP-SEGMENT-006
+segment-header-header-length-below	segment-header	empty-segment.hex	replace-v1	20	2	003f	preserve-v1	segment-header.header-length(expected=64,observed=63)	framing	KEEP-SEGMENT-006
+segment-header-magic-first-byte	segment-header	empty-segment.hex	replace-v1	0	1	00	preserve-v1	segment-header.invalid-magic(expected=4b4545503a5345474d454e543a563100,observed=004545503a5345474d454e543a563100)	framing	KEEP-SEGMENT-006
+segment-header-magic-last-byte	segment-header	one-zero-segment.hex	xor-v1	15	1	01	preserve-v1	segment-header.invalid-magic(expected=4b4545503a5345474d454e543a563100,observed=4b4545503a5345474d454e543a563101)	framing	KEEP-SEGMENT-006
+segment-header-record-header-length-below	segment-header	empty-segment.hex	replace-v1	22	2	006f	preserve-v1	segment-header.record-header-length(expected=112,observed=111)	framing	KEEP-SEGMENT-006
+segment-header-reserved-short-first-byte	segment-header	one-zero-segment.hex	xor-v1	26	1	01	preserve-v1	segment-header.reserved-u16(offset=26,expected=0,observed=256)	framing	KEEP-SEGMENT-006
+segment-header-reserved-short-last-byte	segment-header	empty-segment.hex	replace-v1	26	2	0001	preserve-v1	segment-header.reserved-u16(offset=26,expected=0,observed=1)	framing	KEEP-SEGMENT-006
+segment-header-reserved-tail-all-bytes	segment-header	empty-segment.hex	replace-v1	50	14	0101010101010101010101010101	preserve-v1	segment-header.reserved-bytes(offset=50,expected=0000000000000000000000000000,observed=0101010101010101010101010101)	framing	KEEP-SEGMENT-006
+segment-header-reserved-tail-first-byte	segment-header	one-zero-segment.hex	xor-v1	50	1	01	preserve-v1	segment-header.reserved-bytes(offset=50,expected=0000000000000000000000000000,observed=0100000000000000000000000000)	framing	KEEP-SEGMENT-006
+segment-header-reserved-tail-last-byte	segment-header	one-zero-segment.hex	xor-v1	63	1	01	preserve-v1	segment-header.reserved-bytes(offset=50,expected=0000000000000000000000000000,observed=0000000000000000000000000001)	framing	KEEP-SEGMENT-006
+segment-header-seal-length-below	segment-header	empty-segment.hex	replace-v1	24	2	007f	preserve-v1	segment-header.seal-length(expected=128,observed=127)	framing	KEEP-SEGMENT-006
+segment-header-version-two	segment-header	empty-segment.hex	replace-v1	16	2	0002	preserve-v1	segment-header.unsupported-version(expected=1,observed=2)	framing	KEEP-SEGMENT-006

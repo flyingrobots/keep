@@ -7,6 +7,7 @@
 mod evasions;
 mod exception_list;
 mod module_placement;
+mod reference_store_placement;
 mod refusals;
 mod resolution_bounds;
 mod work_budget;
