@@ -8,14 +8,18 @@
 //! `unsafe_code = "forbid"`, and a forbidden lint cannot be lowered by any
 //! `allow`, `expect` or `cfg_attr` in source, so a member that inherits the
 //! workspace lints cannot compile `unsafe` code. These laws check what the
-//! compiler cannot: that every member inherits the workspace lints except
-//! the two admitted crates, that those two copy every workspace lint except
-//! `unsafe_code`, and, from `cargo metadata`, that no package depends on the
-//! meter outside a dev-dependency.
+//! compiler cannot:
 //!
-//! The lint tables are read by a fail-closed reader: a manifest line that
-//! mentions `lints` in any form other than the table headers and keys below
-//! is a violation, so an unrecognized spelling refuses instead of passing.
+//! - every workspace member inherits the workspace lints, except the two
+//!   admitted crates, which copy every workspace lint except `unsafe_code`;
+//! - every member of the separate `fuzz` workspace forbids `unsafe_code`;
+//! - no package depends on the meter outside a dev-dependency.
+//!
+//! Members come from `cargo metadata` (`workspace_members`), so a crate that
+//! Cargo makes a member implicitly, through an in-workspace path dependency,
+//! is checked like a listed one. Manifests are parsed as TOML values with
+//! the admitted `toml` dev-dependency, so spelling, quoting and comments
+//! cannot satisfy or evade a law.
 //!
 //! Oracle: the written admission list (class 1).
 //!
@@ -28,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
+use toml::Table;
 
 const ADMITTED: [&str; 2] = ["repository-process-spawn", "working-memory-meter"];
 const METER: &str = "working-memory-meter";
@@ -38,177 +43,183 @@ fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// One manifest's lint declarations: the normalized `key=value` lines of
-/// each lint table, keyed by header, and every line the reader refused.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct LintTables {
-    tables: Vec<(String, Vec<String>)>,
-    refused: Vec<String>,
-}
-
-fn normalized(line: &str) -> String {
-    line.chars()
-        .filter(|character| !character.is_whitespace())
-        .collect()
-}
-
-/// Reads the lint tables of `manifest`, refusing every other mention of
-/// `lints`. `prefix` is `""` for member tables and `"workspace."` for the
-/// root's workspace tables.
-fn lint_tables(manifest: &str, prefix: &str) -> LintTables {
-    let headers = |family: &str| -> Vec<String> {
-        ["lints", "lints.rust", "lints.clippy", "lints.rustdoc"]
-            .iter()
-            .map(|table| format!("[{family}{table}]"))
-            .collect()
-    };
-    let accepted = headers(prefix);
-    // The root manifest holds both families; the other one is read by the
-    // other call, so its headers are neither collected nor refused.
-    let other = headers(if prefix.is_empty() { "workspace." } else { "" });
-    let mut read = LintTables::default();
-    let mut current: Option<usize> = None;
-    for raw in manifest.lines() {
-        let line = normalized(raw.split('#').next().unwrap_or_default());
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('[') {
-            current = None;
-            if accepted.contains(&line) {
-                read.tables.push((line, Vec::new()));
-                current = Some(read.tables.len().saturating_sub(1));
-            } else if line.contains("lints") && !other.contains(&line) {
-                read.refused.push(line);
-            }
-            continue;
-        }
-        match current.and_then(|index| read.tables.get_mut(index)) {
-            Some((_, entries)) => entries.push(line),
-            None if line.contains("lints") => read.refused.push(line),
-            None => {}
-        }
+fn metadata(manifest: &Path) -> Result<Value, Box<dyn Error>> {
+    let cargo = std::env::var_os("CARGO").ok_or("CARGO is not set")?;
+    let output = Command::new(cargo)
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
+        .arg("--manifest-path")
+        .arg(manifest)
+        .output()?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
     }
-    read
+    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-/// The workspace members named in the root manifest's one-line list.
-fn members(root_manifest: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let line = root_manifest
-        .lines()
-        .map(normalized)
-        .find(|line| line.starts_with("members=["))
-        .ok_or("the root manifest has no one-line members list")?;
-    let list = line
-        .trim_start_matches("members=[")
-        .trim_end_matches(']')
-        .to_owned();
-    Ok(list
-        .split(',')
-        .map(|member| member.trim_matches('"').to_owned())
-        .filter(|member| !member.is_empty())
-        .collect())
-}
-
-/// Violations of the inheritance rule for a member that is not admitted.
-fn inheritance_violations(member: &str, read: &LintTables) -> Vec<String> {
-    let inherits = vec![("[lints]".to_owned(), vec!["workspace=true".to_owned()])];
-    let mut violations: Vec<String> = read
-        .refused
+/// `(package name, manifest path)` of every workspace member named by
+/// `workspace_members`, listed or implicit.
+fn workspace_members(metadata: &Value) -> Result<Vec<(String, PathBuf)>, Box<dyn Error>> {
+    let ids: Vec<&str> = metadata
+        .get("workspace_members")
+        .and_then(Value::as_array)
+        .ok_or("no workspace_members array")?
         .iter()
-        .map(|line| format!("{member}: unrecognized lint declaration {line}"))
+        .filter_map(Value::as_str)
         .collect();
-    if read.tables != inherits {
-        violations.push(format!(
-            "{member} does not inherit exactly the workspace lints"
-        ));
+    let packages = metadata
+        .get("packages")
+        .and_then(Value::as_array)
+        .ok_or("no packages array")?;
+    let mut members = Vec::new();
+    for package in packages {
+        let field = |name: &str| package.get(name).and_then(Value::as_str);
+        if field("id").is_some_and(|id| ids.contains(&id)) {
+            let name = field("name").ok_or("member without a name")?;
+            let path = field("manifest_path").ok_or("member without a manifest")?;
+            members.push((name.to_owned(), PathBuf::from(path)));
+        }
     }
-    violations
+    if members.len() != ids.len() {
+        return Err(format!("{} members, {} packages found", ids.len(), members.len()).into());
+    }
+    Ok(members)
 }
 
-/// The workspace tables with `workspace.` dropped from their headers and
-/// `unsafe_code` set to `allow`: what an admitted crate must declare.
-fn admitted_tables(workspace: &LintTables) -> Vec<(String, Vec<String>)> {
-    workspace
-        .tables
-        .iter()
-        .map(|(header, entries)| {
-            let entries = entries
-                .iter()
-                .map(|entry| {
-                    if entry.starts_with("unsafe_code=") {
-                        "unsafe_code=\"allow\"".to_owned()
-                    } else {
-                        entry.clone()
-                    }
-                })
-                .collect();
-            (header.replacen("[workspace.", "[", 1), entries)
-        })
-        .collect()
+fn manifest(path: &Path) -> Result<Table, Box<dyn Error>> {
+    Ok(fs::read_to_string(path)?.parse::<Table>()?)
+}
+
+/// The value at `path` inside `table`, through nested tables.
+fn lookup<'table>(table: &'table Table, path: &[&str]) -> Option<&'table toml::Value> {
+    let (last, parents) = path.split_last()?;
+    let mut current = table;
+    for key in parents {
+        current = current.get(*key)?.as_table()?;
+    }
+    current.get(*last)
+}
+
+/// What an admitted crate must declare as `[lints]`: the workspace lint
+/// tables with `unsafe_code` set to `allow`.
+fn admitted_lints(root: &Table) -> Result<toml::Value, Box<dyn Error>> {
+    let mut lints = lookup(root, &["workspace", "lints"])
+        .ok_or("no [workspace.lints]")?
+        .clone();
+    let rust = lints
+        .get_mut("rust")
+        .and_then(toml::Value::as_table_mut)
+        .ok_or("no [workspace.lints.rust]")?;
+    rust.insert("unsafe_code".to_owned(), toml::Value::from("allow"));
+    Ok(lints)
+}
+
+/// The violation, if any, of member `name` with manifest `member`.
+fn lint_violation(name: &str, member: &Table, admitted: &toml::Value) -> Option<String> {
+    let lints = member.get("lints");
+    if ADMITTED.contains(&name) {
+        return (lints != Some(admitted))
+            .then(|| format!("{name} does not copy the workspace lints"));
+    }
+    let mut inherits = Table::new();
+    inherits.insert("workspace".to_owned(), toml::Value::from(true));
+    (lints != Some(&toml::Value::Table(inherits)))
+        .then(|| format!("{name} does not inherit exactly the workspace lints"))
 }
 
 #[test]
 fn the_workspace_forbids_unsafe_code() -> Outcome {
-    let manifest = fs::read_to_string(repository().join("Cargo.toml"))?;
-    let workspace = lint_tables(&manifest, "workspace.");
+    let root = manifest(&repository().join("Cargo.toml"))?;
 
-    let rust = workspace
-        .tables
-        .iter()
-        .find(|(header, _)| header == "[workspace.lints.rust]")
-        .ok_or("no [workspace.lints.rust] table")?;
-    assert!(
-        rust.1.contains(&"unsafe_code=\"forbid\"".to_owned()),
-        "{:?}",
-        rust.1
-    );
-    assert_eq!(workspace.refused, Vec::<String>::new());
+    let level = lookup(&root, &["workspace", "lints", "rust", "unsafe_code"]);
+    assert_eq!(level.and_then(toml::Value::as_str), Some("forbid"));
     Ok(())
 }
 
 #[test]
 fn only_the_admitted_crates_leave_the_workspace_lints() -> Outcome {
-    let root = repository();
-    let root_manifest = fs::read_to_string(root.join("Cargo.toml"))?;
-    let required = admitted_tables(&lint_tables(&root_manifest, "workspace."));
+    let root_path = repository().join("Cargo.toml");
+    let admitted = admitted_lints(&manifest(&root_path)?)?;
+    let members = workspace_members(&metadata(&root_path)?)?;
+
     let mut violations = Vec::new();
-    let mut checked = 0_usize;
-    for member in members(&root_manifest)? {
-        let manifest = fs::read_to_string(root.join(&member).join("Cargo.toml"))?;
-        let read = lint_tables(&manifest, "");
-        checked = checked.saturating_add(1);
-        if ADMITTED.contains(&member.as_str()) {
-            if read.tables != required || !read.refused.is_empty() {
-                violations.push(format!("{member} does not copy the workspace lints"));
-            }
-        } else {
-            violations.extend(inheritance_violations(&member, &read));
-        }
+    for (name, path) in &members {
+        violations.extend(lint_violation(name, &manifest(path)?, &admitted));
     }
-    assert!(checked > ADMITTED.len(), "checked {checked} members");
+    for name in ADMITTED {
+        assert!(
+            members.iter().any(|(member, _)| member == name),
+            "{name} is not a member"
+        );
+    }
+    assert!(members.len() > ADMITTED.len(), "{} members", members.len());
     assert_eq!(violations, Vec::<String>::new());
     Ok(())
 }
 
 #[test]
-fn a_third_crate_with_its_own_lint_table_is_caught() {
-    let manifest = "[package]\nname = \"third\"\n\n[lints.rust]\nunsafe_code = \"allow\"\n";
+fn an_implicit_member_with_its_own_lint_table_is_caught() -> Outcome {
+    // `implicit` is in `workspace_members` only because a member depends on
+    // it by path; no `members` list names it.
+    let metadata: Value = serde_json::from_str(
+        r#"{"workspace_members": ["path+file:///w/implicit#0.0.0"],
+            "packages": [{"id": "path+file:///w/implicit#0.0.0",
+                          "name": "implicit",
+                          "manifest_path": "/w/implicit/Cargo.toml"}]}"#,
+    )?;
+    let implicit: Table = "[lints.rust]\nunsafe_code = 'allow'\n".parse()?;
+    let admitted: toml::Value = toml::Value::Table("rust = { unsafe_code = 'allow' }".parse()?);
 
+    let members = workspace_members(&metadata)?;
+    let violations: Vec<String> = members
+        .iter()
+        .filter_map(|(name, _)| lint_violation(name, &implicit, &admitted))
+        .collect();
     assert_eq!(
-        inheritance_violations("third", &lint_tables(manifest, "")),
-        ["third does not inherit exactly the workspace lints"]
+        violations,
+        ["implicit does not inherit exactly the workspace lints"]
     );
+    Ok(())
 }
 
 #[test]
-fn an_unrecognized_lint_spelling_is_refused() {
-    let manifest = "[lints]\nworkspace = true\n[package]\nlints.rust.unsafe_code = \"allow\"\n";
+fn an_admitted_copy_that_drifts_from_the_workspace_is_caught() -> Outcome {
+    let root: Table =
+        "[workspace.lints.rust]\nunsafe_code = 'forbid'\nmissing_docs = 'deny'\n".parse()?;
+    let drifted: Table = "[lints.rust]\nunsafe_code = 'allow'\nmissing_docs = 'allow'\n".parse()?;
 
     assert_eq!(
-        inheritance_violations("third", &lint_tables(manifest, "")),
-        ["third: unrecognized lint declaration lints.rust.unsafe_code=\"allow\""]
+        lint_violation(METER, &drifted, &admitted_lints(&root)?),
+        Some(format!("{METER} does not copy the workspace lints"))
     );
+    Ok(())
+}
+
+#[test]
+fn every_fuzz_member_forbids_unsafe_code() -> Outcome {
+    let fuzz_path = repository().join("fuzz/Cargo.toml");
+    let fuzz_root = manifest(&fuzz_path)?;
+    let inherited = lookup(&fuzz_root, &["workspace", "lints", "rust", "unsafe_code"]);
+    let members = workspace_members(&metadata(&fuzz_path)?)?;
+
+    let mut violations = Vec::new();
+    for (name, path) in &members {
+        let member = manifest(path)?;
+        let own = lookup(&member, &["lints", "rust", "unsafe_code"]);
+        let inherits = lookup(&member, &["lints", "workspace"]) == Some(&toml::Value::from(true));
+        let level = if inherits { inherited } else { own };
+        if level.and_then(toml::Value::as_str) != Some("forbid") {
+            violations.push(format!("{name} does not forbid unsafe_code"));
+        }
+    }
+    assert!(!members.is_empty(), "the fuzz workspace has no members");
+    assert_eq!(violations, Vec::<String>::new());
+    Ok(())
 }
 
 /// Non-dev dependencies on the meter in `cargo metadata` output, as
@@ -242,25 +253,6 @@ fn non_dev_meter_edges(metadata: &Value) -> Result<Vec<String>, Box<dyn Error>> 
         }
     }
     Ok(edges)
-}
-
-fn metadata(manifest: &Path) -> Result<Value, Box<dyn Error>> {
-    let cargo = std::env::var_os("CARGO").ok_or("CARGO is not set")?;
-    let output = Command::new(cargo)
-        .args([
-            "metadata",
-            "--format-version",
-            "1",
-            "--no-deps",
-            "--offline",
-        ])
-        .arg("--manifest-path")
-        .arg(manifest)
-        .output()?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
-    }
-    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
 #[test]
