@@ -37,7 +37,7 @@ fn a_commit_publishes_exactly_the_staged_chunks() -> Result<(), Box<dyn Error>> 
         .layout()
         .entry_view()
         .iter()
-        .map(|entry| entry.chunk_id())
+        .map(crate::LayoutEntry::chunk_id)
         .collect();
     assert!(expected.len() > 1, "the fixture must span several chunks");
     assert_eq!(staged.pending_chunk_count(), expected.len());
