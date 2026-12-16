@@ -2,6 +2,7 @@
 
 - Status: Accepted for repository-task and segment-store filesystem boundaries
 - Date: 2026-07-26
+- Transitive windows-sys range update: 2026-12-16 (#424)
 - Rustix and cap-fs-ext admission updated: 2026-11-03 (#207, #189)
 - Earlier Rustix admission update: 2026-10-03 (#102)
 - Earlier cap-std admission update: 2026-10-03 (#93)
@@ -37,9 +38,9 @@ The locked non-Windows graph introduced for this boundary is:
 - `bitflags` 2.13.1;
 - `cap-primitives` 4.0.3;
 - `errno` 0.3.14;
-- `fs-set-times` 0.20.3;
-- `io-extras` 0.19.0;
-- `io-lifetimes` 2.0.4 and 3.0.1;
+- `fs-set-times` 0.20.4;
+- `io-extras` 0.19.1;
+- `io-lifetimes` 2.0.4 and 3.0.2;
 - `ipnet` 2.12.0;
 - `libc` 0.2.186;
 - `linux-raw-sys` 0.12.1;
@@ -48,11 +49,11 @@ The locked non-Windows graph introduced for this boundary is:
 - `rustix` 1.1.6; and
 - `rustix-linux-procfs` 0.1.1.
 
-Windows resolution additionally retains the locked `windows-sys`, `windows-targets`, and architecture packages recorded in `Cargo.lock`. The library therefore exempts only Clippy's `multiple_crate_versions` cargo lint; exact direct versions, the committed lockfile, dependency policy, and advisory checks remain authoritative.
+Windows resolution additionally retains `winx` 0.36.5 and the single locked `windows-sys` 0.61.2, which depends on `windows-link` rather than the `windows-targets` packages. `io-lifetimes` 2.0.4 and 3.0.2 remain duplicated: `fs-set-times` 0.20.4 requires ^2, and `deny.toml` admits that one package version by a `[bans] skip` entry. The library therefore exempts only Clippy's `multiple_crate_versions` cargo lint; exact direct versions, the committed lockfile, dependency policy, and advisory checks remain authoritative.
 
 ## Safety, licensing, and compatibility
 
-The capability packages declare `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`; Keep selects an admitted license through repository policy. Rustix declares `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`. The locked `winx` 0.36.4 transitive package declares only `Apache-2.0 WITH LLVM-exception`, so `deny.toml` admits that exact package and license combination rather than broadening the global license allowlist. The cap-std and cap-fs-ext manifests declare no Rust-version floor. Rustix 1.1.6 declares Rust 1.65, the same floor as 1.1.5 and below Keep's pinned Rust 1.96.0. The version floor is compatibility metadata, not execution evidence. Keep's debug, release, Clippy, dependency-policy and advisory lanes remain required for the updated graph.
+The capability packages declare `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`; Keep selects an admitted license through repository policy. Rustix declares `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`. The locked `winx` 0.36.5 transitive package declares only `Apache-2.0 WITH LLVM-exception`, so `deny.toml` admits that exact package and license combination rather than broadening the global license allowlist. The cap-std and cap-fs-ext manifests declare no Rust-version floor. Rustix 1.1.6 declares Rust 1.65, the same floor as 1.1.5 and below Keep's pinned Rust 1.96.0. The version floor is compatibility metadata, not execution evidence. Keep's debug, release, Clippy, dependency-policy and advisory lanes remain required for the updated graph.
 
 The admitted packages and their platform dependencies may contain unsafe code around operating-system calls and handles. Keep-owned code invokes only their safe APIs, retains handles and process identifiers in private adapter types, checks resulting metadata, bounds reads, and never treats a dependency as proof of content identity. `cargo deny` and RustSec checks remain mandatory point-in-time evidence; they do not transfer Keep's unsafe-code guarantee to dependencies.
 
@@ -99,3 +100,7 @@ The comparison touches other areas too, including `recvmsg` truncation, termios,
 **Corrections.** This update also corrects two earlier statements on this page. Rustix's license is the three-way expression above, as it was in 1.1.5; upstream did not relicense. The production initializer already used `statx` before this update; the API list had omitted it.
 
 This review does not assert universal equivalence. Historical recovery, crash and benchmark receipts remain evidence for their recorded builds.
+
+## Transitive windows-sys range update (#424)
+
+Both lockfiles moved four transitive packages of the capability graph by targeted `cargo update -p <crate> --precise` and then pinned `windows-sys` back to 0.61.2: `fs-set-times` 0.20.3 to 0.20.4, `io-extras` 0.19.0 to 0.19.1, `io-lifetimes` 3.0.1 to 3.0.2, and `winx` 0.36.4 to 0.36.5. A recursive comparison of the registry packages that `Cargo.lock` checksums bind shows that each release only widens its `windows-sys` requirement to `>=0.52, <0.102`; `io-extras` 0.19.1 also spells two elided lifetimes in its Windows-only `types.rs`. No other source changed. `windows-sys` now resolves to the single 0.61.2 that `errno`, `rustix`, `cap-primitives` and `cap-fs-ext` already selected, and `windows-sys` 0.59.0 and 0.60.2 leave the graph with the `windows-targets` 0.52.6 and 0.53.5 packages and their sixteen per-target packages. Direct versions, selected features and non-Windows compiled source are unchanged. `winx` keeps the license `Apache-2.0 WITH LLVM-exception`, and its exact-version exception in `deny.toml` moves to 0.36.5. CI covers Linux and macOS only, so the Windows-only paths are not executed by any lane.
