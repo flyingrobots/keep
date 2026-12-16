@@ -49,6 +49,11 @@ signal-hook = { version = "=0.4.6", default-features = false, features = ["itera
 # Pure Rust YAML admission identifies executable GitHub Actions steps.
 yaml-rust2 = { version = "=0.13.2", default-features = false, optional = true }
 
+[dev-dependencies]
+# Dependency-policy contract laws read deny.toml and the lockfiles as TOML
+# values, so comments and quoting cannot satisfy or evade them.
+toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+
 [[bin]]
 name = "xtask"
 path = "src/main.rs"
