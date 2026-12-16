@@ -171,6 +171,11 @@ the header bytes and the checksum together.
 
 ## Open question for the owner
 
+Decided after this investigation: two versions, by option 3 below.
+[ADR-0013](../adr/0013-canonical-layout-format-layer.md#the-identity-envelope-version-is-not-the-records-format-version)
+records the decision. The question and options below stand as written on
+2026-12-05.
+
 When the record format version changes, should the layout identity
 envelope version change with it?
 
