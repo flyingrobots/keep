@@ -2,8 +2,8 @@
 
 use super::admitted::check_entry_limit;
 use super::validation::{
-    checked_end, entry_index, validate_aggregate, validate_cardinality, validate_offset,
-    validate_positive_length, validate_profile_length,
+    EntryFinality, checked_end, entry_index, validate_aggregate, validate_cardinality,
+    validate_offset, validate_positive_length, validate_profile_length,
 };
 use super::{AdmittedLayout, LayoutEntry, LayoutEntryLimit, LayoutValidationError};
 use crate::{BlobId, ChunkId, ChunkLength, ChunkOffset, RegisteredStorageProfile};
@@ -37,7 +37,8 @@ impl AdmittedLayout {
             let index = entry_index(position)?;
             validate_offset(index, expected_offset, offset)?;
             validate_positive_length(index, length)?;
-            validate_profile_length(position, entry_count, index, length, profile)?;
+            let finality = EntryFinality::at(position, entry_count);
+            validate_profile_length(finality, index, length, profile)?;
             expected_offset = checked_end(index, offset, length)?;
             let chunk_length = ChunkLength::from_validated(length);
             let id = ChunkId::from_validated_parts(chunk_length, digest);

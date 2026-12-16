@@ -43,8 +43,12 @@ receipt proves only the exact claim described under
 
 The streaming scratch state is bounded by the input buffer, the registered
 maximum chunk length, hash and detector state, and the caller's layout entry
-cap. Layout admission and `LayoutId` calculation transiently materialize
-metadata proportional to the bounded entry count.
+cap. Each emitted span is admitted as a layout entry when it is cut, straight
+into the entry list the staged layout retains (`LayoutAdmission`); no separate
+span list is kept. That list's geometric growth, and its one compaction to
+exact length when admission finishes, are the transient metadata proportional
+to the bounded entry count. `LayoutId` calculation streams the canonical
+record into its hash states and allocates nothing.
 
 The returned `StagedBlob` deliberately owns every chunk value absent from the
 store used during staging. Those bytes may grow with blob length up to

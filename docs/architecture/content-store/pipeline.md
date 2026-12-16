@@ -129,10 +129,13 @@ just under that. The law's bound is one and a half maximum chunks, 393,216
 bytes: half a chunk above the measurement, and below the 521,700 bytes of a
 pipeline that holds one more maximum chunk while staging. The bound is not
 independent of blob size. The destination also holds per-chunk bookkeeping
-only for the duration of the copy. At least the detector span list does
-this: the reference staging collects one `ChunkSpan` per chunk, and layout
-admission holds it until `AdmittedLayout::from_spans` converts it. That term
-grows with the chunk count, up to the caller's entry limit. A single release
+only for the duration of the copy. Until #447 the detector span list did
+this: the reference staging collected one `ChunkSpan` per chunk, and layout
+admission held it until `AdmittedLayout::from_spans` converted it. Staging now
+admits each span into the retained entry list as it is cut, so that list is
+gone; the entry list's own geometric growth is still a transient term that
+grows with the chunk count, up to the caller's entry limit, until #448 stores
+entries in fixed-size blocks. The figures below predate #447. A single release
 measurement on 2026-12-16 (Apple M1 Pro, `5f69f17a` with the law's sizes
 changed locally) found 257,976, 259,352, 249,800 and 251,080 bytes at 32, 64,
 128 and 256 MiB, then 628,136 bytes at 1 GiB, above the 393,216-byte
