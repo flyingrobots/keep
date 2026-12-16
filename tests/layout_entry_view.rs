@@ -1,10 +1,18 @@
 //! Generated laws for the storage-agnostic layout entry view (ADR-0015).
 //!
-//! Change kind: additive public API. Oracle: the contiguous entry slice that
-//! `AdmittedLayout::entries` still returns. Every observation the view offers
-//! (length, indexed access with its bounds, forward, reverse and interleaved
-//! iteration with exact remaining lengths, `nth` from both ends, and
-//! offset partitioning) must equal the same observation of the slice.
+//! Every observation the view offers (length, indexed access with its
+//! bounds, forward, reverse and interleaved iteration with exact remaining
+//! lengths, `nth` from both ends, and offset partitioning) must equal the same
+//! observation of an oracle slice of the expected entries.
+//!
+//! Oracles: for CDC layouts, the detector spans the layout was admitted from
+//! (class 3, the admission relation). For synthetic layouts of 1,023 to 3,073
+//! entries, which cross 1,024-entry block boundaries, each entry's specified
+//! offset and length per index (class 1) pins `get`, the canonical record
+//! re-encoded through the view must equal the decoded record byte for byte
+//! (which pins every digest), and the remaining observations must agree with
+//! that pinned sequence. Until #448 the oracle was the contiguous slice from
+//! `AdmittedLayout::entries`, which no longer exists.
 
 pub(crate) mod support;
 
@@ -13,20 +21,32 @@ use std::io;
 
 use keep::{AdmittedLayout, BlobId, LayoutEntry, LayoutEntryLimit, RegisteredStorageProfile};
 use support::detect_spans;
+use support::synthetic_layout_record::{
+    is_synthetic_entry, synthetic_layout, synthetic_layout_record,
+};
 
 /// Blob lengths spanning zero, one, a few, and dozens of entries.
 const LENGTHS: [usize; 7] = [0, 1, 16_383, 65_537, 262_145, 1_000_003, 3_000_017];
+/// Synthetic entry counts on both sides of one, two and three block bounds.
+const BLOCK_EDGE_COUNTS: [u32; 7] = [1_023, 1_024, 1_025, 2_047, 2_048, 2_049, 3_073];
 
 #[test]
-fn entry_view_agrees_with_the_entry_slice() -> Result<(), Box<dyn Error>> {
+fn entry_view_agrees_with_the_admitted_spans() -> Result<(), Box<dyn Error>> {
     let mut observed_counts = Vec::new();
     for (case, length) in LENGTHS.into_iter().enumerate() {
-        let layout = generated_layout(&generated_bytes(length, case)?)?;
-        assert_view_agrees(&layout)?;
+        let source = generated_bytes(length, case)?;
+        let spans = detect_spans(&source)?;
+        let expected: Vec<LayoutEntry> = spans.iter().copied().map(LayoutEntry::from).collect();
+        let layout = generated_layout(&source)?;
+        assert_view_agrees(&layout, &expected)?;
         observed_counts.push(layout.entry_view().len());
     }
-    let constant = generated_layout(&vec![0_u8; 786_432])?;
-    assert_view_agrees(&constant)?;
+    let constant = vec![0_u8; 786_432];
+    let expected: Vec<LayoutEntry> = detect_spans(&constant)?
+        .into_iter()
+        .map(LayoutEntry::from)
+        .collect();
+    assert_view_agrees(&generated_layout(&constant)?, &expected)?;
 
     // The generator must reach the empty, single and many-entry shapes, or
     // the agreement above says nothing about them.
@@ -36,12 +56,37 @@ fn entry_view_agrees_with_the_entry_slice() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[expect(
-    deprecated,
-    reason = "the contiguous slice is the oracle the view must agree with"
-)]
-fn assert_view_agrees(layout: &AdmittedLayout) -> Result<(), Box<dyn Error>> {
-    let slice = layout.entries();
+#[test]
+fn entry_view_agrees_across_entry_block_boundaries() -> Result<(), Box<dyn Error>> {
+    for count in BLOCK_EDGE_COUNTS {
+        let record = synthetic_layout_record(count)?;
+        let layout = synthetic_layout(count)?;
+        let view = layout.entry_view();
+        assert_eq!(view.len(), usize::try_from(count)?);
+        let pinned: Vec<LayoutEntry> = (0..view.len())
+            .filter_map(|index| view.get(index))
+            .collect();
+        assert_eq!(pinned.len(), view.len(), "get skipped an entry at {count}");
+        for (index, entry) in pinned.iter().enumerate() {
+            assert!(
+                is_synthetic_entry(*entry, index),
+                "entry {index} of {count}"
+            );
+        }
+        assert_eq!(
+            layout.encode_record()?.bytes(),
+            record.as_slice(),
+            "{count}"
+        );
+        assert_view_agrees(&layout, &pinned)?;
+    }
+    Ok(())
+}
+
+fn assert_view_agrees(
+    layout: &AdmittedLayout,
+    slice: &[LayoutEntry],
+) -> Result<(), Box<dyn Error>> {
     assert_indexing_agrees(layout, slice);
     assert_iteration_agrees(layout, slice);
     assert_interleaved_exact_size(layout, slice)?;
