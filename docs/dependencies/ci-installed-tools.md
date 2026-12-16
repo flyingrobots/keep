@@ -1,18 +1,18 @@
 # Tool Admission: CI-installed executables
 
-- Status: Accepted for the `quality` and `dependency-policy` CI jobs only
-- Updated: 2026-12-05
+- Status: Accepted for the `quality`, `debug-tests`, `release-tests` and `dependency-policy` CI jobs only
+- Updated: 2026-12-16
 - Owner: Keep repository verification
 - Enforced by: [the tool-install contract](../../xtask/src/documentation_integrity/workflow_contract/tool_install.rs)
 
 ## Admitted use
 
-Two CI jobs install executables that Keep does not build. This record names each one, where its bytes come from, and what checks them. The contract below requires both jobs to select `ubuntu-latest` and to carry no permission grant of their own, so the workflow's `contents: read` is their only grant. The tools do not enter the Rust dependency graph, production binaries, public APIs, durable formats, or content identity.
+Four CI jobs install executables that Keep does not build. This record names each one, where its bytes come from, and what checks them. The contract below requires all four jobs to select `ubuntu-latest` and to carry no permission grant of their own, so the workflow's `contents: read` is their only grant. The tools do not enter the Rust dependency graph, production binaries, public APIs, durable formats, or content identity.
 
 | Job | Tool | Version | Installed by | Source of the bytes | Integrity check |
 | --- | --- | --- | --- | --- | --- |
-| `quality` | `b3sum` | 1.8.5 | A reviewed `run` step: `curl`, `sha256sum --check`, `install` | `BLAKE3-team/BLAKE3` GitHub release asset `b3sum_linux_x64_bin` | SHA-256 `f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4`, held in `ci.yml` and in the contract, checked before the binary is installed |
-| `quality` | `strace` | Runner image's version (6.19 when observed) | `apt-get` | Runner image, or the Ubuntu archive | apt's archive signatures; no version pin |
+| `quality`, `debug-tests`, `release-tests` | `b3sum` | 1.8.5 | A reviewed `run` step: `curl`, `sha256sum --check`, `install` | `BLAKE3-team/BLAKE3` GitHub release asset `b3sum_linux_x64_bin` | SHA-256 `f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4`, held in `ci.yml` and in the contract, checked before the binary is installed |
+| `debug-tests`, `release-tests` | `strace` | Runner image's version (6.19 when observed) | `apt-get` | Runner image, or the Ubuntu archive | apt's archive signatures; no version pin |
 | `dependency-policy` | `cargo-deny` | 0.18.9 | `taiki-e/install-action` | `EmbarkStudios/cargo-deny` GitHub release | SHA-256 from the action's manifest |
 | `dependency-policy` | `cargo-audit` | 0.22.0 | `taiki-e/install-action` | `rustsec/rustsec` GitHub release | SHA-256 from the action's manifest |
 
@@ -22,7 +22,7 @@ The `dependency-policy` job uses `taiki-e/install-action` at commit `ddbdb3c12fb
 
 `b3sum` is the independent BLAKE3 witness behind `xtask/src/external_digest.rs`. The conformance checks compare its digests with committed vectors and with the in-process `blake3` crate.
 
-The `quality` job installs it with one reviewed `run` step, in four commands:
+Each of the `quality`, `debug-tests` and `release-tests` jobs installs it with one reviewed `run` step, in four commands:
 
 1. `curl` fetches `https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin` over HTTPS, TLS 1.2 or newer, and fails on an HTTP error.
 2. `sha256sum --check --strict` compares the file with the SHA-256 written in the step. A mismatch fails the step, and so the job, before the file is installed or run.
@@ -51,11 +51,11 @@ The version is pinned so the digest names one release, not for trust in a build.
 
 ## What the contract enforces
 
-`cargo xtask documentation-integrity-check` refuses `.github/workflows/ci.yml` unless, in both jobs:
+`cargo xtask documentation-integrity-check` refuses `.github/workflows/ci.yml` unless, in all four jobs:
 
-- every action is the pinned checkout or, in `dependency-policy` only, the pinned `taiki-e/install-action` commit;
+- every action is the pinned checkout, the reviewed build cache of [the `actions/cache` admission](actions-cache-6.1.0.md), or, in `dependency-policy` only, the pinned `taiki-e/install-action` commit;
 - in `dependency-policy`, the install step runs exactly once, has only the fields `name`, `uses` and `with`, and its only input is `tool` with the exact list above, so `checksum` and `fallback` keep their defaults;
-- in `quality`, the `b3sum` install step runs exactly once, as the reviewed command above and nothing else: a changed digest, URL, version or command, a missing or repeated step, or an install action in that job is refused;
+- in `quality`, `debug-tests` and `release-tests`, the `b3sum` install step runs exactly once, as the reviewed command above and nothing else: a changed digest, URL, version or command, a missing or repeated step, or an install action in that job is refused;
 - the job selects `runs-on: ubuntu-latest`;
 - the job's only keys are `name`, `runs-on` and `steps`, which are the keys the committed jobs use;
 - a `run` command that contains the word `install` is the reviewed `strace` or `b3sum` command, in a step whose only fields are `name` and `run`.
@@ -75,7 +75,7 @@ A changed pin, tool input or runner reports the field with its expected and obse
 The table under [Admitted use](#admitted-use) describes installs that happen only if the job and its install steps run. The contracts hold three conditions for that:
 
 - **Triggers.** The `documentation` job's contract, which reads the same workflow, requires the triggers to be exactly a push to `main` and every pull request.
-- **Only reviewed job-level keys.** Neither job may carry a job-level `if`, whatever its value: the contract does not evaluate expressions, so `if: true` is refused as `if: false` is. The allowlist also refuses the other job-level keys that can skip, hold, cancel or multiply a job. A `needs` matters most among them: GitHub skips a job whose dependency was skipped, and a skipped job reports no failure.
+- **Only reviewed job-level keys.** No covered job may carry a job-level `if`, whatever its value: the contract does not evaluate expressions, so `if: true` is refused as `if: false` is. The allowlist also refuses the other job-level keys that can skip, hold, cancel or multiply a job. A `needs` matters most among them: GitHub skips a job whose dependency was skipped, and a skipped job reports no failure.
 - **No condition on a reviewed install step.** The install-action step admits only `name`, `uses` and `with`, and the reviewed `strace` and `b3sum` steps only `name` and `run`, so an `if` on either is refused.
 
 These conditions do not make the jobs' checks run. [Limits](#limits) names gaps I know of; treat it as a list of examples, not as complete.
@@ -83,21 +83,21 @@ These conditions do not make the jobs' checks run. [Limits](#limits) names gaps 
 ### Limits
 
 - The contract reads the workflow text. It cannot see what the `dependency-policy` action downloads at run time. The `b3sum` bytes are checked at run time by the digest in the step, not by the contract.
-- The `install` rule is a word match on each `run` body. Every other `run` step of these two jobs is unreviewed, unlike the `documentation` job's. Such a step can fetch an executable without the word `install`, for example with `curl`; replace an installed tool, for example by writing over `~/.cargo/bin/b3sum`; or write to `$GITHUB_ENV` or `$GITHUB_PATH` and so change what later steps run. The contract detects none of these.
+- The `install` rule is a word match on each `run` body. Every other `run` step of these four jobs is unreviewed by this contract, unlike the `documentation` job's. Such a step can fetch an executable without the word `install`, for example with `curl`; replace an installed tool, for example by writing over `~/.cargo/bin/b3sum`; or write to `$GITHUB_ENV` or `$GITHUB_PATH` and so change what later steps run. The contract detects none of these.
 - Only a step that the `install` rule matches has its fields restricted. An unreviewed `run` step may set `shell`, `env`, `if` or `continue-on-error`.
 - The checkout step's inputs and other fields in these jobs are not checked, only its pin. A checkout step may carry an `if`.
-- The contract requires the install action exactly once and nothing else to be present. A workflow that deletes the `strace` step, or the check steps that follow the install, is admitted.
+- The contract requires the install action exactly once and nothing else to be present. A workflow that deletes the `strace` step, or the check steps that follow the install, is admitted by this contract. The test-command inventory refuses a workflow that drops a reviewed check command; it does not read the `strace` step.
 - The workflow-level `concurrency` group is not read. It cancels a run in progress when a newer one starts on the same ref.
 - The value of a job's `name` is not checked.
 - `strace` has no version pin. The observed run found 6.19 already present in the runner image.
-- The `macos` job installs no tool. The `fuzz-smoke` job is excluded: its `cargo-fuzz` and nightly toolchain versions come from `fuzz/campaign.env`, and this contract does not read that job. That job builds `cargo-fuzz` from source with its published lockfile; [the `cargo-fuzz` Rustix advisory finding](cargo-fuzz-rustix-xattr-advisory.md) records what that lockfile resolves.
+- The macOS jobs install no tool. The `fuzz-smoke` job is excluded: its `cargo-fuzz` and nightly toolchain versions come from `fuzz/campaign.env`, and this contract does not read that job. That job builds `cargo-fuzz` from source with its published lockfile; [the `cargo-fuzz` Rustix advisory finding](cargo-fuzz-rustix-xattr-advisory.md) records what that lockfile resolves.
 
 ## Alternatives considered
 
 - **Install `b3sum` through `taiki-e/install-action` and `cargo-binstall`,** the previous install. It trusted a QuickInstall signature whose key was unreviewed and held no digest here. Replaced by the pinned release download under issue #241.
 - **Build `b3sum` with `cargo install --locked`.** This trusts crates.io sources instead of a prebuilt binary, at the cost of compiling on every run and of a second lock graph that `cargo audit` does not cover.
 - **Set `fallback: none`.** The install would fail, because the pinned action has no `b3sum` manifest.
-- **Pin every `run` step of both jobs,** as the `documentation` job does. Each CI edit would then need a matching contract edit, for steps that install nothing.
+- **Pin every `run` step of all four jobs,** as the `documentation` job does. Each CI edit would then need a matching contract edit, for steps that install nothing.
 
 ## Failure and recovery
 
@@ -114,6 +114,6 @@ Repeat this review when any of these changes:
 - the version, URL or digest of the `b3sum` binary, or a release asset that is renamed or removed (the step then fails closed: pick a new release and follow the update procedure above);
 - a tool-install job changes its runner, or needs a job-level key other than `name`, `runs-on` and `steps`: the contract refuses the key until the allowlist in `tool_install.rs` and this record change together, so decide then what the key does to whether the installs and checks run;
 - a tool-install job gains a new action;
-- the workflow's `concurrency` setting changes, or a step is removed from either job, because the contract reads neither;
-- a `run` step is added to or changed in either job, because the contract reviews only bodies containing `install`: check by hand that it fetches or replaces no executable and writes neither `$GITHUB_ENV` nor `$GITHUB_PATH`;
+- the workflow's `concurrency` setting changes, or a step is removed from any covered job, because this contract reads neither; [the test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs) now refuses the removal of a reviewed `cargo` command;
+- a `run` step is added to or changed in any covered job, because the contract reviews only bodies containing `install`: check by hand that it fetches or replaces no executable and writes neither `$GITHUB_ENV` nor `$GITHUB_PATH`;
 - a CI-installed tool crosses into production code, a public API, or a durable format.

@@ -62,8 +62,8 @@ fn unreviewed_action_in_a_tool_install_job_is_refused() {
     let workflow = mutate_policy(
         "      - name: Check dependency policy\n",
         concat!(
-            "      - name: Restore cache\n",
-            "        uses: actions/cache@0123456789abcdef0123456789abcdef01234567\n",
+            "      - name: Unreviewed action\n",
+            "        uses: example/unreviewed-action@0123456789abcdef0123456789abcdef01234567\n",
             "      - name: Check dependency policy\n",
         ),
     );

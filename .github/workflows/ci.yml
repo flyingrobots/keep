@@ -12,6 +12,17 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The jobs below run in parallel. Each test command that one serial job ran
+# before #460 runs once, in the same profile and on the same filesystem; the
+# test-command inventory in xtask/src/documentation_integrity/workflow_contract/
+# refuses a workflow that drops or moves one. Job budgets are recorded in
+# docs/testing/enforcement.md, "CI job layout and budgets".
+#
+# The build cache holds the Cargo registry and compiled dependencies only. Its
+# key names the job, profile, runner OS and architecture, and the hash of
+# Cargo.lock and rust-toolchain.toml, and it has no fallback key, so a changed
+# lockfile or toolchain starts from an empty cache. Cargo still decides what to
+# rebuild; the cache never supplies a test verdict.
 jobs:
   quality:
     name: Rust quality gates
@@ -25,11 +36,16 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
 
-      - name: Install Linux syscall observation tool
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes strace
-          strace --version
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: quality-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
 
       - name: Install independent vector tool
         run: |
@@ -43,9 +59,6 @@ jobs:
 
       - name: Run process-death crash matrix (debug)
         run: cargo xtask durability-crash-matrix
-
-      - name: Run process-death crash matrix (optimized)
-        run: cargo run --quiet --release --locked --package xtask -- durability-crash-matrix
 
       - name: Check protocol conformance corpora
         run: cargo xtask conformance-check
@@ -68,12 +81,6 @@ jobs:
       - name: Lint minimal features
         run: cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings
 
-      - name: Test debug profile
-        run: cargo test --workspace --all-features --locked
-
-      - name: Test release profile
-        run: cargo test --workspace --all-features --release --locked
-
       - name: Test documentation
         run: cargo test --workspace --doc --locked
 
@@ -92,10 +99,9 @@ jobs:
           cargo check --manifest-path fuzz/Cargo.toml --bins --locked
           cargo clippy --manifest-path fuzz/Cargo.toml --bins --locked -- -D warnings
 
-  macos:
-    name: Native macOS storage
-    runs-on: macos-15
-    timeout-minutes: 90
+  debug-tests:
+    name: Rust debug tests
+    runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,6 +110,141 @@ jobs:
 
       - name: Install pinned toolchain
         run: rustup show
+
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: tests-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      - name: Install Linux syscall observation tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes strace
+          strace --version
+
+      - name: Install independent vector tool
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/b3sum" "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin"
+          echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
+          sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
+          b3sum --version
+
+      - name: Test debug profile
+        run: cargo test --workspace --all-features --locked
+
+  release-tests:
+    name: Rust release tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: tests-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      - name: Install Linux syscall observation tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes strace
+          strace --version
+
+      - name: Install independent vector tool
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/b3sum" "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin"
+          echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
+          sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
+          b3sum --version
+
+      - name: Run process-death crash matrix (optimized)
+        run: cargo run --quiet --release --locked --package xtask -- durability-crash-matrix
+
+      # Every feature but keep/large-input-lane, which the Large-input release
+      # lane job runs; xtask/tests/release_feature_list_contract.rs pins this list.
+      - name: Test release profile
+        run: cargo test --workspace --release --locked --features keep/adapter-conformance,keep/repository-tasks,keep-benchmark/transfer-sample-fuzz,xtask/architecture-witness-fuzz,xtask/benchmark-report-fuzz,xtask/golden-protocol-fuzz,xtask/repository-json-fuzz,xtask/repository-tasks
+
+  macos:
+    name: Native macOS storage
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: macos-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      # The default macOS TMPDIR traverses the /var symlink, which admission refuses.
+      - name: Select an admitted scratch directory
+        run: echo "TMPDIR=$RUNNER_TEMP/" >> "$GITHUB_ENV"
+
+      - name: Select default APFS for tests
+        run: |
+          mkdir "$RUNNER_TEMP/keep-default"
+          echo "KEEP_TEST_SCRATCH_ROOT=$RUNNER_TEMP/keep-default" >> "$GITHUB_ENV"
+          echo "KEEP_TEST_EXPECT_APFS_VARIANT=default" >> "$GITHUB_ENV"
+
+      - name: Run process-death crash matrix on default APFS (debug)
+        run: cargo run --quiet --locked --package xtask -- durability-crash-matrix
+
+      - name: Test debug profile on default APFS
+        run: cargo test --all-features --locked
+
+  macos-release:
+    name: Native macOS storage (release)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: macos-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
 
       # The default macOS TMPDIR traverses the /var symlink, which admission refuses.
       - name: Select an admitted scratch directory
@@ -118,17 +259,41 @@ jobs:
           echo "KEEP_TEST_SCRATCH_ROOT=$RUNNER_TEMP/keep-default" >> "$GITHUB_ENV"
           echo "KEEP_TEST_EXPECT_APFS_VARIANT=default" >> "$GITHUB_ENV"
 
-      - name: Run process-death crash matrix on default APFS (debug)
-        run: cargo run --quiet --locked --package xtask -- durability-crash-matrix
-
       - name: Run process-death crash matrix on default APFS (optimized)
         run: cargo run --quiet --profile release --locked --package xtask -- durability-crash-matrix
 
-      - name: Test debug profile on default APFS
-        run: cargo test --all-features --locked
-
+      # Every keep feature but large-input-lane: the lane is a hosted-Linux
+      # release lane, and its laws use memory only, not APFS.
       - name: Test release profile on default APFS
-        run: cargo test --all-features --release --locked
+        run: cargo test --release --locked --features adapter-conformance,repository-tasks
+
+  macos-case-sensitive:
+    name: Native macOS storage (case-sensitive APFS)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: macos-case-sensitive-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      # The default macOS TMPDIR traverses the /var symlink, which admission refuses.
+      - name: Select an admitted scratch directory
+        run: echo "TMPDIR=$RUNNER_TEMP/" >> "$GITHUB_ENV"
 
       - name: Mount case-sensitive APFS
         run: |
@@ -138,6 +303,42 @@ jobs:
 
       - name: Test debug profile on case-sensitive APFS
         run: KEEP_TEST_SCRATCH_ROOT="$RUNNER_TEMP/keep-cs" KEEP_TEST_EXPECT_APFS_VARIANT=case-sensitive cargo test --all-features --locked
+
+  # The reattachment law and the crash matrix need their own case-sensitive
+  # image but nothing the suite above leaves on it, so they run in parallel.
+  macos-case-sensitive-recovery:
+    name: Native macOS storage (case-sensitive APFS recovery)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: macos-case-sensitive-recovery-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      # The default macOS TMPDIR traverses the /var symlink, which admission refuses.
+      - name: Select an admitted scratch directory
+        run: echo "TMPDIR=$RUNNER_TEMP/" >> "$GITHUB_ENV"
+
+      - name: Mount case-sensitive APFS
+        run: |
+          hdiutil create -size 1g -type SPARSE -fs "Case-sensitive APFS" -volname keep-cs "$RUNNER_TEMP/keep-cs.sparseimage"
+          mkdir "$RUNNER_TEMP/keep-cs"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/keep-cs" "$RUNNER_TEMP/keep-cs.sparseimage"
 
       - name: Reopen a store after reattaching its volume
         run: |
@@ -258,3 +459,28 @@ jobs:
 
       - name: Check fuzz security advisories
         run: cargo audit --file fuzz/Cargo.lock
+
+  # The large-input lane: the allocation laws at sizes too large for the
+  # default suite (tests/large_input_lane.rs). Its budget and owner are in
+  # docs/testing/enforcement.md, "Large-input release lane".
+  large-input-lane:
+    name: Large-input release lane
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Build the large-input lane
+        run: cargo test --release --locked --features large-input-lane --test large_input_lane --no-run
+
+      # One test thread keeps peak memory to one law's working set; GNU time
+      # reports the wall time and peak resident set the budget row records.
+      - name: Run the large-input lane
+        timeout-minutes: 5
+        run: /usr/bin/time --verbose cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1

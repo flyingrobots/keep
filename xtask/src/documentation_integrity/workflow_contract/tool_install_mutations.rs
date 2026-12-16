@@ -5,6 +5,7 @@ use super::super::{CI_PATH, DocumentationError};
 
 mod action_pins_and_tool_inputs;
 mod b3sum_release_install;
+mod build_cache_step;
 mod install_steps;
 mod job_shape;
 mod reviewed_job_keys;
@@ -79,6 +80,40 @@ jobs:
           tool: cargo-deny@0.18.9,cargo-audit@0.22.0
       - name: Check dependency policy
         run: cargo deny --workspace check
+  debug-tests:
+    name: Rust debug tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: tests-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Install independent vector tool
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/b3sum" "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin"
+          echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
+          sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
+          b3sum --version
+  release-tests:
+    name: Rust release tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install independent vector tool
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/b3sum" "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin"
+          echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
+          sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
+          b3sum --version
 "#;
 
 /// Splits the fixture into its quality and dependency-policy sections.
