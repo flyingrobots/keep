@@ -5,12 +5,11 @@ use crate::repository_file::RepositoryRoot;
 #[path = "tests/lock_graph.rs"]
 mod lock_graph;
 
-const MANIFEST: &str =
-    r#"{"dependencies":{"@jirutka/ajv-cli":"6.0.0","ajv":"8.20.0","markdownlint-cli2":"0.24.2"}}"#;
+const MANIFEST: &str = r#"{"dependencies":{"ajv":"8.20.0","markdownlint-cli2":"0.24.2"}}"#;
 const LOCK: &str = r#"{
   "lockfileVersion": 3,
   "packages": {
-    "": {"dependencies": {"@jirutka/ajv-cli": "6.0.0", "ajv": "8.20.0", "markdownlint-cli2": "0.24.2"}},
+    "": {"dependencies": {"ajv": "8.20.0", "markdownlint-cli2": "0.24.2"}},
     "node_modules/markdownlint-cli2": {
       "dependencies": {"js-yaml": "5.5.0"},
       "resolved": "example",
@@ -23,11 +22,6 @@ const LOCK: &str = r#"{
     },
     "node_modules/markdown-it": {
       "version": "15.0.3",
-      "resolved": "example",
-      "integrity": "example"
-    },
-    "node_modules/@jirutka/ajv-cli": {
-      "version": "6.0.0",
       "resolved": "example",
       "integrity": "example"
     },
@@ -222,26 +216,22 @@ fn ajv_version_drift_is_refused() {
 }
 
 #[test]
-fn an_ajv_nested_under_the_command_line_is_refused() {
+fn a_second_ajv_anywhere_in_the_lock_is_refused() {
+    let duplicate = "node_modules/markdownlint-cli2/node_modules/ajv";
     let lock = LOCK.replacen(
         "\n  }\n}",
-        concat!(
-            ",\n",
-            "    \"node_modules/@jirutka/ajv-cli/node_modules/ajv\": {\n",
-            "      \"version\": \"8.17.1\",\n",
-            "      \"resolved\": \"example\",\n",
-            "      \"integrity\": \"example\"\n",
-            "    }\n",
-            "  }\n",
-            "}"
+        &format!(
+            ",\n    \"{duplicate}\": {{\n      \"version\": \"8.17.1\",\n      \
+             \"resolved\": \"example\",\n      \"integrity\": \"example\"\n    }}\n  }}\n}}"
         ),
         1,
     );
     assert!(matches!(
         super::admit(MANIFEST, &lock, INSTALLER),
-        Err(super::DocumentationError::RepositoryContract {
+        Err(super::DocumentationError::RepositoryContractAt {
             path: super::LOCK_PATH,
-            requirement: "the ajv command line resolves the pinned top-level ajv",
-        })
+            subject,
+            requirement: "the lock holds one ajv, the pinned top-level copy",
+        }) if subject == duplicate
     ));
 }

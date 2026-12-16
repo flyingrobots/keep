@@ -1,16 +1,19 @@
 //! This module owns the witness schema validation policy evidence.
 //!
-//! A scripted runner stands in for Ajv and answers each call with a stated
-//! output, so each law fixes which validator reports are admitted as the
-//! listed outcome. The real validator runs in the documentation-integrity
-//! check itself.
+//! A scripted runner stands in for the `keep-witness-schema` adapter and
+//! answers each call with a stated exit code and report, so each law fixes
+//! which adapter answers are admitted as the listed outcome and which
+//! failure class every other answer is. The real adapter and Ajv run in the
+//! documentation-integrity check itself.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::path::Path;
 
 use crate::bounded_process::ProcessOutput;
-use crate::documentation_integrity::error::{DocumentationError, SchemaVerdict};
+use crate::documentation_integrity::error::{
+    DocumentationError, SchemaVerdict, WitnessSchemaFailure,
+};
 
 use super::super::{DocumentationTool, ToolRunner};
 use super::{ACCEPTED, REJECTED};
@@ -28,7 +31,7 @@ impl ToolRunner for ScriptedRunner {
         tool: DocumentationTool,
         arguments: &[String],
     ) -> Result<ProcessOutput, DocumentationError> {
-        assert_eq!(tool, DocumentationTool::Ajv);
+        assert_eq!(tool, DocumentationTool::WitnessSchema);
         self.calls.push(arguments.to_vec());
         self.outputs
             .pop_front()
@@ -38,139 +41,229 @@ impl ToolRunner for ScriptedRunner {
     }
 }
 
-fn output(code: i32, stderr: &str) -> ProcessOutput {
+fn output(code: Option<i32>, stdout: &str, stderr: &str) -> ProcessOutput {
     ProcessOutput {
-        code: Some(code),
-        succeeded: code == 0,
-        stdout: Vec::new(),
+        code,
+        succeeded: code == Some(0),
+        stdout: stdout.as_bytes().to_vec(),
         stderr: stderr.as_bytes().to_vec(),
     }
 }
 
 fn version() -> ProcessOutput {
-    ProcessOutput {
-        stdout: b"@jirutka/ajv-cli 6.0.0\n".to_vec(),
-        ..output(0, "")
-    }
+    output(Some(0), "keep-witness-schema 1 (ajv 8.20.0)\n", "")
 }
 
-fn all_valid() -> ProcessOutput {
-    let lines = ACCEPTED.map(|path| format!("{path} valid\n")).concat();
-    output(0, &lines)
+fn line(path: &str, valid: bool) -> String {
+    format!("{{\"path\":\"{path}\",\"valid\":{valid}}}\n")
 }
 
-fn invalid(path: &str) -> ProcessOutput {
-    output(1, &format!("{path} invalid\n"))
-}
-
-/// The outputs of a run in which every fixture is judged as listed.
-fn as_listed() -> VecDeque<ProcessOutput> {
-    [version(), all_valid()]
+/// The report of a run in which every fixture is judged as listed.
+fn listed_report() -> Vec<String> {
+    ACCEPTED
+        .map(|path| line(path, true))
         .into_iter()
-        .chain(REJECTED.map(invalid))
+        .chain(REJECTED.map(|path| line(path, false)))
         .collect()
 }
 
-/// [`as_listed`] with the output at `index` replaced.
-fn as_listed_except(index: usize, replacement: ProcessOutput) -> VecDeque<ProcessOutput> {
-    let mut outputs = as_listed();
-    if let Some(slot) = outputs.get_mut(index) {
-        *slot = replacement;
-    }
-    outputs
-}
-
-fn run(outputs: VecDeque<ProcessOutput>) -> (Result<(), DocumentationError>, Vec<Vec<String>>) {
+fn run(outputs: [ProcessOutput; 2]) -> (Result<(), DocumentationError>, Vec<Vec<String>>) {
     let mut runner = ScriptedRunner {
         calls: Vec::new(),
-        outputs,
+        outputs: outputs.into(),
     };
     let result = super::check(&mut runner);
     (result, runner.calls)
 }
 
+fn validation(
+    code: Option<i32>,
+    report: &[String],
+    stderr: &str,
+) -> Result<(), DocumentationError> {
+    run([version(), output(code, &report.concat(), stderr)]).0
+}
+
+fn report_failure(result: Result<(), DocumentationError>) -> Option<(String, String)> {
+    match result {
+        Err(DocumentationError::WitnessSchema(WitnessSchemaFailure::Report {
+            expected,
+            observed,
+        })) => Some((expected, observed)),
+        _ => None,
+    }
+}
+
 #[test]
-fn every_fixture_judged_as_listed_is_admitted_with_one_run_per_rejection() {
-    let (result, calls) = run(as_listed());
+fn every_fixture_judged_as_listed_is_admitted_in_one_validation_run() {
+    let (result, calls) = run([version(), output(Some(1), &listed_report().concat(), "")]);
     assert!(result.is_ok());
-    assert_eq!(calls.len(), 2 + REJECTED.len());
-    let mut accepted = DocumentationTool::Ajv
-        .check_prefix()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>();
-    accepted.extend(ACCEPTED.map(str::to_owned));
-    assert_eq!(calls.get(1), Some(&accepted));
-    assert_eq!(
-        calls.last().and_then(|call| call.last()),
-        REJECTED.last().map(|path| (*path).to_owned()).as_ref()
+    let mut expected =
+        vec!["docs/formats/architecture-witness/keep.architecture.witness.schema.json".to_owned()];
+    expected.extend(
+        ACCEPTED
+            .iter()
+            .chain(&REJECTED)
+            .map(|path| (*path).to_owned()),
     );
+    assert_eq!(calls, [vec!["--version".to_owned()], expected]);
 }
 
 #[test]
-fn an_accepted_fixture_without_its_valid_line_is_refused_by_name() {
-    let missing = ACCEPTED[4];
-    let lines = ACCEPTED
-        .iter()
-        .filter(|path| **path != missing)
-        .map(|path| format!("{path} valid\n"))
-        .collect::<Vec<_>>()
-        .concat();
-    let (result, _) = run(as_listed_except(1, output(0, &lines)));
+fn an_accepted_fixture_reported_invalid_is_refused_by_name() {
+    let mut report = listed_report();
+    let path = ACCEPTED[4];
+    if let Some(slot) = report.get_mut(4) {
+        *slot = line(path, false);
+    }
+    let result = validation(Some(1), &report, "ajv: /value/zone: must be string\n");
     assert!(matches!(
         result,
-        Err(DocumentationError::SchemaOutcome {
-            path,
+        Err(DocumentationError::WitnessSchema(WitnessSchemaFailure::Outcome {
+            path: refused,
             expected: SchemaVerdict::Accepted,
-            code: Some(0),
-            ..
-        }) if path == missing
+            stderr,
+        })) if refused == path && stderr.contains("must be string")
     ));
 }
 
 #[test]
-fn a_rejected_fixture_the_validator_accepts_is_refused_by_name() {
-    let accepted = output(0, &format!("{} valid\n", REJECTED[0]));
-    let (result, _) = run(as_listed_except(2, accepted));
+fn a_rejected_fixture_reported_valid_is_refused_by_name() {
+    let mut report = listed_report();
+    if let Some(slot) = report.get_mut(ACCEPTED.len()) {
+        *slot = line(REJECTED[0], true);
+    }
+    let result = validation(Some(1), &report, "");
     assert!(matches!(
         result,
-        Err(DocumentationError::SchemaOutcome {
+        Err(DocumentationError::WitnessSchema(WitnessSchemaFailure::Outcome {
             path,
             expected: SchemaVerdict::Rejected,
-            code: Some(0),
             ..
-        }) if path == REJECTED[0]
+        })) if path == REJECTED[0]
     ));
 }
 
-/// A schema that fails to compile also exits with code 1, without the
-/// fixture's `invalid` line; that is not a rejection.
+/// A schema that does not compile judges no fixture, so it can never stand
+/// in for the rejections the listed fixtures expect.
 #[test]
-fn a_validator_failure_without_an_invalid_line_is_not_a_rejection() {
-    let failure = output(1, "ajv: schema.json: strict mode: unknown keyword\n");
-    let (result, _) = run(as_listed_except(2, failure));
+fn a_schema_that_fails_to_compile_is_not_a_rejection() {
+    let stderr = "strict mode: required property \"t\" is not defined\n";
+    let result = validation(Some(2), &[], stderr);
     assert!(matches!(
         result,
-        Err(DocumentationError::SchemaOutcome {
-            expected: SchemaVerdict::Rejected,
-            code: Some(1),
+        Err(DocumentationError::WitnessSchema(WitnessSchemaFailure::Compilation {
+            stderr: observed,
+        })) if observed == stderr
+    ));
+}
+
+/// The adapter stops at the first fixture it cannot read; the fixtures it
+/// judged before do not make the run a rejection.
+#[test]
+fn a_missing_fixture_is_an_infrastructure_failure() {
+    let report = listed_report();
+    let judged = report.get(..ACCEPTED.len() + 1).unwrap_or_default();
+    let stderr = "keep-witness-schema: ENOENT: no such file or directory\n";
+    let result = validation(Some(3), judged, stderr);
+    assert!(matches!(
+        result,
+        Err(DocumentationError::WitnessSchema(
+            WitnessSchemaFailure::Infrastructure { code: Some(3), .. }
+        ))
+    ));
+}
+
+#[test]
+fn an_unlisted_exit_code_or_a_signal_is_an_infrastructure_failure() {
+    for code in [Some(4), Some(127), None] {
+        let result = validation(code, &listed_report(), "");
+        assert!(
+            matches!(
+                result,
+                Err(DocumentationError::WitnessSchema(WitnessSchemaFailure::Infrastructure {
+                    code: observed,
+                    ..
+                })) if observed == code
+            ),
+            "{code:?} is an infrastructure failure"
+        );
+    }
+}
+
+#[test]
+fn an_exit_code_that_disagrees_with_the_report_is_refused() {
+    let all_valid = ACCEPTED
+        .iter()
+        .chain(&REJECTED)
+        .map(|path| line(path, true))
+        .collect::<Vec<_>>();
+    for (code, report) in [(Some(0), listed_report()), (Some(1), all_valid)] {
+        let failure = report_failure(validation(code, &report, ""));
+        assert!(failure.is_some(), "exit {code:?} disagrees with its report");
+    }
+}
+
+#[test]
+fn a_report_that_omits_or_reorders_a_fixture_is_refused() {
+    let listed = listed_report();
+    let mut omitted = listed.clone();
+    omitted.pop();
+    let mut reordered = listed.clone();
+    reordered.swap(0, 1);
+    let mut extended = listed;
+    extended.push(line(ACCEPTED[0], true));
+    for report in [omitted, reordered, extended] {
+        assert!(report_failure(validation(Some(1), &report, "")).is_some());
+    }
+}
+
+#[test]
+fn a_report_line_outside_the_narrow_form_is_refused_with_the_line() {
+    let widened = format!(
+        "{{\"path\":\"{}\",\"valid\":true,\"errors\":[]}}\n",
+        ACCEPTED[0]
+    );
+    let spaced = format!("{{\"path\": \"{}\", \"valid\": true}}\n", ACCEPTED[0]);
+    for replacement in [widened, spaced] {
+        let mut report = listed_report();
+        if let Some(slot) = report.first_mut() {
+            slot.clone_from(&replacement);
+        }
+        let failure = report_failure(validation(Some(1), &report, ""));
+        assert_eq!(
+            failure.map(|(_, observed)| observed),
+            Some(replacement.trim_end().to_owned())
+        );
+    }
+}
+
+#[test]
+fn an_unreviewed_adapter_version_stops_before_validation() {
+    let unreviewed = output(Some(0), "keep-witness-schema 1 (ajv 8.17.1)\n", "");
+    let (result, calls) = run([unreviewed, output(Some(1), &listed_report().concat(), "")]);
+    assert!(matches!(
+        result,
+        Err(DocumentationError::VersionMismatch {
+            program: "keep-witness-schema",
             ..
         })
     ));
+    assert_eq!(calls.len(), 1);
 }
 
+/// The report is matched byte for byte against lines built from the listed
+/// paths, which is sound only while no listed path needs JSON escaping.
 #[test]
-fn an_unreviewed_validator_version_stops_before_validation() {
-    let unreviewed = ProcessOutput {
-        stdout: b"ajv-cli 5.0.0\n".to_vec(),
-        ..output(0, "")
-    };
-    let (result, calls) = run(as_listed_except(0, unreviewed));
-    assert!(matches!(
-        result,
-        Err(DocumentationError::VersionMismatch { program: "ajv", .. })
-    ));
-    assert_eq!(calls.len(), 1);
+fn every_listed_fixture_path_is_reported_without_json_escaping() {
+    for path in ACCEPTED.iter().chain(&REJECTED) {
+        assert!(
+            path.bytes().all(|byte| byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || b"/._-".contains(&byte)),
+            "{path} needs no escaping"
+        );
+    }
 }
 
 /// Every committed schema fixture is validated, and every listed fixture

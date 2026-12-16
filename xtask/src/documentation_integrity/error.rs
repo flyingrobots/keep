@@ -1,6 +1,7 @@
 //! This module owns typed documentation-integrity failures.
 
 mod display;
+mod witness_schema;
 
 use std::error::Error;
 use std::fmt;
@@ -11,14 +12,7 @@ use std::string::FromUtf8Error;
 use crate::bounded_process::ProcessError;
 use crate::git_inventory::GitInventoryError;
 
-/// The outcome a witness schema fixture is listed with.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum SchemaVerdict {
-    /// The validator must report the fixture valid.
-    Accepted,
-    /// The validator must report the fixture invalid, and nothing else.
-    Rejected,
-}
+pub(crate) use witness_schema::{SchemaVerdict, WitnessSchemaFailure};
 
 pub(crate) enum DocumentationError {
     CheckFailures {
@@ -129,17 +123,6 @@ pub(crate) enum DocumentationError {
         expected: &'static str,
         observed: Option<String>,
     },
-    /// A witness schema fixture the validator did not judge as listed.
-    SchemaOutcome {
-        /// The repository-relative fixture path.
-        path: &'static str,
-        /// The listed outcome.
-        expected: SchemaVerdict,
-        /// The validator's exit code, absent when a signal ended it.
-        code: Option<i32>,
-        /// The validator's diagnostics.
-        stderr: String,
-    },
     /// A filesystem operation could not construct or remove a tool-input snapshot.
     Snapshot {
         /// Snapshot operation that could not complete.
@@ -168,6 +151,8 @@ pub(crate) enum DocumentationError {
         install_version: &'static str,
         source: ProcessError,
     },
+    /// The witness schema validation failed; see [`WitnessSchemaFailure`].
+    WitnessSchema(WitnessSchemaFailure),
 }
 
 impl fmt::Debug for DocumentationError {
@@ -214,7 +199,7 @@ impl Error for DocumentationError {
             | Self::RepositoryContractAt { .. }
             | Self::RepositoryRootChanged(_)
             | Self::RepositoryValue { .. }
-            | Self::SchemaOutcome { .. }
+            | Self::WitnessSchema(_)
             | Self::ToolFailed { .. }
             | Self::VersionMismatch { .. } => None,
         }

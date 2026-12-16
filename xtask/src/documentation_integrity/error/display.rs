@@ -10,7 +10,7 @@ mod refusal;
 mod schema;
 
 use refusal::{refusal_fixture, refusal_mismatch};
-use schema::schema_outcome;
+use schema::schema_failure;
 
 #[derive(Clone, Copy)]
 enum SourcePathDiagnostic {
@@ -77,7 +77,7 @@ impl fmt::Display for DocumentationError {
             Self::RepositoryRootInspect { path, .. } => {
                 repository_root(formatter, RepositoryRootDiagnostic::Inspect, path)
             }
-            error @ Self::SchemaOutcome { .. } => schema_outcome(formatter, error),
+            Self::WitnessSchema(failure) => schema_failure(formatter, failure),
             Self::Snapshot { action, .. } => {
                 write!(formatter, "cannot {action}")
             }

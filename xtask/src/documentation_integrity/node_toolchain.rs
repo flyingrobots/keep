@@ -11,12 +11,12 @@ use super::repository_text::{self, RepositoryText};
 
 const INSTALLER_PATH: &str = "scripts/install_documentation_tools.sh";
 const INSTALLER_DIGEST: [u8; 32] = [
-    0x12, 0xfb, 0x82, 0xcd, 0xdb, 0x65, 0x52, 0xe5, 0xae, 0xdb, 0x14, 0x54, 0x83, 0xf4, 0x8a, 0x8a,
-    0x8b, 0x35, 0x54, 0xea, 0x2a, 0x90, 0xeb, 0xd4, 0x82, 0xd7, 0x4a, 0x61, 0x1f, 0xf6, 0xd3, 0xfd,
+    0xbd, 0xcf, 0xf6, 0x0a, 0xe1, 0xfc, 0xb1, 0xa1, 0x92, 0x1a, 0x46, 0xb1, 0x85, 0x4b, 0x32, 0x31,
+    0x8a, 0x75, 0x76, 0x63, 0x9f, 0x41, 0xbc, 0x63, 0x4e, 0xbd, 0x23, 0x5b, 0xc3, 0x27, 0xdc, 0xfe,
 ];
 const LOCK_DIGEST: [u8; 32] = [
-    0xd1, 0x06, 0x43, 0xb7, 0x96, 0xe3, 0x53, 0x81, 0x7e, 0x10, 0xdf, 0x25, 0xde, 0xae, 0xfb, 0x73,
-    0x1a, 0x77, 0x8f, 0x75, 0xf8, 0x8a, 0xe8, 0x10, 0x9a, 0x60, 0x4c, 0xf7, 0x45, 0x6c, 0xea, 0x53,
+    0xc1, 0x34, 0x60, 0x64, 0x54, 0xa9, 0xa7, 0xab, 0xc5, 0x04, 0x64, 0x43, 0xe8, 0xfc, 0x00, 0x24,
+    0x94, 0xfd, 0x1a, 0x83, 0x62, 0x61, 0x73, 0x03, 0x38, 0x64, 0x11, 0x7b, 0xe7, 0x96, 0x0e, 0x5c,
 ];
 const LOCK_PATH: &str = "scripts/documentation-tools/package-lock.json";
 const MANIFEST_PATH: &str = "scripts/documentation-tools/package.json";
@@ -44,13 +44,12 @@ fn admit(manifest: &str, lock: &str, installer: &str) -> Result<(), Documentatio
 }
 
 /// The direct dependencies the manifest pins, each with its exact version.
-const DIRECT_DEPENDENCIES: [(&str, &str, &str); 3] = [
+const DIRECT_DEPENDENCIES: [(&str, &str, &str); 2] = [
     (
         "markdownlint-cli2",
         "dependencies.markdownlint-cli2",
         "0.24.2",
     ),
-    ("@jirutka/ajv-cli", "dependencies.@jirutka/ajv-cli", "6.0.0"),
     ("ajv", "dependencies.ajv", "8.20.0"),
 ];
 
@@ -84,18 +83,12 @@ type LockValue = (
     &'static str,
 );
 
-const LOCK_VALUES: [LockValue; 8] = [
+const LOCK_VALUES: [LockValue; 6] = [
     (
         "",
         &["dependencies", "markdownlint-cli2"],
         "packages[\"\"].dependencies.markdownlint-cli2",
         "0.24.2",
-    ),
-    (
-        "",
-        &["dependencies", "@jirutka/ajv-cli"],
-        "packages[\"\"].dependencies.@jirutka/ajv-cli",
-        "6.0.0",
     ),
     (
         "",
@@ -122,12 +115,6 @@ const LOCK_VALUES: [LockValue; 8] = [
         "15.0.3",
     ),
     (
-        "node_modules/@jirutka/ajv-cli",
-        &["version"],
-        "packages[\"node_modules/@jirutka/ajv-cli\"].version",
-        "6.0.0",
-    ),
-    (
         "node_modules/ajv",
         &["version"],
         "packages[\"node_modules/ajv\"].version",
@@ -135,8 +122,9 @@ const LOCK_VALUES: [LockValue; 8] = [
     ),
 ];
 
-/// A copy of `ajv` nested under the command line would bypass the pin.
-const NESTED_AJV: &str = "node_modules/@jirutka/ajv-cli/node_modules/ajv";
+/// The one `ajv` the lock may hold. A second copy, nested anywhere, could be
+/// the one Node resolves, which would bypass the pin.
+const PINNED_AJV: &str = "node_modules/ajv";
 
 fn admit_lock(lock: &Value) -> Result<(), DocumentationError> {
     if lock.get("lockfileVersion").and_then(Value::as_u64) != Some(3) {
@@ -151,14 +139,22 @@ fn admit_lock(lock: &Value) -> Result<(), DocumentationError> {
     for (package, fields, field, expected) in LOCK_VALUES {
         require_package_value(packages, package, fields, field, expected)?;
     }
-    if packages.contains_key(NESTED_AJV) {
-        return Err(contract(
-            LOCK_PATH,
-            "the ajv command line resolves the pinned top-level ajv",
-        ));
-    }
+    require_one_ajv(packages)?;
     require_provenance(packages)?;
     Ok(())
+}
+
+fn require_one_ajv(packages: &Map<String, Value>) -> Result<(), DocumentationError> {
+    let duplicate = packages
+        .keys()
+        .find(|path| path.as_str() != PINNED_AJV && path.ends_with("/node_modules/ajv"));
+    duplicate.map_or(Ok(()), |path| {
+        Err(DocumentationError::RepositoryContractAt {
+            path: LOCK_PATH,
+            subject: path.clone(),
+            requirement: "the lock holds one ajv, the pinned top-level copy",
+        })
+    })
 }
 
 fn admit_installer(installer: &str) -> Result<(), DocumentationError> {
