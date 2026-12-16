@@ -121,7 +121,7 @@ fn a_corrupt_selected_chunk_refuses_a_range_before_output() -> Result<(), Box<dy
     Ok(())
 }
 
-fn record_checksum(covered: &[u8]) -> Result<[u8; 32], Box<dyn Error>> {
+pub(super) fn record_checksum(covered: &[u8]) -> Result<[u8; 32], Box<dyn Error>> {
     let mut oracle = blake3::Hasher::new();
     oracle.update(b"KEEP:SEG:RECORD:SUM\0");
     oracle.update(&1_u16.to_be_bytes());

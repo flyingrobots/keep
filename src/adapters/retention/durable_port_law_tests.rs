@@ -11,13 +11,13 @@ use std::error::Error;
 use super::filesystem_retention_test_fixture::{
     ROOT_HEX, fixture, initial_preparation, open_authority,
 };
-use crate::store::port_laws::{
+use crate::store::read_laws::{
     RefusalOracle, absence_refuses, ranges_exactly, reconstructs_exactly,
 };
 use crate::{
-    AdmittedRetentionRoot, BlobHasher, CatalogRestartByteLimit, CatalogRestartPolicy,
-    DurableReadError, DurableSnapshot, LayoutEntryLimit, RangePlanError, RangeReadError,
-    ReaderAttemptLimit, SegmentReadPolicy, SegmentRecordLimit, StoreExpectation,
+    AdmittedRetentionRoot, BlobHasher, ByteLength, ByteOffset, ByteRange, CatalogRestartByteLimit,
+    CatalogRestartPolicy, DurableReadError, DurableSnapshot, LayoutEntryLimit, RangePlanError,
+    RangeReadError, ReaderAttemptLimit, SegmentReadPolicy, SegmentRecordLimit, StoreExpectation,
     execute_retention_publication,
 };
 
@@ -58,7 +58,11 @@ fn a_durable_snapshot_satisfies_the_generic_read_laws_through_the_port()
         &DURABLE_ORACLE,
         anchor.blob_id(),
         &[0],
-        &[(0, 1), (0, 0), (1, 0)],
+        &[
+            ByteRange::new(ByteOffset::new(0), ByteLength::new(1))?,
+            ByteRange::new(ByteOffset::new(0), ByteLength::new(0))?,
+            ByteRange::new(ByteOffset::new(1), ByteLength::new(0))?,
+        ],
     )?;
     absence_refuses(&snapshot, &DURABLE_ORACLE, BlobHasher::new().finish())?;
     Ok(())

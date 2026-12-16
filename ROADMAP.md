@@ -112,7 +112,7 @@ names; use those in code, tests, and commits.
 - [ ] [F-18 Retention publication](#f-18-retention-publication) — Partial (bounded recovery and the `KEEP-CRASH-036`–`052` matrix via #99; orphan disposition, T-22.5, is not on `main`; incomplete-stage disposition deferred to #155)
 - [x] [F-19 Reader fence and immutable version-2 snapshots](#f-19-reader-fence-and-immutable-version-2-snapshots) — Done (#99; process-death evidence via #160 and #175)
 - [x] [F-20 Model-based retention transition evidence](#f-20-model-based-retention-transition-evidence) — Done (#99; release and restore model via #159)
-- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; corruption ledgers, T-21.2, and durable receipts, T-21.3, are not on `main`)
+- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; the Worldline `keep.verification.precise-refusal/v1` capability is `required` via #361 for its four refusal classes; per-field corruption ledgers, T-21.2 (#115), and durable receipts, T-21.3, are not on `main`)
 - [ ] [F-22 Garbage collection, compaction, and recovery dispositions](#f-22-garbage-collection-compaction-and-recovery-dispositions) — Planned (#21; codecs, planner, disposition, retirement, and compaction exist only on the archived #107 branch)
 - [ ] [F-23 Durable authenticated reads and refusal receipts](#f-23-durable-authenticated-reads-and-refusal-receipts) — Partial (#109; `DurableStore` reads via #164; durable refusal receipts, T-21.3, are not on `main`)
 - [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; not on `main`; port and pipeline salvage in progress)
@@ -147,7 +147,7 @@ names; use those in code, tests, and commits.
 
 - [ ] [F-39 Compression representation codec](#f-39-compression-representation-codec) — Proposed
 - [ ] [F-40 Additional chunking profiles and hierarchical layouts](#f-40-additional-chunking-profiles-and-hierarchical-layouts) — Proposed
-- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted, its ledger row owed
+- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted
 - [ ] [F-42 Operator surfaces](#f-42-operator-surfaces) — Proposed (CLI and MCP adapters)
 - [ ] [F-43 Public release and API stability](#f-43-public-release-and-api-stability) — Proposed
 - [ ] [F-44 Multi-writer, replication, and remote tiers](#f-44-multi-writer-replication-and-remote-tiers) — Out of scope
@@ -973,7 +973,10 @@ clocks, paths, environment, and caller identity out of the core.
 
 **Status:** Partial (#20, P1, M4). The report types and durable
 subject-specific depths (T-21.1; `KEEP-VERIFY-006`) are on `main`
-through #165 (#114). The permanent corruption ledgers (T-21.2) and durable
+through #165 (#114). The Worldline capability `keep.verification.precise-refusal/v1` is
+`required` on `main` through #361 for the four refusal classes (`Corrupt`,
+`Missing`, `Unsupported`, `Ambiguous`) over the Worldline store. The
+per-field corruption ledgers (T-21.2, #115) and durable
 receipts (T-21.3; `KEEP-VERIFY-007`) exist only on the archived #107
 branch. `SnapshotBinding` refuses as unsupported until its separate
 protocol exists. The most-cited open blocker: F-22,
@@ -1038,16 +1041,17 @@ quarantines, or rewrites physical state.
   - **Dependencies:** none for the reference store; F-19 for
     snapshot-bound depths.
 - [ ] T-21.2 Permanent corruption matrix over every durable structural
-  field — Planned on `main`, where the Worldline capability
-  `keep.verification.precise-refusal/v1` is still `declared-future`. The
-  following exists only on the archived #107 branch
+  field — Planned on `main`. The Worldline capability
+  `keep.verification.precise-refusal/v1` is `required` from #361 for its
+  four refusal classes over the Worldline store; this box stays open until
+  the per-field ledgers are asserted through reports (#115). The
+  per-field ledgers exist only on the archived #107 branch
   (`feature/roadmap-m4-tasks` at `57b6c37`; salvage tracked in the #107 salvage ledger):
   `conformance/segment-store/v1/mutations.tsv` (105 rows) and
   `v2/mutations.tsv` (150 rows) with exact first refusal, verification
   stage, and requirement per row; `tests/segment_store_mutations.rs`
   reproduces every row through the public decoders; `cargo xtask
-  conformance-check` admits the ledgers' shape; the Worldline capability
-  `keep.verification.precise-refusal/v1` is `required`. Depth is asserted
+  conformance-check` admits the ledgers' shape. Depth is asserted
   as the ledger stage (`framing`/`checksum` are `VerificationDepth::Framing`
   and `::Checksum`; `identity` and `binding` are content identity and
   cross-record contradiction) because no durable `VerificationReport`
@@ -2287,20 +2291,15 @@ plan or needs bounded plan streaming.
 ### F-41 Platform adapters beyond Linux ext4
 
 **Status:** In progress. `recovery.md` defers Windows "until an adapter and
-crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1,
-whose ledger row is still owed); the crash matrix does not simulate power loss.
+crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1); the crash matrix does not simulate power loss.
 
-- [ ] T-41.1 macOS APFS production admission — admission shipped in #216,
+- [x] T-41.1 macOS APFS production admission — admission shipped in #216,
   and the single-format store paths (#198) run on it: default and
   case-sensitive APFS admit, with evidence in the
   [platform adapter evidence record](docs/testing-evidence/filesystem-platform-adapters.md)
   and the `Native macOS storage` CI job, which runs the complete
-  process-death crash matrix natively. Still owed: no requirement ledger
-  names macOS. The original criterion asked for a macOS row under
-  `KEEP-RECOVERY-003`, which #198 retired; the
-  [retirement ledger](docs/formats/store/retired-identifiers.md) moves that
-  profile obligation to single-format admission, where no live row cites
-  macOS evidence yet.
+  process-death crash matrix natively. The ledger row is [`KEEP-PLATFORM-001`](docs/formats/store/requirements.md#platform-admission), which carries the platform obligation of `KEEP-RECOVERY-003` (retired by #198; see the
+  [retirement ledger](docs/formats/store/retired-identifiers.md)) and states what hosted macOS does not run.
   - **Requirements:** a platform profile that probes APFS for the same
     capabilities (atomic no-clobber link, atomic same-filesystem
     replacement, durable `fsync` semantics including `F_FULLFSYNC`,

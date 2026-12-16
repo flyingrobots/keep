@@ -20,7 +20,7 @@ Read:
 
 Record your decision before implementing a change to one of those
 boundaries: as that concept's colocated `rationale.md` when the decision is
-scoped to one format, invariant, or architecture page, or as a slugged ADR
+scoped to one format, invariant, or architecture page, or as a numbered ADR with a descriptive slug
 under `docs/adr/` when it cuts across subsystems. State the decision, the
 alternatives rejected, and why.
 
@@ -66,7 +66,7 @@ cargo clippy --workspace --all-targets --no-default-features --locked -- -D warn
 cargo test --workspace --all-features --locked
 cargo test --workspace --all-features --release --locked
 cargo test --workspace --doc --locked
-cargo deny check
+cargo deny --workspace check
 cargo audit
 ```
 
