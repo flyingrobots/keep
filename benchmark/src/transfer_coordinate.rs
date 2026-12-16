@@ -12,6 +12,14 @@ pub enum TransferOperation {
 }
 
 impl TransferOperation {
+    /// Admits a record name.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::ReadToWrite, Self::CopyToWrite]
+            .into_iter()
+            .find(|operation| operation.name() == name)
+    }
+
     /// The stable record name.
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -34,6 +42,14 @@ pub enum TransferPath {
 }
 
 impl TransferPath {
+    /// Admits a record name.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Pipeline, Self::CopyLoop]
+            .into_iter()
+            .find(|path| path.name() == name)
+    }
+
     /// The stable record name.
     #[must_use]
     pub const fn name(self) -> &'static str {

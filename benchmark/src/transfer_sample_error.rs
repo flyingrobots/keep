@@ -10,7 +10,7 @@ use keep::{
     WriteSinkError,
 };
 
-use crate::MeasurementError;
+use crate::{MeasurementError, TransferSampleDefect};
 
 /// Failure to collect or write sampled transfer evidence.
 #[derive(Debug)]
@@ -123,6 +123,23 @@ pub enum TransferSampleError {
         /// Original failure.
         source: io::Error,
     },
+    /// Reading recorded samples failed.
+    Input {
+        /// Original failure.
+        source: io::Error,
+    },
+    /// A recorded sample file exceeds the bound admission reads.
+    InputTooLarge {
+        /// Largest admitted byte count.
+        limit: u64,
+    },
+    /// A recorded sample file is not a valid run record.
+    MalformedSamples {
+        /// One-based line number of the defect.
+        line: usize,
+        /// What is wrong with that line.
+        kind: TransferSampleDefect,
+    },
 }
 
 impl fmt::Display for TransferSampleError {
@@ -179,6 +196,13 @@ impl fmt::Display for TransferSampleError {
             Self::EmptyDistribution => formatter.write_str("a workload has no samples"),
             Self::Percentile { .. } => formatter.write_str("percentile arithmetic refused"),
             Self::Output { .. } => formatter.write_str("writing sample evidence failed"),
+            Self::Input { .. } => formatter.write_str("reading recorded samples failed"),
+            Self::InputTooLarge { limit } => {
+                write!(formatter, "recorded samples exceed {limit} bytes")
+            }
+            Self::MalformedSamples { line, kind } => {
+                write!(formatter, "recorded samples line {line}: {kind}")
+            }
         }
     }
 }
@@ -194,7 +218,8 @@ impl Error for TransferSampleError {
             Self::Reconstruction { source, .. } => Some(source),
             Self::CopyLoopWrite { source, .. }
             | Self::CpuClock { source, .. }
-            | Self::Output { source } => Some(source),
+            | Self::Output { source }
+            | Self::Input { source } => Some(source),
             Self::Percentile { source } => Some(source),
             Self::InvalidSampleCount { .. }
             | Self::InvalidWarmupCount { .. }
@@ -202,7 +227,9 @@ impl Error for TransferSampleError {
             | Self::InputLength { .. }
             | Self::WrongLength { .. }
             | Self::WrongIdentity { .. }
-            | Self::EmptyDistribution => None,
+            | Self::EmptyDistribution
+            | Self::InputTooLarge { .. }
+            | Self::MalformedSamples { .. } => None,
         }
     }
 }

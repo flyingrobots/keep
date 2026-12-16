@@ -9,15 +9,15 @@
 //! process's CPU time over the same interval. Neither is labelled as the
 //! other.
 
-use std::io::Write;
+use std::io::{BufRead, Write};
 
 use crate::transfer_distribution::Distribution;
 use crate::transfer_sample::{INPUT_LENGTHS, OPERATIONS, TransferSample, collect};
+use crate::transfer_sample_ingress::{SAMPLE_HEADER, read};
 use crate::{
     TransferOperation, TransferPath, TransferRunOrder, TransferSampleError, TransferSampleSettings,
 };
 
-const SAMPLE_HEADER: &str = "order\tinput_bytes\toperation\tpath\tpair\telapsed_ns\tprocess_cpu_ns";
 const SUMMARY_HEADER: &str =
     "order\tinput_bytes\toperation\tpath\tclock\tsamples\tp50_ns\tp90_ns\tp99_ns\tmax_ns";
 const PATHS: [TransferPath; 2] = [TransferPath::Pipeline, TransferPath::CopyLoop];
@@ -81,10 +81,52 @@ impl TransferSampleRecord {
     /// the writer fails.
     pub fn write_summary(&self, output: &mut impl Write) -> Result<(), TransferSampleError> {
         writeln!(output, "{SUMMARY_HEADER}").map_err(output_error)?;
+        self.write_summary_rows(output, "")
+    }
+
+    /// Admits one run's recorded `samples.tsv`.
+    ///
+    /// Reads the whole file into memory, up to a 64 MiB bound.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransferSampleError::MalformedSamples`] for the first line
+    /// that is not a valid sample record, [`TransferSampleError::Input`] when
+    /// reading fails, and [`TransferSampleError::InputTooLarge`] beyond the
+    /// bound.
+    pub fn read_samples(input: impl BufRead) -> Result<Self, TransferSampleError> {
+        let (order, samples) = read(input)?;
+        Ok(Self { order, samples })
+    }
+
+    /// Writes several runs' summaries as one table: a leading `run` column
+    /// numbers the runs from 1 in the order given, after one header line.
+    /// This is the `summary-all.tsv` the five-run script writes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::write_summary`].
+    pub fn write_summary_table(
+        runs: &[Self],
+        output: &mut impl Write,
+    ) -> Result<(), TransferSampleError> {
+        writeln!(output, "run\t{SUMMARY_HEADER}").map_err(output_error)?;
+        for (index, run) in runs.iter().enumerate() {
+            let number = index.saturating_add(1);
+            run.write_summary_rows(output, &format!("{number}\t"))?;
+        }
+        Ok(())
+    }
+
+    fn write_summary_rows(
+        &self,
+        output: &mut impl Write,
+        run: &str,
+    ) -> Result<(), TransferSampleError> {
         for length in INPUT_LENGTHS {
             for operation in OPERATIONS {
                 for path in PATHS {
-                    self.write_workload(output, length, operation, path)?;
+                    self.write_workload(output, run, (length, operation, path))?;
                 }
             }
         }
@@ -94,9 +136,8 @@ impl TransferSampleRecord {
     fn write_workload(
         &self,
         output: &mut impl Write,
-        length: usize,
-        operation: TransferOperation,
-        path: TransferPath,
+        run: &str,
+        (length, operation, path): (usize, TransferOperation, TransferPath),
     ) -> Result<(), TransferSampleError> {
         let selected = || {
             self.samples.iter().filter(move |sample| {
@@ -106,7 +147,7 @@ impl TransferSampleRecord {
         let mut elapsed: Vec<u128> = selected().map(|sample| sample.elapsed_ns).collect();
         let mut cpu: Vec<u128> = selected().map(|sample| sample.process_cpu_ns).collect();
         let prefix = format!(
-            "{}\t{length}\t{}\t{}",
+            "{run}{}\t{length}\t{}\t{}",
             self.order.name(),
             operation.name(),
             path.name()

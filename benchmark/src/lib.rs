@@ -143,7 +143,13 @@ mod transfer_record;
     reason = "the sample record delegates scheduling and clocks here"
 )]
 mod transfer_sample;
+mod transfer_sample_defect;
 mod transfer_sample_error;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the sample record admits recorded runs through this module"
+)]
+mod transfer_sample_ingress;
 
 pub use corpus::BenchmarkCorpus;
 pub use corpus_error::CorpusError;
@@ -159,4 +165,5 @@ pub use scenario_error::ScenarioError;
 pub use transfer_coordinate::{TransferOperation, TransferPath, TransferRunOrder};
 pub use transfer_record::TransferSampleRecord;
 pub use transfer_sample::TransferSampleSettings;
+pub use transfer_sample_defect::TransferSampleDefect;
 pub use transfer_sample_error::TransferSampleError;
