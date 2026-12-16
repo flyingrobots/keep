@@ -1,0 +1,19 @@
+[package]
+name = "working-memory-meter"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+license = "Apache-2.0"
+publish = false
+description = "Dev-only survival-filtered working-memory meter for Keep's allocation laws"
+
+# No runtime dependencies: the meter is the standard library's `System`
+# allocator plus a fixed-capacity event log.
+
+[dev-dependencies]
+# The cross-check binary compares the meter's live high water with this
+# counter's `bytes_max` for one workload. Already admitted for `keep`.
+allocation-counter = { version = "=0.8.1", default-features = false }
+
+[lints]
+workspace = true

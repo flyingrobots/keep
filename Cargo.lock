@@ -734,6 +734,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "working-memory-meter"
+version = "0.0.0"
+dependencies = [
+ "allocation-counter",
+]
+
+[[package]]
 name = "xtask"
 version = "0.0.0"
 dependencies = [

@@ -45,7 +45,7 @@ name = "transfer_pipeline"
 harness = false
 
 [workspace]
-members = [".", "benchmark", "repository-process-spawn", "xtask"]
+members = [".", "benchmark", "repository-process-spawn", "working-memory-meter", "xtask"]
 resolver = "3"
 
 [lints]
