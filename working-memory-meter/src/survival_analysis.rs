@@ -173,3 +173,59 @@ fn subtract(total: usize, size: usize) -> Result<usize, MeterRefusal> {
         .checked_sub(size)
         .ok_or(MeterRefusal::ByteCountOverflow)
 }
+
+/// Refusal laws over synthetic logs. A correct allocator client cannot
+/// produce these histories on demand, so they are staged as events.
+/// Oracle: `README.md`, invariant 5 (class 1).
+#[cfg(test)]
+mod tests {
+    use super::analyse;
+    use crate::allocation_event::AllocationEvent::{Allocated, Freed};
+    use crate::{MeterRefusal, PhaseLabel};
+
+    const LABELS: [PhaseLabel; 1] = [PhaseLabel::new("synthetic")];
+
+    #[test]
+    fn a_free_whose_size_differs_from_its_allocation_refuses() {
+        let log = [
+            Allocated {
+                address: 0x1000,
+                size: 64,
+            },
+            Freed {
+                address: 0x1000,
+                size: 96,
+            },
+        ];
+
+        assert_eq!(
+            analyse(&log, &LABELS),
+            Err(MeterRefusal::InconsistentFree {
+                event: 1,
+                allocated: 64,
+                freed: 96,
+            })
+        );
+    }
+
+    #[test]
+    fn an_address_reused_while_still_live_in_the_log_refuses() {
+        // The first block was freed on a thread the meter does not record,
+        // and the allocator handed its address out again.
+        let log = [
+            Allocated {
+                address: 0x2000,
+                size: 64,
+            },
+            Allocated {
+                address: 0x2000,
+                size: 32,
+            },
+        ];
+
+        assert_eq!(
+            analyse(&log, &LABELS),
+            Err(MeterRefusal::UnrecordedFree { event: 1 })
+        );
+    }
+}

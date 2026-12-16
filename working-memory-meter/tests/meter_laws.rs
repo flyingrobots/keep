@@ -30,6 +30,25 @@ fn block(size: usize) -> Vec<u8> {
 }
 
 #[test]
+fn zeroed_block_counts_while_live_and_its_free_is_credited() -> Result<(), MeterRefusal> {
+    const ZEROED: usize = 32_768;
+    const RETAINED: usize = 1_024;
+
+    // `vec![0; n]` allocates through `GlobalAlloc::alloc_zeroed`.
+    let measured = measure(capacity()?, OPERATION, |_| {
+        drop(black_box(vec![0_u8; ZEROED]));
+        black_box(vec![0_u8; RETAINED])
+    })?;
+
+    let report = measured.report();
+    assert_eq!(report.working_high_water(), ZEROED);
+    assert_eq!(report.composition(), [ZEROED]);
+    assert_eq!(report.retained(), RETAINED);
+    assert_eq!(report.preexisting_freed(), 0);
+    Ok(())
+}
+
+#[test]
 fn early_freed_block_counts_in_full_while_live() -> Result<(), MeterRefusal> {
     const EARLY: usize = 65_536;
     const RETAINED: usize = 4_096;

@@ -129,3 +129,37 @@ impl Drop for Publication<'_> {
         CAPACITY.store(0, Ordering::Release);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    use std::sync::atomic::Ordering;
+
+    use super::{BASE, Publication, RECORDING, Slot};
+
+    /// Oracle: `README.md`, invariant 3 (class 1). After an operation
+    /// unwinds out of a publication, this thread no longer records and the
+    /// log is unpublished, so nothing can write into the freed slots.
+    #[test]
+    fn an_unwinding_operation_stops_recording_and_unpublishes_the_log() {
+        let slots = [Slot::empty(), Slot::empty(), Slot::empty(), Slot::empty()];
+
+        let unwound = catch_unwind(AssertUnwindSafe(|| {
+            let publication = Publication::new(&slots);
+            // `resume_unwind` unwinds without running the panic hook.
+            publication.record(|| resume_unwind(Box::new("operation unwound")));
+        }));
+
+        let recording = RECORDING.try_with(Cell::get);
+        let published = !BASE.load(Ordering::Acquire).is_null();
+        // Restore isolation before asserting, so a failing assertion cannot
+        // itself record into slots that are about to be freed.
+        RECORDING.set(false);
+        BASE.store(std::ptr::null_mut(), Ordering::Release);
+
+        assert!(unwound.is_err(), "the operation did not unwind");
+        assert_eq!(recording, Ok(false));
+        assert!(!published, "the log is still published");
+    }
+}
