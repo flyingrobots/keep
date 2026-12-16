@@ -11,9 +11,23 @@ allocation-counter = { version = "=0.8.1", default-features = false }
 cpu-time = { version = "=1.0.0", default-features = false }
 keep = { path = "..", version = "=0.0.0" }
 
+[features]
+# Exposes the bounded sample-admission facade for the keep-fuzz workspace.
+# Additive: it adds one function and changes no admission behaviour.
+transfer-sample-fuzz = []
+
+# Test-only: pins the committed #72 raw samples by digest. Same version and
+# features as the root crate's dependency, so no crate is added to the graph.
+[dev-dependencies]
+blake3 = { version = "=1.8.9", default-features = false, features = ["pure", "std"] }
+
 [lints]
 workspace = true
 
 [[bin]]
 name = "keep-benchmark-baseline"
 path = "src/main.rs"
+
+[[bin]]
+name = "keep-transfer-pipeline-samples"
+path = "src/bin/transfer_pipeline_samples.rs"
