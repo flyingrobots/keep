@@ -124,19 +124,35 @@ The harness therefore **mitigates** the refusal and does not remove its cause.
   and what `lsof` lists on the mount point. No retry, so a leaked handle cannot
   be waited out.
 - Eject refused: ask again by device node until the image is no longer attached,
-  at most 20 refusals, with no sleep. A refused eject took about 0.3 seconds
-  locally, so the bound is a few seconds; it is not calibrated against a hosted
-  runner. Each refusal is written to standard error with `lsof`'s view of the
-  device nodes, so a passing hosted run still shows it. `lsof` lists only the
-  runner user's processes; an empty list does not show the device was free.
+  or until `EjectWaitBound::LAW` (30 seconds of monotonic time since the first
+  refusal) has elapsed, with no sleep. Each refusal is written to standard error
+  with `lsof`'s view of the device nodes, so a passing hosted run still shows it.
+  `lsof` lists only the runner user's processes; an empty list does not show the
+  device was free.
 
-Three laws in `volume_detach_laws.rs` hold a device node or a file open and
-require this behaviour; they are inert without the occupier image. A fourth runs
+#### The bound was a count, and the hosted runner spent it quickly
+
+Until PR #471 the eject wait stopped after 20 refusals. That count was sized from a local refusal of about 0.3 seconds. On hosted `macos-15` a refused eject returns in about 65 milliseconds, so the 20 refusals lasted about 1.3 seconds. The hosted logs on 2026-12-16 show refusals caused by a holder outside the test process, after the volume had unmounted and with nothing held by the laws: 17 refusals in run 49869771291, 19 in run 49890749747, and 6 in run 49886769161, the last one after a body that held nothing at all. In run 49890417321 the held-device law let go of its own hold after the first refusal, and the device stayed busy for its remaining 19 refusals and two more in the cleanup, about 2.5 seconds in all, so the law failed with `DeviceHeld`. Locally a refusal, including its `lsof` call, took about 0.6 to 0.9 seconds, which is why the count never ran out here.
+
+The bound is now elapsed time. `a_device_held_through_many_quick_refusals_is_waited_out` holds the device for 25 refusals and requires the detach to complete. On the count-bounded harness it failed with `DeviceHeld` after attempt 20. `a_device_held_past_the_wait_bound_fails_the_detach_with_every_refusal` holds the device under a 1-second bound and requires the detach to fail only after that bound, reporting every refusal in order. A mutation that stops at the first refusal fails it after 935 milliseconds.
+
+#### What held the device on the hosted runner
+
+**Not determined, with these findings.** A temporary workflow in PR #471 ran the step 20 times on one hosted runner, with a root `log stream` of the disk daemons, then five more times as root so that `lsof` could list every user's processes.
+
+- Diskarbitrationd approved every eject: each approval response reads `approved`, and the eject then failed in the kernel with `unable to eject /dev/disk5 (status code 0x00000010)`, which is `EBUSY`. So no Disk Arbitration client refused the eject. Something had a device in the image's tree open.
+- Spotlight's `mds` is active on the runner and tracks these volumes. It logged `MDSVolume dealloc` for a test volume's device about 1.7 seconds after the 14 refusals in iteration 1 had ended. That timing does not show `mds` as the holder.
+- None of the five root runs met an outside refusal, so root `lsof` never saw the holder. The holder is brief: it lasted up to about 2.5 seconds after the unmount, and in most runs it did not appear at all.
+
+Naming the holder needs a refusal that coincides with a privileged sample, which this run did not catch. Every refusal is still reported with `lsof`'s view and `hdiutil`'s arguments and standard error, so a hosted failure keeps its evidence.
+
+Four laws in `volume_detach_laws.rs` hold a device node or a file open and
+require this behaviour; they are inert without the occupier image. Another runs
 on every macOS run, holds nothing, and requires a failed invocation to report its
-arguments and standard error. A fifth classifies constructed failures and
-requires the busy status. With the harness's unfixed behaviour behind the same
-interface, the first four fail, and the held-device law prints the hosted
-message.
+arguments and standard error. Another classifies constructed failures and
+requires the busy status. With the harness's original unfixed behaviour behind the
+same interface, the first three holding laws and the reporting law fail, and the
+held-device law prints the hosted message.
 
 Every law that attaches the occupier does so inside
 `image_session::with_attached`. It refuses an occupier that is already attached,
@@ -157,8 +173,7 @@ the same holder, which held 68 times and caused 62 reported eject refusals, none
 past a second attempt. This is a holder of one second that this user created;
 it does not show the bound suffices for the hosted holder. Without the holder,
 all nine laws passed 20 consecutive debug runs and 20 consecutive release runs,
-each from a freshly attached volume. The hosted job has not yet shown 20
-consecutive passes.
+each from a freshly attached volume. With the time bound, the hosted runner showed 20 consecutive passes of the step's test command, all ten laws each time, each from freshly created images, in the temporary job `Reattachment step 20 times` of run 49899889710 (PR #471). A revert commit removed that workflow.
 
 Every forced refusal reads the `hdiutil info` report to classify it. One run in
 about 80 of the held-file law reported its refusal as unclassified: the report
