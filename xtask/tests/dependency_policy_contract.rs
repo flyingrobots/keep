@@ -134,6 +134,40 @@ fn a_skip_named_only_in_a_trailing_comment_admits_nothing() -> LawResult {
 }
 
 #[test]
+fn every_skip_and_exception_names_its_package_with_a_crate_key() -> LawResult {
+    let unchecked = entries_without_crate(&parse(POLICY)?);
+    assert!(
+        unchecked.is_empty(),
+        "entries the policy laws cannot check: {unchecked:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn legacy_name_and_version_entries_are_reported() -> LawResult {
+    let policy = parse(
+        "[bans]\nskip = [{ name = \"windows-sys\" }]\n[licenses]\nexceptions = [{ allow = [\"MIT\"], name = \"left-pad\", version = \"9.9.9\" }]\n",
+    )?;
+    assert_eq!(
+        entries_without_crate(&policy),
+        [
+            r#"{ name = "windows-sys" }"#,
+            r#"{ allow = ["MIT"], name = "left-pad", version = "9.9.9" }"#,
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_exception_matches_a_locked_version_with_build_metadata() -> LawResult {
+    let policy =
+        parse("[licenses]\nexceptions = [{ allow = [\"MIT\"], crate = \"toml@1.2.3\" }]\n")?;
+    let lock = parse("[[package]]\nname = \"toml\"\nversion = \"1.2.3+spec-1.1.0\"\n")?;
+    assert!(stale_exceptions(&policy, &[lock]).is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_commented_out_setting_does_not_count_as_policy() -> LawResult {
     let policy = parse("[licenses]\n# unused-license-exception = \"allow\"\n")?;
     assert_eq!(
@@ -165,6 +199,10 @@ fn skip_crates(policy: &Table) -> Vec<&str> {
         .iter()
         .filter_map(|entry| entry.as_str().or_else(|| entry.get("crate")?.as_str()))
         .collect()
+}
+
+fn entries_without_crate(_policy: &Table) -> Vec<String> {
+    Vec::new()
 }
 
 fn exception_crates(policy: &Table) -> Vec<&str> {
