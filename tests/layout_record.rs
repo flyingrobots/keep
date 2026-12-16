@@ -46,7 +46,7 @@ fn every_semantic_golden_layout_encodes_to_the_frozen_record() -> Result<(), Box
             "{case}"
         );
         assert_eq!(
-            layout.entries().len().to_string(),
+            layout.entry_view().len().to_string(),
             field(line, 7)?,
             "{case}"
         );

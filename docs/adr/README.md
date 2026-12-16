@@ -66,5 +66,6 @@ encryption, concurrency, or public-API surface it governs.
 - [ADR-0012: Compiler-enforced import direction](0012-compiler-enforced-import-direction.md)
 - [ADR-0013: Canonical layout format layer](0013-canonical-layout-format-layer.md)
 - [ADR-0014: Verification refusal stage](0014-verification-refusal-stage.md)
+- [ADR-0015: Segmented admitted layout entries](0015-segmented-admitted-layout-entries.md)
 - [Filesystem platform adapters](filesystem-platform-adapters.md)
 - [Preserve typed storage refusals](preserve-typed-storage-refusals.md)

@@ -55,10 +55,10 @@ fn empty_ranges_select_no_chunks_at_every_lawful_coordinate() -> Result<(), Box<
 #[test]
 fn planning_selects_the_minimal_ordered_overlap() -> Result<(), Box<dyn Error>> {
     let layout = multi_chunk_layout()?;
-    let entries = layout.entries();
+    let entries = layout.entry_view();
     let first_end = u64::from(
         entries
-            .first()
+            .get(0)
             .ok_or_else(|| io::Error::other("fixture layout is empty"))?
             .chunk_id()
             .length()
@@ -128,6 +128,82 @@ fn planning_refuses_every_coordinate_past_the_target() -> Result<(), Box<dyn Err
         }) if requested == ends_past_end && target_length == blob_length
     ));
     Ok(())
+}
+
+#[test]
+fn planning_agrees_with_a_linear_overlap_scan_at_every_boundary() -> Result<(), Box<dyn Error>> {
+    for layout in [multi_chunk_layout()?, varied_chunk_layout()?] {
+        let coordinates = boundary_coordinates(&layout);
+        for &start in &coordinates {
+            for &end in coordinates.iter().filter(|end| **end >= start) {
+                let length = end.checked_sub(start).ok_or("range inverted")?;
+                let requested = ByteRange::new(ByteOffset::new(start), ByteLength::new(length))?;
+                let plan = layout.plan_range(requested)?;
+                let (first, count) = linear_overlap(&layout, start, end)?;
+                assert_eq!((plan.first_entry(), plan.entry_count()), (first, count));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every entry boundary, one byte either side of it, and both blob ends.
+fn boundary_coordinates(layout: &AdmittedLayout) -> Vec<u64> {
+    let total = layout.target().logical_length().get();
+    let mut coordinates = vec![0, total, total.saturating_sub(1)];
+    for entry in layout.entry_view() {
+        let offset = entry.offset().get();
+        coordinates.extend([offset.saturating_sub(1), offset, offset.saturating_add(1)]);
+    }
+    coordinates.retain(|coordinate| *coordinate <= total);
+    coordinates.sort_unstable();
+    coordinates.dedup();
+    coordinates
+}
+
+/// The first selected entry, if any, and how many entries are selected.
+type Selection = (Option<usize>, usize);
+
+/// The oracle: scan every entry and keep those whose bytes meet the range.
+fn linear_overlap(
+    layout: &AdmittedLayout,
+    start: u64,
+    end: u64,
+) -> Result<Selection, Box<dyn Error>> {
+    let mut selected = Vec::new();
+    for (index, entry) in layout.entry_view().iter().enumerate() {
+        let entry_start = entry.offset().get();
+        let entry_end = entry_start
+            .checked_add(u64::from(entry.chunk_id().length().get()))
+            .ok_or("entry end overflow")?;
+        if start < end && entry_start < end && entry_end > start {
+            selected.push(index);
+        }
+    }
+    Ok((selected.first().copied(), selected.len()))
+}
+
+fn varied_chunk_layout() -> Result<AdmittedLayout, Box<dyn Error>> {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut source = Vec::new();
+    source.try_reserve_exact(700_001)?;
+    for _ in 0..700_001 {
+        state ^= state.wrapping_shl(13);
+        state ^= state.wrapping_shr(7);
+        state ^= state.wrapping_shl(17);
+        source.push(u8::try_from(state & u64::from(u8::MAX))?);
+    }
+    let target = BlobId::hash_bytes(&source)?;
+    let layout = AdmittedLayout::from_spans(
+        target,
+        RegisteredStorageProfile::FAST_CDC_64K_V1,
+        detect_spans(&source)?,
+        LayoutEntryLimit::MAXIMUM,
+    )?;
+    if layout.entry_view().len() < 4 {
+        return Err(io::Error::other("varied fixture must span several entries").into());
+    }
+    Ok(layout)
 }
 
 fn multi_chunk_layout() -> Result<AdmittedLayout, Box<dyn Error>> {

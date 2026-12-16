@@ -93,7 +93,7 @@ fn require_chunks(
     catalog: &CatalogSnapshot<'_, '_, '_>,
     layout: &AdmittedLayout,
 ) -> Result<(), Closure> {
-    for entry in layout.entries() {
+    for entry in layout.entry_view() {
         let identity = SegmentRecordIdentity::Chunk(entry.chunk_id());
         let _record = catalog
             .record(identity)
@@ -110,7 +110,7 @@ fn verify_complete(
     let mut profile = StorageProfileVerifier::new(layout)
         .map_err(|source| retention::profile_verification_refusal(identity, source))?;
     let mut hasher = BlobHasher::new();
-    for entry in layout.entries() {
+    for entry in layout.entry_view() {
         let member = SegmentRecordIdentity::Chunk(entry.chunk_id());
         let record = catalog
             .record(member)

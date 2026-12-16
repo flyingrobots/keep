@@ -91,7 +91,7 @@ impl<'snapshot, 'head, 'catalog, 'records> ClosureVerifier<'snapshot, 'head, 'ca
         let mut profile = StorageProfileVerifier::new(layout)
             .map_err(|error| closure_profile_error::map(layout_id, error))?;
         let mut blob = BlobHasher::new();
-        for entry in layout.entries().iter().copied() {
+        for entry in layout.entry_view() {
             let identity = SegmentRecordIdentity::Chunk(entry.chunk_id());
             let (record, _first_scheduled) = self.resolve(identity, CHUNK_DEPTH)?;
             self.accounting

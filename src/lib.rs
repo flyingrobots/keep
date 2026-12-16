@@ -220,8 +220,9 @@ pub use chunk::{
 };
 pub use gc::{GcGeneration, GcGenerationError};
 pub use layout::{
-    AdmittedLayout, LayoutEntry, LayoutEntryLimit, LayoutEntryLimitError, LayoutId,
-    LayoutIdMismatch, LayoutRecordLength, LayoutValidationError, RangePlan, RangePlanError,
+    AdmittedLayout, LayoutEntries, LayoutEntriesIter, LayoutEntry, LayoutEntryLimit,
+    LayoutEntryLimitError, LayoutId, LayoutIdMismatch, LayoutRecordLength, LayoutValidationError,
+    RangePlan, RangePlanError,
 };
 pub use pipeline::{
     CancellationFlag, CancellationSignal, CopyError, CopyReceipt, NeverCancelled, StreamConsumer,
