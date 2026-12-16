@@ -11,6 +11,7 @@ Never silently repair, approximate, substitute, weaken verification, or continue
 ## Rust Standards
 
 * This is a pure Rust project. Do not write Python scripts.
+  * One narrow exception: JavaScript is permitted solely as documentation-tooling glue under `scripts/documentation-tools/`, wiring a pinned tool to files. It must hold no application logic, no policy implementation, and no custom schema validation; Rust judges every result.
 * Use stable, pinned Rust with edition 2024.
 * cargo fmt --check and Clippy with -D warnings must pass.
 * Deny unwrap, expect, panic!, todo!, unimplemented!, dbg!, stdout/stderr printing, unchecked indexing, lossy casts, and unsafe code.
