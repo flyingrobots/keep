@@ -1,5 +1,6 @@
-//! This module owns the deterministic reducer: given a history on which two
-//! views diverge, it returns a smaller history on which they still do.
+//! This module owns the deterministic reducer. Given a history on which two
+//! views diverge, this module attempts to simplify it while preserving a
+//! divergence. The result may be unchanged.
 //!
 //! It first removes runs of steps, halving the run length down to one step,
 //! then simplifies each surviving operation: an unbounded sink, a smaller
