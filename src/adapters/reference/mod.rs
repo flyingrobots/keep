@@ -13,6 +13,7 @@
 //! not a consequence of where the module lives.
 
 mod capacity;
+mod chunk_index;
 mod chunk_source;
 mod chunk_staging;
 mod ingestion;

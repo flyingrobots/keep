@@ -105,7 +105,7 @@ fn validate_pending_chunks(
     let mut attempted = store.materialized_bytes;
     for (identity, bytes) in &staged.chunks {
         if let Some(existing) = store.chunks.get(identity) {
-            if existing.as_ref() != bytes.as_ref() {
+            if existing != bytes.as_ref() {
                 return Err(PublishError::ConflictingChunk {
                     identity: *identity,
                 });
@@ -135,7 +135,7 @@ fn validate_required_chunks(
 ) -> Result<(), PublishError> {
     for entry in staged.layout.entries() {
         let identity = entry.chunk_id();
-        if !store.chunks.contains_key(&identity) && !staged.chunks.contains_key(&identity) {
+        if !store.chunks.contains(&identity) && !staged.chunks.contains_key(&identity) {
             return Err(PublishError::StagedChunkMissing {
                 layout: staged.layout_id,
                 chunk: identity,

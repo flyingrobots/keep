@@ -139,6 +139,8 @@ changed locally) found 257,976, 259,352, 249,800 and 251,080 bytes at 32, 64,
 ceiling. The ceiling therefore holds at the tested sizes (1, 4 and 16 MiB)
 and was observed through 256 MiB; it is not a size-independent bound.
 
+The figures above predate #449. Until then the commit at the end of a copy moved each staged chunk into the destination's own map, allocating one new map entry per unique chunk while the staging map's nodes were still being freed: a second copy of the per-unique-chunk index (about 48 bytes per chunk in the staging map; the commit allocated 24,280, 91,224 and 356,472 bytes at 221, 893 and 3,561 unique chunks). The destination now adopts the staged chunk map whole as one generation of its chunk index ([rationale](../../../src/adapters/reference/rationale.md)), and `tests/reference_commit_memory.rs` holds the commit to 2,808 bytes measured (4,096 allowed) at 221, 893 and 3,561 unique chunks. The span list and layout terms above are unchanged; the copy transient has not been remeasured at 1 GiB since.
+
 **The retained bound.** The destination keeps every byte of the blob once,
 plus bookkeeping for each chunk and the layout: 0.51, 0.26 and 0.21 percent
 of the blob at 1, 4 and 16 MiB. The law allows the blob's length plus a

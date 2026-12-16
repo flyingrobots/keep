@@ -20,8 +20,11 @@
 //! Size class: small. One process, memory only, no filesystem, network,
 //! spawned thread or sleep. The input is generated while it is read, so the
 //! law holds the staged chunks (at most 256 MiB) and never a second copy of
-//! the input. The time is unoptimized chunking and hashing of 336 MiB in a
-//! debug build; the commit being measured is not the cost.
+//! the input. The binary took 55 s in a debug build and 3 s in release on an
+//! Apple M1 Pro: the time is unoptimized chunking and hashing of 336 MiB,
+//! which the specified sizes require; the commit being measured is not the
+//! cost. That is far above the milliseconds the standard asks of a small
+//! test where practical; size names resources, not duration.
 
 use std::error::Error;
 use std::io::{self, Read};
@@ -44,11 +47,13 @@ const CASES: [(usize, usize); 3] = [
 /// Oracle: adoption allocates one generation box for the staged map, one
 /// leaf node of the layout map and one leaf node each of the blob index and
 /// its layout set; none of those depends on the chunk count. Measured on
-/// 2026-12-16 (debug and release, Apple M1 Pro) the commit allocated the
-/// figure recorded in the PR at every size. The bound is 4,096 bytes: above
-/// that measurement, and below the 221 × 48-byte staging entries of the
-/// smallest case (10,608 bytes), so a commit that rebuilds the chunk index
-/// entry by entry fails it at every size.
+/// 2026-12-16 (debug and release, Apple M1 Pro) the commit allocated
+/// 2,808 bytes at every size; before adoption it allocated 24,280, 91,224 and
+/// 356,472 bytes. The bound is 4,096 bytes:
+/// about one and a half times the measurement, and far below the 24,280
+/// bytes of the smallest case before adoption, so a commit that rebuilds the
+/// chunk index entry by entry fails it at every size, as does one whose
+/// allocation grows with the chunk count.
 const COMMIT_BOUND: u64 = 4_096;
 
 /// Streams the deterministic xorshift bytes used by the transfer pipeline

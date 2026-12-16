@@ -90,7 +90,11 @@ may be committed to another store only when its owned chunks plus that
 destination's existing chunks completely satisfy the layout.
 
 Commit is atomic only with respect to synchronous exclusive `&mut
-ReferenceStore` access. It may allocate in-memory map nodes. It performs no
+ReferenceStore` access. It adopts the staged chunk map as one generation of
+the store's chunk index instead of rebuilding it, so it allocates a constant
+that does not grow with the unique chunk count; the
+[adapter rationale](../../../src/adapters/reference/rationale.md) records the
+lookup cost this trades for it. It performs no
 filesystem I/O, flush, synchronization, journal write, or durable publication.
 Process death may erase every pre-commit and post-commit state.
 
@@ -168,6 +172,11 @@ remain non-durable before, during, and after the operation.
   chunks are not loaded and selected-chunk corruption refuses before output.
 - `tests/streaming_cas_memory.rs` proves committed-layout reconstruction and
   range reads allocate no adapter-owned heap memory.
+- `tests/reference_commit_memory.rs` proves a commit allocates the same
+  constant at 221, 893 and 3,561 unique chunks, at most 4,096 bytes.
+- `src/adapters/reference/chunk_index_tests.rs` proves a commit publishes
+  exactly the staged chunks as one generation, already-held chunks add no
+  generation, and a conflicting chunk refuses without changing the index.
 - `tests/golden_file_worldline/storage_assertions.rs` executes the Golden File
   Worldline through the public API.
 

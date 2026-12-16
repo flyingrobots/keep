@@ -41,7 +41,7 @@ fn committed_layout_with_a_missing_chunk_is_never_silently_repaired() -> Result<
             chunk
         } if layout == published.layout_id() && chunk == missing
     ));
-    assert!(!store.chunks.contains_key(&missing));
+    assert!(!store.chunks.contains(&missing));
     Ok(())
 }
 

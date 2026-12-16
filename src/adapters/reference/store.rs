@@ -7,6 +7,7 @@ use std::cell::RefCell;
 
 use crate::{AdmittedLayout, BlobId, ChunkId, LayoutId};
 
+use super::chunk_index::ReferenceChunkIndex;
 use super::{PublishError, PublishedBlob, ReferenceStoreCapacity, StagedBlob};
 
 /// Capacity-bounded, in-memory, non-durable reference backend.
@@ -40,7 +41,7 @@ use super::{PublishError, PublishedBlob, ReferenceStoreCapacity, StagedBlob};
 /// ```
 pub struct ReferenceStore {
     pub(super) capacity: ReferenceStoreCapacity,
-    pub(super) chunks: BTreeMap<ChunkId, Box<[u8]>>,
+    pub(super) chunks: ReferenceChunkIndex,
     pub(super) layouts: BTreeMap<LayoutId, AdmittedLayout>,
     pub(super) blob_layouts: BTreeMap<BlobId, BTreeSet<LayoutId>>,
     pub(super) materialized_bytes: usize,
@@ -56,7 +57,7 @@ impl ReferenceStore {
     pub const fn new(capacity: ReferenceStoreCapacity) -> Self {
         Self {
             capacity,
-            chunks: BTreeMap::new(),
+            chunks: ReferenceChunkIndex::new(),
             layouts: BTreeMap::new(),
             blob_layouts: BTreeMap::new(),
             materialized_bytes: 0,
@@ -81,13 +82,12 @@ impl ReferenceStore {
         let materialized_bytes = staged.validate_for(self)?;
         let target = staged.target();
         let layout_id = staged.layout_id();
-        let (layout, chunks) = staged.into_parts();
-        for (identity, bytes) in chunks {
-            if self.chunks.contains_key(&identity) {
-                continue;
-            }
-            self.chunks.insert(identity, bytes);
-        }
+        let (layout, mut chunks) = staged.into_parts();
+        // Validation compared every already-held identity equal byte for byte,
+        // so dropping them only frees memory and keeps each identity in one
+        // generation. Adoption then links the remaining map in whole.
+        chunks.retain(|identity, _bytes| !self.chunks.contains(identity));
+        self.chunks.adopt(chunks);
         self.materialized_bytes = materialized_bytes;
         self.layouts.entry(layout_id).or_insert(layout);
         self.blob_layouts
@@ -117,6 +117,6 @@ impl ReferenceStore {
     pub(super) fn chunk(&self, identity: ChunkId) -> Option<&[u8]> {
         #[cfg(test)]
         self.observed_chunk_reads.borrow_mut().push(identity);
-        self.chunks.get(&identity).map(Box::as_ref)
+        self.chunks.get(&identity)
     }
 }

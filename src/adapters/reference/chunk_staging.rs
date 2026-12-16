@@ -129,10 +129,7 @@ mod tests {
                 identity: observed
             } if observed == identity
         ));
-        assert_eq!(
-            store.chunks.get(&identity).map(Box::as_ref),
-            Some(conflicting.as_slice())
-        );
+        assert_eq!(store.chunks.get(&identity), Some(conflicting.as_slice()));
         Ok(())
     }
 }
