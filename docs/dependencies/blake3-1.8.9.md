@@ -63,6 +63,10 @@ Keep does not treat dependency code as covered by its own unsafe-code ban. Inste
 
 This posture accepts upstream's unsafe implementation boundary. Re-enabling C, assembly, AVX-512, NEON, or WASM SIMD requires a dedicated change with target coverage, differential identity tests, and benchmark evidence. Performance alone cannot waive the exact-output tests.
 
+### Optimized in the development profile
+
+The workspace manifest sets `[profile.dev.package.blake3] opt-level = 3` (#460), and the `test` profile inherits it. Unoptimized, the pure-Rust compression function made hashing the largest cost of the debug test suite: the catalog-ceiling law took 140 s on the Linux runner against 5.6 s in release. The override changes only how `blake3` is compiled in the development and test profiles. Keep's own crates stay at `opt-level = 0`; debug assertions and overflow checks stay on for every crate, `blake3` included; the selected implementation is still `pure`. The optimization level does not change what `blake3` computes, and the committed vectors and the `b3sum` cross-check still run in both profiles. Measurements are in the [enforcement profile](../testing/enforcement.md#ci-job-layout-and-budgets).
+
 ## MSRV and maintenance
 
 The `blake3` 1.8.9 package does not declare Cargo `rust-version` metadata; `constant_time_eq` 0.6.2 declares Rust 1.66.0 and `rustversion` 1.0.23 declares Rust 1.31, both within Keep's pinned Rust 1.96.0. Keep therefore does not infer an upstream MSRV contract. Keep's pinned Rust 1.96.0 CI compiles the complete selected graph in all-feature and minimal-feature jobs; that executable gate is the compatibility evidence.
