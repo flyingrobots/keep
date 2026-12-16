@@ -153,8 +153,8 @@ fn published_fixture() -> Result<PublishedFixture, Box<dyn Error>> {
     let first_end = u64::from(
         staged
             .layout()
-            .entries()
-            .first()
+            .entry_view()
+            .get(0)
             .ok_or_else(|| io::Error::other("fixture layout is empty"))?
             .chunk_id()
             .length()

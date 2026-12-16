@@ -128,11 +128,10 @@ fn range_fixture() -> Result<RangeFixture, Box<dyn Error>> {
     let layout = store
         .layout(published.layout_id())
         .ok_or_else(|| io::Error::other("published layout is absent"))?;
-    let entry_count = layout.entries().len();
+    let entry_count = layout.entry_view().len();
     let (index, entry) = layout
-        .entries()
+        .entry_view()
         .iter()
-        .copied()
         .enumerate()
         .find(|(index, _entry)| {
             *index > 0 && index.checked_add(1).is_some_and(|next| next < entry_count)

@@ -45,7 +45,8 @@ impl AdmittedLayout {
     /// Plans the minimal ordered entries overlapping `requested`.
     ///
     /// Zero-length ranges at any coordinate through end-of-blob are lawful and
-    /// select no entries. This operation performs no I/O and does not allocate.
+    /// select no entries. This operation performs no I/O, does not allocate,
+    /// and inspects `O(log n)` entries for a layout of `n` entries.
     ///
     /// # Errors
     ///
@@ -79,31 +80,33 @@ const fn ensure_in_bounds(
     Ok(())
 }
 
+/// Selects the overlapping interval by binary search over entry offsets.
+///
+/// Admission proves the offsets start at zero, strictly increase, and tile
+/// the target without gaps. So the first overlapping entry is the last one
+/// starting at or before `requested.offset()`, and the interval ends before
+/// the first entry starting at or after `requested.end()`. The checks that
+/// remain refuse instead of trusting that proof if it were ever violated.
 fn plan_nonempty(
     layout: &AdmittedLayout,
     requested: ByteRange,
 ) -> Result<RangePlan, RangePlanError> {
-    let mut first_entry = None;
-    let mut end_entry = 0;
-    for (index, entry) in layout.entries().iter().copied().enumerate() {
-        let entry_end = checked_entry_end(index, entry.offset(), entry.chunk_id().length())?;
-        if entry_end <= requested.offset().get() {
-            continue;
-        }
-        if entry.offset().get() >= requested.end().get() {
-            break;
-        }
-        if first_entry.is_none() {
-            first_entry = Some(index);
-        }
-        end_entry = index
-            .checked_add(1)
-            .ok_or(RangePlanError::EntryIndexOverflow { index })?;
-    }
-    let first = first_entry.ok_or_else(|| RangePlanError::NoOverlap {
+    let entries = layout.entry_view();
+    let start = requested.offset().get();
+    let no_overlap = || RangePlanError::NoOverlap {
         requested,
         target_length: layout.target().logical_length(),
-    })?;
+    };
+    let first = entries
+        .partition_point_by_offset(|offset| offset.get() <= start)
+        .checked_sub(1)
+        .ok_or_else(no_overlap)?;
+    let entry = entries.get(first).ok_or_else(no_overlap)?;
+    if checked_entry_end(first, entry.offset(), entry.chunk_id().length())? <= start {
+        return Err(no_overlap());
+    }
+    let end_entry =
+        entries.partition_point_by_offset(|offset| offset.get() < requested.end().get());
     let entry_count =
         end_entry
             .checked_sub(first)
@@ -111,6 +114,9 @@ fn plan_nonempty(
                 first,
                 end: end_entry,
             })?;
+    if entry_count == 0 {
+        return Err(no_overlap());
+    }
     Ok(RangePlan {
         requested,
         first_entry: Some(first),

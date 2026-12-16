@@ -43,7 +43,7 @@ fn verify_complete_blob<S: ChunkSource + ?Sized>(
 ) -> Result<(), ReconstructionFailure> {
     let mut hasher = BlobHasher::new();
     let mut profile = ProfileVerifier::new(layout_id, layout)?;
-    for (index, entry) in layout.entries().iter().copied().enumerate() {
+    for (index, entry) in layout.entry_view().iter().enumerate() {
         let bytes =
             verified_chunk(store, layout_id, index, entry).map_err(ReconstructionFailure::Chunk)?;
         profile.feed(bytes)?;
@@ -75,7 +75,7 @@ where
     W: Write + ?Sized,
 {
     let mut written = 0_u64;
-    for (index, entry) in layout.entries().iter().copied().enumerate() {
+    for (index, entry) in layout.entry_view().iter().enumerate() {
         let bytes =
             emitted_chunk(store, layout_id, index, entry).map_err(ReconstructionFailure::Chunk)?;
         write_chunk(output, layout_id, bytes, &mut written)?;
