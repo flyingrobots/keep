@@ -30,24 +30,31 @@ type Key = (usize, &'static str, &'static str, usize);
 pub(super) fn read(
     input: impl BufRead,
 ) -> Result<(TransferRunOrder, Vec<TransferSample>), TransferSampleError> {
-    let mut lines = input.take(INPUT_BYTE_LIMIT.saturating_add(1)).lines();
+    read_bounded(input, INPUT_BYTE_LIMIT)
+}
+
+/// As [`read`], refusing input beyond `limit` bytes.
+fn read_bounded(
+    input: impl BufRead,
+    limit: u64,
+) -> Result<(TransferRunOrder, Vec<TransferSample>), TransferSampleError> {
+    let mut lines = input
+        .take(limit.checked_add(1).ok_or_else(|| too_large_error(limit))?)
+        .lines();
     let header = next_line(&mut lines)?.ok_or_else(|| defect(1, TransferSampleDefect::Header))?;
+    let mut consumed = within(0, &header, limit)?;
     if header != SAMPLE_HEADER {
         return Err(defect(1, TransferSampleDefect::Header));
     }
     let mut order = None;
     let mut samples = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut consumed = byte_count(&header)?;
     let mut number = 1_usize;
     while let Some(line) = next_line(&mut lines)? {
-        number = number.saturating_add(1);
-        consumed = consumed.saturating_add(byte_count(&line)?);
-        if consumed > INPUT_BYTE_LIMIT {
-            return Err(TransferSampleError::InputTooLarge {
-                limit: INPUT_BYTE_LIMIT,
-            });
-        }
+        number = number
+            .checked_add(1)
+            .ok_or_else(|| too_large_error(limit))?;
+        consumed = within(consumed, &line, limit)?;
         let (line_order, sample) = admit(&line).map_err(|kind| defect(number, kind))?;
         if *order.get_or_insert(line_order) != line_order {
             return Err(defect(number, TransferSampleDefect::MixedOrder));
@@ -59,6 +66,21 @@ pub(super) fn read(
     }
     let order = order.ok_or_else(|| defect(number, TransferSampleDefect::Empty))?;
     Ok((order, samples))
+}
+
+/// Adds one line and its newline to `consumed`, refusing a total past
+/// `limit` or one that overflows.
+fn within(consumed: u64, line: &str, limit: u64) -> Result<u64, TransferSampleError> {
+    u64::try_from(line.len())
+        .ok()
+        .and_then(|length| length.checked_add(1))
+        .and_then(|length| consumed.checked_add(length))
+        .filter(|total| *total <= limit)
+        .ok_or_else(|| too_large_error(limit))
+}
+
+const fn too_large_error(limit: u64) -> TransferSampleError {
+    TransferSampleError::InputTooLarge { limit }
 }
 
 fn admit(line: &str) -> Result<(TransferRunOrder, TransferSample), TransferSampleDefect> {
@@ -108,14 +130,6 @@ fn next_line(
         .next()
         .transpose()
         .map_err(|source| TransferSampleError::Input { source })
-}
-
-fn byte_count(line: &str) -> Result<u64, TransferSampleError> {
-    u64::try_from(line.len())
-        .map(|length| length.saturating_add(1))
-        .map_err(|_overflow| TransferSampleError::InputTooLarge {
-            limit: INPUT_BYTE_LIMIT,
-        })
 }
 
 const fn defect(line: usize, kind: TransferSampleDefect) -> TransferSampleError {

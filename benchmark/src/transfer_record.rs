@@ -105,14 +105,18 @@ impl TransferSampleRecord {
     ///
     /// # Errors
     ///
-    /// As [`Self::write_summary`].
+    /// As [`Self::write_summary`], plus
+    /// [`TransferSampleError::RunCountOverflow`] when a run number does not fit
+    /// in `usize`.
     pub fn write_summary_table(
         runs: &[Self],
         output: &mut impl Write,
     ) -> Result<(), TransferSampleError> {
         writeln!(output, "run\t{SUMMARY_HEADER}").map_err(output_error)?;
         for (index, run) in runs.iter().enumerate() {
-            let number = index.saturating_add(1);
+            let number = index
+                .checked_add(1)
+                .ok_or(TransferSampleError::RunCountOverflow { runs: runs.len() })?;
             run.write_summary_rows(output, &format!("{number}\t"))?;
         }
         Ok(())

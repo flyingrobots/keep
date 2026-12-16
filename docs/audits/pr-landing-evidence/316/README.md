@@ -18,13 +18,15 @@ The five original raw sample files are committed unchanged as `run-N/samples.tsv
 
 The SHA-256 digests below were recorded before the files were committed. Each file was checked against its digest on 2026-12-16, before commit and again after copying it into the repository, and all five matched. The files are the originals the runs wrote, not regenerated measurements. To check them: `shasum -a 256 docs/audits/pr-landing-evidence/316/run-*/samples.tsv`.
 
-| Run (lead) | `samples.tsv` SHA-256 |
-| --- | --- |
-| 1 (pipeline) | `d78d49b9de28b40798d932c6859d5bd12a9002df4679bc201c89a83e5ef6ad3b` |
-| 2 (copy loop) | `c0da2010c4ae47393d3b324a8200e29657f51c028f05f29c996518931f3b0acd` |
-| 3 (pipeline) | `bba1d6973313d709c55472db5f6c36e5d44dcbe9262201fdecbef03f9fc1a89f` |
-| 4 (copy loop) | `edebe930b6b534a3a24b62a9a211f53c5613013f8a0e8bb913e9e11077331699` |
-| 5 (pipeline) | `d05505a975c7ecbc441d11d76f21a042a6d80998b9b504b3dbd22d606b1c6b58` |
+| Run (lead) | `samples.tsv` SHA-256 (recorded at measurement, `f46b161a`) | `samples.tsv` BLAKE3 (pinned by law) |
+| --- | --- | --- |
+| 1 (pipeline) | `d78d49b9de28b40798d932c6859d5bd12a9002df4679bc201c89a83e5ef6ad3b` | `c012efc4aeda18f57a2416d7e4f047f7865a8f3254f7c65315c7ef404923b1a3` |
+| 2 (copy loop) | `c0da2010c4ae47393d3b324a8200e29657f51c028f05f29c996518931f3b0acd` | `7d847cdf3ce2f4ea65f813e8f0c4dc26b04f399c5aa22d949d155ded1786ac8d` |
+| 3 (pipeline) | `bba1d6973313d709c55472db5f6c36e5d44dcbe9262201fdecbef03f9fc1a89f` | `ffa1a83dc876e9823f454476d0a69253c1de9c72fbdbb00bbe0254e8af9548f3` |
+| 4 (copy loop) | `edebe930b6b534a3a24b62a9a211f53c5613013f8a0e8bb913e9e11077331699` | `7cac17965d16027e4e6448924e9e01dd2342c58ec7c51a7dba0d487fbd5b814f` |
+| 5 (pipeline) | `d05505a975c7ecbc441d11d76f21a042a6d80998b9b504b3dbd22d606b1c6b58` | `0ee3f39be7ae36fe0582ce03fefef6fceb0d8ac31321e0a1ea107dd4ce18962b` |
+
+The SHA-256 digests were recorded at measurement time, in `f46b161a`. The BLAKE3 digests were computed from the same committed bytes, after those bytes matched the SHA-256 digests. The law `the_committed_raw_samples_are_the_recorded_bytes` in `benchmark/src/transfer_sample_ingress_tests.rs` pins them on every `cargo test -p keep-benchmark`, so any change to a committed sample file, down to one byte, fails it. (SHA-256 is not a workspace dependency; the root crate's BLAKE3 is.) With one elapsed value in run 3 raised by 1 ns, a one-byte change, that law failed and the summary law below still passed.
 
 To recompute the summary from the committed samples:
 
@@ -34,7 +36,7 @@ cargo run --locked -p keep-benchmark --bin keep-transfer-pipeline-samples -- sum
   | cmp - docs/audits/pr-landing-evidence/316/summary-all.tsv
 ```
 
-Its output is byte-for-byte `summary-all.tsv`. The law `the_committed_summary_is_recomputed_byte_for_byte_from_the_committed_samples` in `benchmark/src/transfer_sample_ingress_tests.rs` checks the same thing on every `cargo test -p keep-benchmark`, so the summary and the samples cannot drift apart. With one sample in run 3 changed, the law fails. Admission of a sample file is strict: an exact header, seven fields, known names, canonical numbers, one order per file and no repeated pair.
+Its output is byte-for-byte `summary-all.tsv`. The law `the_committed_summary_is_recomputed_byte_for_byte_from_the_committed_samples` in `benchmark/src/transfer_sample_ingress_tests.rs` checks the same thing on every `cargo test -p keep-benchmark`. It catches any sample change that moves a reported p50, p90, p99, maximum or sample count, but not one that leaves them all unchanged. The digest law above catches those. Admission of a sample file is strict: an exact header, seven fields, known names, canonical numbers, one order per file and no repeated pair.
 
 `/usr/bin/time -l` for each whole run process, which includes input generation, publication, warmup and both paths, gave 83.21 to 84.73 s elapsed, 82.55 to 83.38 s user and 0.63 to 1.03 s system.
 

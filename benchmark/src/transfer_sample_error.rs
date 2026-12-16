@@ -128,6 +128,11 @@ pub enum TransferSampleError {
         /// Original failure.
         source: io::Error,
     },
+    /// A run number does not fit in `usize`.
+    RunCountOverflow {
+        /// Runs in the table.
+        runs: usize,
+    },
     /// A recorded sample file exceeds the bound admission reads.
     InputTooLarge {
         /// Largest admitted byte count.
@@ -197,6 +202,9 @@ impl fmt::Display for TransferSampleError {
             Self::Percentile { .. } => formatter.write_str("percentile arithmetic refused"),
             Self::Output { .. } => formatter.write_str("writing sample evidence failed"),
             Self::Input { .. } => formatter.write_str("reading recorded samples failed"),
+            Self::RunCountOverflow { runs } => {
+                write!(formatter, "{runs} runs overflow the run number")
+            }
             Self::InputTooLarge { limit } => {
                 write!(formatter, "recorded samples exceed {limit} bytes")
             }
@@ -229,6 +237,7 @@ impl Error for TransferSampleError {
             | Self::WrongIdentity { .. }
             | Self::EmptyDistribution
             | Self::InputTooLarge { .. }
+            | Self::RunCountOverflow { .. }
             | Self::MalformedSamples { .. } => None,
         }
     }
