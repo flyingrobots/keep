@@ -8,7 +8,6 @@ use crate::{
     StagedByteLimit, StagingLimits,
 };
 
-use super::super::layout_identity_hasher::layout_id_of;
 use super::chunk_staging::ReferenceChunkStaging;
 use super::ingestion_error::IngestionAllocation;
 use super::{IngestionError, ReferenceStore, StagedBlob};
@@ -52,9 +51,11 @@ impl ReferenceStore {
     ///
     /// The streaming engine retains one fixed 8 KiB read buffer, one buffer
     /// bounded by [`FastCdc::MAXIMUM_CHUNK_LENGTH`], detector/hash state, and
-    /// layout metadata bounded by `entry_limit`. Layout admission and canonical
-    /// identity calculation transiently materialize metadata proportional to
-    /// that bounded entry count. The returned [`StagedBlob`] explicitly
+    /// layout metadata bounded by `entry_limit`. Layout admission transiently
+    /// materializes metadata proportional to that bounded entry count.
+    /// Canonical layout identity is derived by streaming the canonical record
+    /// bytes into its hash states, without allocating the record. The
+    /// returned [`StagedBlob`] explicitly
     /// materializes new unique chunk bytes because this reference adapter is in
     /// memory, bounded by
     /// [`ReferenceStoreCapacity`](super::ReferenceStoreCapacity).
@@ -109,7 +110,9 @@ impl ReferenceStore {
             entry_limit,
         )
         .map_err(IngestionError::Layout)?;
-        let layout_id = layout_id_of(&layout).map_err(IngestionError::LayoutEncoding)?;
+        let layout_id = layout
+            .canonical_layout_id()
+            .map_err(IngestionError::LayoutEncoding)?;
         let (chunks, pending_bytes) = staging.into_parts();
         Ok(StagedBlob::new(layout, layout_id, chunks, pending_bytes))
     }

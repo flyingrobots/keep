@@ -8,15 +8,19 @@
 //! materializes the complete canonical record and hashes it with
 //! `calculate_layout_id`; that oracle is itself pinned by the golden layout
 //! fixtures (`tests/layout_record.rs`, the Worldline durable layout laws).
-//! Limitation: both paths share the header and entry field emission, so a
-//! field-order mistake common to both would agree here; the goldens catch it.
-//! The checksum and identity hashing are computed independently on each path.
+//! Limitation: both paths share the emitter's field order and the format
+//! module's preimage prefix and suffix, so a mistake common to both would
+//! agree here; the goldens catch it. What differs, and what this compares, is
+//! how the bytes reach the hashes: one contiguous buffer versus a stream into
+//! two concurrent states with the checksum handed from one to the other.
+//! The calibration law shows the comparison detects a reordered stream.
 
 use std::error::Error;
 
 use allocation_counter::{AllocationInfo, measure};
 
-use super::layout_identity_hasher::layout_id_of;
+use super::layout_identity_hasher::{LayoutIdentitySink, layout_id_of};
+use super::layout_record_emitter::{LayoutRecordPlan, emit_entry, emit_header};
 use crate::{AdmittedLayout, BlobId, BlobLength, LayoutEntryLimit, RegisteredStorageProfile};
 
 type TestResult<T> = Result<T, Box<dyn Error>>;
@@ -131,5 +135,24 @@ fn streaming_layout_identity_of_the_largest_admissible_layout_allocates_nothing(
         observed.ok_or("identity measurement did not run")??,
         expected
     );
+    Ok(())
+}
+
+#[test]
+fn a_reordered_record_stream_names_a_different_identity() -> TestResult<()> {
+    // Calibration: the differential above must be able to fail. Streaming
+    // the same header and entries with the entries reversed is a wrong
+    // record, and the comparison against the materialized record detects it.
+    let layout = generated_layout(3, 0x0445_ca11_b4a7_e000)?;
+    let expected = layout.encode_record()?.id();
+    let plan = LayoutRecordPlan::of(&layout)?;
+    let mut sink = LayoutIdentitySink::new();
+    emit_header(&mut sink, &layout, plan);
+    for entry in layout.entries().iter().rev() {
+        emit_entry(&mut sink, *entry);
+    }
+    let reordered = sink.finish(plan)?;
+    assert_ne!(reordered, expected);
+    assert_eq!(layout.canonical_layout_id()?, expected);
     Ok(())
 }

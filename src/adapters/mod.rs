@@ -172,6 +172,7 @@ mod layout_identity_hasher;
 mod layout_identity_hasher_tests;
 mod layout_record;
 mod layout_record_decoder;
+mod layout_record_emitter;
 mod layout_record_encoder;
 mod layout_record_format;
 mod layout_record_framing;
