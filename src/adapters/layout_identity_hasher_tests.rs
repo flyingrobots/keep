@@ -148,8 +148,8 @@ fn a_reordered_record_stream_names_a_different_identity() -> TestResult<()> {
     let plan = LayoutRecordPlan::of(&layout)?;
     let mut sink = LayoutIdentitySink::new();
     emit_header(&mut sink, &layout, plan);
-    for entry in layout.entries().iter().rev() {
-        emit_entry(&mut sink, *entry);
+    for entry in layout.entry_view().iter().rev() {
+        emit_entry(&mut sink, entry);
     }
     let reordered = sink.finish(plan)?;
     assert_ne!(reordered, expected);

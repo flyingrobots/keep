@@ -15,8 +15,8 @@ use std::error::Error;
 fn incomplete_blob_refuses_the_exact_missing_chunk() -> Result<(), Box<dyn Error>> {
     let layout = one_zero()?;
     let chunk = layout
-        .entries()
-        .first()
+        .entry_view()
+        .get(0)
         .ok_or("fixture has no entry")?
         .chunk_id();
     let canonical = layout.encode_record()?;

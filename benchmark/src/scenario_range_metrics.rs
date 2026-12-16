@@ -71,15 +71,15 @@ fn authenticated_bytes(layout: &AdmittedLayout, plan: RangePlan) -> Result<u64, 
             current: to_u64(first, "planned-entry-first")?,
             incoming: to_u64(plan.entry_count(), "planned-entry-count")?,
         })?;
-    let entries =
-        layout
-            .entries()
-            .get(first..end)
-            .ok_or_else(|| ScenarioError::CorpusRangeUnavailable {
-                target: "planned-range-entries",
-                available: layout.entries().len(),
-            })?;
-    entries.iter().try_fold(0_u64, |total, entry| {
+    let entries = layout.entry_view();
+    if end > entries.len() {
+        return Err(ScenarioError::CorpusRangeUnavailable {
+            target: "planned-range-entries",
+            available: entries.len(),
+        });
+    }
+    let mut selected = entries.iter().skip(first).take(plan.entry_count());
+    selected.try_fold(0_u64, |total, entry| {
         let incoming = u64::from(entry.chunk_id().length().get());
         total
             .checked_add(incoming)

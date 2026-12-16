@@ -101,9 +101,8 @@ fn verify_layout_only(
 fn expected_chunk_identity() -> Result<SegmentRecordIdentity, Box<dyn Error>> {
     let layout = one_zero_layout()?;
     let entry = layout
-        .entries()
-        .first()
-        .copied()
+        .entry_view()
+        .get(0)
         .ok_or("one-zero layout omits its chunk entry")?;
     Ok(SegmentRecordIdentity::Chunk(entry.chunk_id()))
 }

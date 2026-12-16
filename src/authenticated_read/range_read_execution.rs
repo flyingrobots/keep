@@ -49,7 +49,7 @@ fn verify_selected<S: ChunkSource + ?Sized>(
     plan: RangePlan,
 ) -> Result<(), RangeReadFailure> {
     let (first, entries) = selected_entries(layout, plan)?;
-    for (index, entry) in (first..plan.end_entry()).zip(entries.iter().copied()) {
+    for (index, entry) in (first..plan.end_entry()).zip(entries) {
         let _bytes =
             verified_chunk(store, layout_id, index, entry).map_err(RangeReadFailure::Chunk)?;
     }
@@ -69,7 +69,7 @@ where
 {
     let (first, entries) = selected_entries(layout, plan)?;
     let mut written = 0_u64;
-    for (index, entry) in (first..plan.end_entry()).zip(entries.iter().copied()) {
+    for (index, entry) in (first..plan.end_entry()).zip(entries) {
         let bytes =
             emitted_chunk(store, layout_id, index, entry).map_err(RangeReadFailure::Chunk)?;
         let selected = selected_chunk_slice(layout_id, index, entry, plan.requested(), bytes)?;
@@ -84,17 +84,20 @@ where
 fn selected_entries(
     layout: &AdmittedLayout,
     plan: RangePlan,
-) -> Result<(usize, &[LayoutEntry]), RangeReadFailure> {
+) -> Result<(usize, impl Iterator<Item = LayoutEntry>), RangeReadFailure> {
     let first = plan.first_entry().map_or(0, std::convert::identity);
     let end = plan.end_entry();
-    let entries = layout.entries().get(first..end).ok_or_else(|| {
-        RangeReadFailure::PlanEntriesUnavailable {
-            first,
-            end,
-            available: layout.entries().len(),
-        }
-    })?;
-    Ok((first, entries))
+    let entries = layout.entry_view();
+    let unavailable = || RangeReadFailure::PlanEntriesUnavailable {
+        first,
+        end,
+        available: entries.len(),
+    };
+    if end > entries.len() {
+        return Err(unavailable());
+    }
+    let count = end.checked_sub(first).ok_or_else(unavailable)?;
+    Ok((first, entries.iter().skip(first).take(count)))
 }
 
 fn selected_chunk_slice(
