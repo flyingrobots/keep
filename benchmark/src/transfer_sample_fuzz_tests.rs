@@ -14,8 +14,14 @@ const COMMITTED_RUN: &[u8] =
 fn the_fuzz_facade_admits_a_committed_run_at_its_exact_length() -> Result<(), Box<dyn Error>> {
     let exact = u64::try_from(COMMITTED_RUN.len())?;
 
-    let record = TransferSampleRecord::read_samples_within(COMMITTED_RUN, exact)?;
+    let outcome = TransferSampleRecord::read_samples_within(COMMITTED_RUN, exact);
 
+    assert!(
+        outcome.is_ok(),
+        "a committed run of exactly the bound was refused: {:?}",
+        outcome.as_ref().err()
+    );
+    let record = outcome?;
     let mut rewritten = Vec::new();
     record.write_samples(&mut rewritten)?;
     assert!(

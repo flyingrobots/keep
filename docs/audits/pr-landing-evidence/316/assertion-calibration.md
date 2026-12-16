@@ -78,19 +78,19 @@ These rows calibrate the assertions added for the two review threads, in `b1a240
 | Fuzz registry | `cargo test --locked -p xtask fuzz_campaign::target` | Debug |
 | Fuzz oracles | `cargo +nightly-2026-07-24 fuzz build transfer_samples`, then the binary run on one seed | cargo-fuzz release with ASan |
 
-**Restored GREEN.** After the batch, the tree matched `5068c209`. `cargo test -p keep-benchmark --all-features --locked` passed 45 of 45, `cargo test --locked -p xtask --all-features` passed 583 of 583, and the rebuilt fuzz binary replayed all 179 corpus inputs without a failure.
+**Restored GREEN.** After the batch, the tree matched `5068c209`. `cargo test -p keep-benchmark --all-features --locked` passed 45 of 45, `cargo test --locked -p xtask --all-features` passed 583 of 583, and the rebuilt fuzz binary replayed all 179 corpus inputs without a failure. After the review fix's mutations, the tree matched that fix's commit and the same suites passed.
 
 | Test (assertion) | Source | Mutation | Observed failure of the named assertion |
 | --- | --- | --- | --- |
 | `crlf_input_cut_by_the_byte_bound_is_refused_not_truncated` | `3144877a` (the unfixed parent, with the test added) | None: this is the defect the review reported, observed RED before the fix | `Ok(173)`: the final `90` was admitted as `9` |
 | Same | `b1a240eb` | The bound filter removed; separately, `<= limit` became `<= limit + 1` | `Ok(173)` both times |
 | `lf_input_cut_mid_number_by_the_byte_bound_is_refused` | `b1a240eb` | The bound filter removed; separately, `<= limit + 1` | `Ok(172)` both times. This law passed on the unfixed parent too; it guards LF input, which was never undercounted |
-| `crlf_input_of_exactly_the_byte_bound_is_admitted_whole` (admitted) | `b1a240eb` | `<= limit` became `< limit` | `Error: InputTooLarge { limit: 177 }` |
-| Same (values `[90, 90]`) | `b1a240eb` | Admission kept only the first digit of process CPU | `left: [9, 9]`, `right: [90, 90]` |
+| `crlf_input_of_exactly_the_byte_bound_is_admitted_whole` (admitted, explicit `assert!` since the review fix) | Review fix on `7f71956b` | `<= limit` became `< limit` | Line 271: "input of exactly the bound was refused: Some(InputTooLarge { limit: 177 })". At `b1a240eb` this failed only by the `?` act refusal, `Error: InputTooLarge { limit: 177 }`; that observation is superseded |
+| Same (values `[90, 90]`) | `b1a240eb`; re-observed on the review fix | Admission kept only the first digit of process CPU | Line 278: `left: [9, 9]`, `right: [90, 90]` |
 | `input_past_the_byte_bound_is_refused_without_being_admitted`, re-observed | `b1a240eb` | `<= limit + 1`; separately, `< limit` | Line 175: `Ok((PipelineFirst, [..]))`; line 174: `Err(InputTooLarge { limit: 119 })` |
-| `the_fuzz_facade_admits_a_committed_run_at_its_exact_length` (admitted) | `5068c209` | The facade used `limit - 1` | `Error: InputTooLarge { limit: 270183 }` |
+| `the_fuzz_facade_admits_a_committed_run_at_its_exact_length` (admitted, explicit `assert!` since the review fix) | Review fix on `7f71956b` | The bound check `<= limit` became `< limit`; separately, the facade used `limit - 1` | Line 19: "a committed run of exactly the bound was refused: Some(InputTooLarge { limit: 270184 })"; with `limit - 1`, the same message with `limit: 270183`. At `5068c209` this failed only by the `?` act refusal; that observation is superseded |
 | Same (rewrites to its bytes) | `5068c209` | `write_samples` dropped the last sample | "admitted run did not rewrite to its bytes" |
-| `the_fuzz_facade_refuses_a_committed_run_one_byte_past_its_bound` | `5068c209` | The facade used `limit + 1` | Line 34: `Ok(())` |
+| `the_fuzz_facade_refuses_a_committed_run_one_byte_past_its_bound` | `5068c209`; re-observed on the review fix | The facade used `limit + 1` | Line 40: `Ok(())` |
 | `checked_in_harness_set_is_exact_and_sorted` (amended to list `transfer_samples`) | `3144877a` with the amended law, before the target existed | None: observed RED before the target was added | `left` lacked `"transfer_samples"` |
 | Fuzz oracle: admitted input within the bound | `5068c209` | `b1a240eb`'s raw byte count reverted to the stripped count plus one, seed `crlf-cut-by-bound` | Line 20: "admitted 177 bytes past a 173-byte bound" |
 | Fuzz oracle: a rewrite is admitted again | `5068c209` | The written header gained a trailing tab, seed `committed-run` | Line 26: "a rewritten record was refused" |

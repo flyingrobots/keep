@@ -266,7 +266,14 @@ fn crlf_input_of_exactly_the_byte_bound_is_admitted_whole() -> Result<(), Transf
     let text = two_rows("\r\n");
     let exact = u64::try_from(text.len()).unwrap_or(u64::MAX);
 
-    let (_, samples) = read_bounded(text.as_bytes(), exact)?;
+    let outcome = read_bounded(text.as_bytes(), exact);
+
+    assert!(
+        outcome.is_ok(),
+        "input of exactly the bound was refused: {:?}",
+        outcome.as_ref().err()
+    );
+    let (_, samples) = outcome?;
 
     assert_eq!(
         samples
