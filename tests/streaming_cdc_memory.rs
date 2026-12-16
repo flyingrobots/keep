@@ -1,53 +1,40 @@
 //! Isolated heap-allocation evidence for streaming CDC.
+//!
+//! The law body lives in `tests/support/detector_allocation_law.rs` and is
+//! shared with the large-input lane (`tests/large_input_lane.rs`), which
+//! runs it at 256 MiB and 1 GiB in release. Here each input is fed to the
+//! detector in one call, as this law always has.
 
-use allocation_counter::{AllocationInfo, measure};
-use keep::{ChunkingError, FastCdc};
+#[path = "support/detector_allocation_law.rs"]
+mod detector_allocation_law;
+#[path = "support/large_input_sources.rs"]
+mod large_input_sources;
+
+use std::error::Error;
+use std::io::Cursor;
+
+use large_input_sources::{DETECTOR_SEED, deterministic_bytes};
 
 const MINIMUM_INPUT_BYTES: usize = 16_384;
 const REPRESENTATIVE_INPUT_BYTES: usize = 1_048_576;
 const LARGE_INPUT_BYTES: usize = 4_194_304;
 
 #[test]
-fn detector_peak_heap_allocation_is_independent_of_input_length() -> Result<(), ChunkingError> {
+fn detector_peak_heap_allocation_is_independent_of_input_length() -> Result<(), Box<dyn Error>> {
     for length in [
         MINIMUM_INPUT_BYTES,
         REPRESENTATIVE_INPUT_BYTES,
         LARGE_INPUT_BYTES,
     ] {
-        let bytes = deterministic_bytes(length);
-        let mut emitted = false;
-        let mut feed_result = Ok(());
-        let mut finish_result = Ok(None);
-
-        let observed = measure(|| {
-            let mut detector = FastCdc::new();
-            feed_result = detector.feed(&bytes, |_span| {
-                emitted = true;
-            });
-            finish_result = detector.finish();
-        });
-
-        feed_result?;
-        let final_span = finish_result?;
-        assert!(emitted || final_span.is_some());
-        assert_eq!(
-            observed,
-            AllocationInfo::default(),
-            "detector allocated while processing {length} bytes"
-        );
+        let bytes = deterministic_bytes(DETECTOR_SEED, length)?;
+        // One piece as long as the input: the detector sees it in one call.
+        let mut piece = vec![0; length];
+        detector_allocation_law::detector_allocates_nothing(
+            &format!("{length} bytes"),
+            &mut Cursor::new(bytes),
+            &mut piece,
+            0,
+        )?;
     }
     Ok(())
-}
-
-fn deterministic_bytes(length: usize) -> Vec<u8> {
-    let mut state = 0x0123_4567_89ab_cdef_u64;
-    let mut bytes = Vec::with_capacity(length);
-    for _ in 0..length {
-        state ^= state.wrapping_shl(13);
-        state ^= state.wrapping_shr(7);
-        state ^= state.wrapping_shl(17);
-        let [byte, ..] = state.to_le_bytes();
-        bytes.push(byte);
-    }
-    bytes
 }
