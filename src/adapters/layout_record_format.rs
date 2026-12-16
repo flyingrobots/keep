@@ -30,21 +30,56 @@ pub(super) fn record_checksum(
     record_without_checksum: &[u8],
     record_without_checksum_length: u64,
 ) -> [u8; 32] {
+    let mut state = checksum_state();
+    state.update(record_without_checksum);
+    finish_checksum(state, record_without_checksum_length)
+}
+
+pub(super) fn calculate_layout_id(record: &[u8], record_length: LayoutRecordLength) -> LayoutId {
+    let mut state = layout_id_state();
+    state.update(record);
+    finish_layout_id(state, record_length)
+}
+
+// The checksum and identity preimages are each defined once, as a prefix
+// state and a finishing suffix, so the materialized encoder, the decoder and
+// the streaming identity hasher hash the same domain-separated framing.
+// BLAKE3's incremental update hashes the concatenation of every update, so
+// feeding the record in pieces between prefix and suffix is identical to
+// feeding it whole.
+
+/// Checksum state after its domain, format version and algorithm prefix.
+pub(super) fn checksum_state() -> blake3::Hasher {
     let mut state = blake3::Hasher::new();
     state.update(CHECKSUM_DOMAIN);
     state.update(&FORMAT_VERSION.to_be_bytes());
     state.update(&[CHECKSUM_ALGORITHM]);
-    state.update(record_without_checksum);
+    state
+}
+
+/// Appends the covered length and returns the record checksum.
+pub(super) fn finish_checksum(
+    mut state: blake3::Hasher,
+    record_without_checksum_length: u64,
+) -> [u8; 32] {
     state.update(&record_without_checksum_length.to_be_bytes());
     *state.finalize().as_bytes()
 }
 
-pub(super) fn calculate_layout_id(record: &[u8], record_length: LayoutRecordLength) -> LayoutId {
+/// Identity state after its domain, envelope version and codec prefix.
+pub(super) fn layout_id_state() -> blake3::Hasher {
     let mut state = blake3::Hasher::new();
     state.update(LAYOUT_ID_DOMAIN);
     state.update(&FORMAT_VERSION.to_be_bytes());
     state.update(&LAYOUT_CODEC.to_be_bytes());
-    state.update(record);
+    state
+}
+
+/// Appends the record length and returns the layout identity.
+pub(super) fn finish_layout_id(
+    mut state: blake3::Hasher,
+    record_length: LayoutRecordLength,
+) -> LayoutId {
     state.update(&record_length.get().to_be_bytes());
     LayoutId::from_validated_parts(record_length, *state.finalize().as_bytes())
 }
