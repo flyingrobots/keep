@@ -182,22 +182,6 @@ fn exact<T>(list: Vec<T>) -> Result<Box<[T]>, TryReserveError> {
     Ok(exact.into_boxed_slice())
 }
 
-/// Outside unit tests no reservation is refused artificially.
-#[cfg(not(test))]
-mod reservation_fault {
-    use std::collections::TryReserveError;
-
-    #[allow(
-        clippy::unnecessary_wraps,
-        reason = "the unit-test build refuses through the same signature"
-    )]
-    #[inline]
-    pub(super) const fn check() -> Result<(), TryReserveError> {
-        Ok(())
-    }
-}
-
-#[cfg(test)]
 #[path = "layout_entry_block_reservation_fault.rs"]
 pub(super) mod reservation_fault;
 
