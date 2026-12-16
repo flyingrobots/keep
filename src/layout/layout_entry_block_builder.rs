@@ -4,10 +4,11 @@
 //! unknown length admit its entries straight into the storage they are
 //! retained in (ADR-0015, flyingrobots/keep#448). Entries fill one open
 //! block whose capacity doubles from 4 up to 1,024. A block that reaches
-//! 1,024 entries moves into the block index as a boxed slice, without a
-//! copy, and is never touched again. The index doubles from 4 slots. At
-//! finish the last block and the index are each copied once into exact
-//! allocations, so the completed layout holds no slack.
+//! 1,024 entries moves into the block index as a fixed-size array behind a
+//! thin pointer, without a copy, and is never touched again. The index
+//! doubles from 4 slots. At finish the last block and the index are each
+//! copied once into exact allocations, so the completed layout holds no
+//! slack.
 //!
 //! # Transient bound
 //!
@@ -39,23 +40,24 @@
 //!
 //! Retained memory is `48 × N + 16 × ⌈N / 1,024⌉` bytes. Growth always
 //! requests an exact capacity, so the schedule does not depend on the
-//! standard library's amortized growth policy.
+//! standard library's amortized growth policy. Every reservation is
+//! fallible and reported as [`TryReserveError`]; none aborts.
 
 use std::collections::TryReserveError;
 
 use super::LayoutEntry;
-use super::layout_entry_blocks::{BLOCK_ENTRIES, LayoutEntryBlocks};
+use super::layout_entry_blocks::{BLOCK_ENTRIES, BlockSlot, FullBlock, LayoutEntryBlocks};
 
 /// Capacity of a new open block and of a new index.
 const FIRST_CAPACITY: usize = 4;
 
 /// Entry blocks under construction: sealed full blocks and one open block.
 ///
-/// Every sealed block holds exactly [`BLOCK_ENTRIES`] entries and the open
-/// block holds fewer.
+/// Every sealed slot holds a full block of exactly [`BLOCK_ENTRIES`]
+/// entries, and the open block holds fewer.
 #[derive(Debug, Default)]
 pub(super) struct LayoutEntryBlockBuilder {
-    sealed: Vec<Box<[LayoutEntry]>>,
+    sealed: Vec<BlockSlot>,
     open: Vec<LayoutEntry>,
 }
 
@@ -79,10 +81,28 @@ impl LayoutEntryBlockBuilder {
         self.reserve_next()?;
         self.open.push(entry);
         if self.open.len() == BLOCK_ENTRIES {
-            self.sealed
-                .push(std::mem::take(&mut self.open).into_boxed_slice());
+            self.seal()?;
         }
         Ok(())
+    }
+
+    /// Moves the full open block into its reserved index slot without a
+    /// copy: its length equals its capacity, so boxing it and narrowing it
+    /// to a fixed-size array reuse its allocation.
+    fn seal(&mut self) -> Result<(), TryReserveError> {
+        let open = std::mem::take(&mut self.open).into_boxed_slice();
+        match FullBlock::try_from(open) {
+            Ok(block) => {
+                self.sealed.push(BlockSlot::full(block));
+                Ok(())
+            }
+            // Unreachable: `push` seals at exactly `BLOCK_ENTRIES` entries.
+            // Refuse rather than store a block of the wrong length.
+            Err(open) => {
+                self.open = open.into_vec();
+                Vec::<u8>::new().try_reserve_exact(usize::MAX)
+            }
+        }
     }
 
     /// Makes room for the next entry, so the next [`push`](Self::push)
@@ -113,26 +133,35 @@ impl LayoutEntryBlockBuilder {
     /// Returns the allocator's refusal when a compaction or the last
     /// block's index slot cannot be allocated.
     pub(super) fn finish(mut self) -> Result<LayoutEntryBlocks, TryReserveError> {
-        let tail = self.open.len();
-        if tail != 0 {
-            let last = exact(std::mem::take(&mut self.open))?;
+        let tail = exact(std::mem::take(&mut self.open))?;
+        if let Some(first) = tail.first() {
             reserve_slot(&mut self.sealed)?;
-            self.sealed.push(last);
+            self.sealed.push(BlockSlot::partial(first.offset()));
         }
-        let full = self.sealed.len().saturating_sub(usize::from(tail != 0));
+        let full = self
+            .sealed
+            .len()
+            .saturating_sub(usize::from(!tail.is_empty()));
         // The entries are allocated, so their count fits in `usize`.
-        let len = full.saturating_mul(BLOCK_ENTRIES).saturating_add(tail);
-        Ok(LayoutEntryBlocks::from_built(exact(self.sealed)?, len))
+        let len = full
+            .saturating_mul(BLOCK_ENTRIES)
+            .saturating_add(tail.len());
+        Ok(LayoutEntryBlocks::from_built(
+            exact(self.sealed)?,
+            tail,
+            len,
+        ))
     }
 }
 
 /// Grows `list` to exactly `target` slots of capacity.
 fn reserve_exactly<T>(list: &mut Vec<T>, target: usize) -> Result<(), TryReserveError> {
+    reservation_fault::check()?;
     list.try_reserve_exact(target.saturating_sub(list.len()))
 }
 
 /// Ensures the index has room for one more block, doubling from 4 slots.
-fn reserve_slot(index: &mut Vec<Box<[LayoutEntry]>>) -> Result<(), TryReserveError> {
+fn reserve_slot(index: &mut Vec<BlockSlot>) -> Result<(), TryReserveError> {
     if index.len() < index.capacity() {
         return Ok(());
     }
@@ -148,10 +177,29 @@ fn exact<T>(list: Vec<T>) -> Result<Box<[T]>, TryReserveError> {
         return Ok(list.into_boxed_slice());
     }
     let mut exact = Vec::new();
-    exact.try_reserve_exact(list.len())?;
+    reserve_exactly(&mut exact, list.len())?;
     exact.extend(list);
     Ok(exact.into_boxed_slice())
 }
+
+/// Outside unit tests no reservation is refused artificially.
+#[cfg(not(test))]
+mod reservation_fault {
+    use std::collections::TryReserveError;
+
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the unit-test build refuses through the same signature"
+    )]
+    #[inline]
+    pub(super) const fn check() -> Result<(), TryReserveError> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "layout_entry_block_reservation_fault.rs"]
+pub(super) mod reservation_fault;
 
 #[cfg(test)]
 #[path = "layout_entry_block_builder_tests.rs"]

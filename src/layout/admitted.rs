@@ -101,8 +101,9 @@ impl AdmittedLayout {
     /// `entries() -> &[LayoutEntry]` accessor, which a one-pass stream cannot
     /// honour without a second live copy of the entries.
     #[must_use]
-    pub const fn entry_view(&self) -> LayoutEntries<'_> {
-        LayoutEntries::new(&self.entries)
+    #[inline]
+    pub fn entry_view(&self) -> LayoutEntries<'_> {
+        LayoutEntries::new(self.entries.read())
     }
 }
 

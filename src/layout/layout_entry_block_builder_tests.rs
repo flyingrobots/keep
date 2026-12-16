@@ -44,7 +44,8 @@ fn built(count: usize) -> Built {
 fn built_blocks_hold_exactly_the_pushed_entries_in_order() -> Result<(), Box<dyn std::error::Error>>
 {
     for count in COUNTS {
-        let (blocks, oracle) = built(count)?;
+        let (owned, oracle) = built(count)?;
+        let blocks = owned.read();
         assert_eq!(blocks.len(), oracle.len(), "length at {count}");
         for (index, expected) in oracle.iter().enumerate() {
             assert_eq!(
@@ -63,7 +64,8 @@ fn built_blocks_hold_exactly_the_pushed_entries_in_order() -> Result<(), Box<dyn
 fn block_partition_point_equals_the_contiguous_partition_point()
 -> Result<(), Box<dyn std::error::Error>> {
     for count in COUNTS {
-        let (blocks, oracle) = built(count)?;
+        let (owned, oracle) = built(count)?;
+        let blocks = owned.read();
         let bytes = u64::try_from(count)?.saturating_mul(u64::from(LENGTH));
         let half = bytes.checked_div(2).unwrap_or(0);
         let thresholds = [
@@ -79,7 +81,7 @@ fn block_partition_point_equals_the_contiguous_partition_point()
         for threshold in thresholds {
             let below = |entry: &LayoutEntry| entry.offset().get() < threshold;
             assert_eq!(
-                blocks.partition_point(below),
+                blocks.partition_point_by_offset(|offset| offset.get() < threshold),
                 oracle.partition_point(below),
                 "threshold {threshold} over {count} entries"
             );
@@ -87,3 +89,6 @@ fn block_partition_point_equals_the_contiguous_partition_point()
     }
     Ok(())
 }
+
+#[path = "layout_entry_block_allocation_refusal_tests.rs"]
+mod allocation_refusal;

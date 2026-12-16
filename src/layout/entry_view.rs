@@ -7,7 +7,7 @@
 use core::iter::FusedIterator;
 
 use super::LayoutEntry;
-use super::layout_entry_blocks::LayoutEntryBlocks;
+use super::layout_entry_blocks::EntryBlocks;
 use crate::ChunkOffset;
 
 /// A borrowed, read-only view of one admitted layout's canonical entries.
@@ -50,11 +50,11 @@ use crate::ChunkOffset;
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct LayoutEntries<'layout> {
-    entries: &'layout LayoutEntryBlocks,
+    entries: EntryBlocks<'layout>,
 }
 
 impl<'layout> LayoutEntries<'layout> {
-    pub(super) const fn new(entries: &'layout LayoutEntryBlocks) -> Self {
+    pub(super) const fn new(entries: EntryBlocks<'layout>) -> Self {
         Self { entries }
     }
 
@@ -74,6 +74,7 @@ impl<'layout> LayoutEntries<'layout> {
     /// Returns the entry at canonical position `index`, or `None` when
     /// `index` is not less than [`len`](Self::len).
     #[must_use]
+    #[inline]
     pub fn get(&self, index: usize) -> Option<LayoutEntry> {
         self.entries.get(index)
     }
@@ -100,12 +101,24 @@ impl<'layout> LayoutEntries<'layout> {
     /// does not partition the offsets the result is unspecified but never
     /// exceeds [`len`](Self::len). This performs `O(log n)` calls to
     /// `predicate`.
-    pub fn partition_point_by_offset<P>(&self, mut predicate: P) -> usize
+    #[inline]
+    pub fn partition_point_by_offset<P>(&self, predicate: P) -> usize
     where
         P: FnMut(ChunkOffset) -> bool,
     {
-        self.entries
-            .partition_point(|entry| predicate(entry.offset()))
+        self.entries.partition_point_by_offset(predicate)
+    }
+
+    /// Returns the last entry whose offset satisfies `predicate`, with its
+    /// position: the entry before
+    /// [`partition_point_by_offset`](Self::partition_point_by_offset), read
+    /// without a second lookup. `None` when no entry satisfies it.
+    #[inline]
+    pub(super) fn last_by_offset<P>(&self, predicate: P) -> Option<(usize, LayoutEntry)>
+    where
+        P: FnMut(ChunkOffset) -> bool,
+    {
+        self.entries.last_by_offset(predicate)
     }
 }
 
@@ -135,7 +148,7 @@ impl<'layout> IntoIterator for &LayoutEntries<'layout> {
 /// time.
 #[derive(Clone, Debug)]
 pub struct LayoutEntriesIter<'layout> {
-    entries: &'layout LayoutEntryBlocks,
+    entries: EntryBlocks<'layout>,
     /// Position of the next entry from the front.
     front: usize,
     /// One past the position of the next entry from the back.
