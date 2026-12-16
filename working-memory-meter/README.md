@@ -10,7 +10,7 @@ Every figure is in requested bytes (`Layout::size`), recorded on the thread that
 - **Working high water** is the maximum working memory over the operation, with the event at which it was first reached and the largest transient blocks live there (`composition`, at most eight).
 - **Retained** is the total size of the blocks the operation allocated that are still live when it returns.
 - **Live high water** is the maximum bytes live at once among blocks the operation allocated, transient and retained together. For a workload that frees no block allocated before the measurement, it equals `allocation-counter`'s `bytes_max`.
-- **Preexisting freed** is the total size of blocks that existed before the operation and that it freed. These frees are never credited against working memory or live bytes.
+- **Preexisting freed** is the total size of blocks that existed before the operation and that it freed. These frees are never credited against working memory or live bytes. A block that existed before the operation and that the operation reallocates counts its old size as preexisting freed and its whole new size as a block the operation allocated: retained if it is still live at return, working memory if it is freed before then. The meter cannot tell that the new block continues the old one.
 - **Phase rows** split the operation at `PhaseMarker::begin` calls. Each row has its label, first event, working high water while it was current and the retained bytes allocated in it. The rows' retained bytes sum to the total, and the largest row high water is the operation's.
 
 A block freed before the peak and a block overlapping the peak both count in full while live, and retained blocks are never subtracted from the transient. Those are the two blind spots of the peak-minus-retained metric this meter replaces (#422, #423).
@@ -50,4 +50,4 @@ The event log is allocated before recording and freed after it, so it never appe
 - Only the measuring thread is recorded. Memory a helper thread allocates is invisible. A block the operation allocates and another thread frees looks retained, unless its address is reused, which refuses.
 - Figures are requested sizes. Allocator rounding, fragmentation and the stack are not measured.
 - Measurements serialize process-wide: a measurement on another thread waits for the current one.
-- The laws in `tests/` are calibration evidence for this instrument. They establish nothing about Keep storage.
+- The laws in `tests/` and the unit laws in `src/` are calibration evidence for this instrument. They establish nothing about Keep storage. `xtask/tests/unsafe_admission_contract.rs` enforces that only this crate and `repository-process-spawn` permit `unsafe_code`, and that no manifest depends on this crate outside a dev-dependency table.
