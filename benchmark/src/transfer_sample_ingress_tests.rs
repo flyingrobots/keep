@@ -284,3 +284,31 @@ fn crlf_input_of_exactly_the_byte_bound_is_admitted_whole() -> Result<(), Transf
     );
     Ok(())
 }
+
+#[test]
+fn a_line_of_many_fields_is_refused_without_memory_per_field() {
+    let tabs = 1_000_000;
+    let text = format!("{HEADER}{}\n", "\t".repeat(tabs));
+    let mut outcome = None;
+
+    let observed = allocation_counter::measure(|| {
+        outcome = Some(read(text.as_bytes()).map(|_| ()));
+    });
+
+    assert!(
+        matches!(
+            outcome,
+            Some(Err(TransferSampleError::MalformedSamples {
+                line: 2,
+                kind: TransferSampleDefect::FieldCount
+            }))
+        ),
+        "{outcome:?}"
+    );
+    let ceiling = u64::try_from(4 * tabs).unwrap_or(u64::MAX);
+    assert!(
+        observed.bytes_max <= ceiling,
+        "admitting a {tabs}-tab line held {} bytes at its peak, above {ceiling}",
+        observed.bytes_max
+    );
+}

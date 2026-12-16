@@ -123,10 +123,17 @@ const fn too_large_error(limit: u64) -> TransferSampleError {
 }
 
 fn admit(line: &str) -> Result<(TransferRunOrder, TransferSample), TransferSampleDefect> {
-    let fields: Vec<&str> = line.split('\t').collect();
-    let [order, length, operation, path, pair, elapsed, cpu] = fields.as_slice() else {
+    // Seven fixed slots, then a check for an eighth: memory does not grow
+    // with the number of tabs on a malformed line.
+    let mut split = line.split('\t');
+    let mut fields = [""; 7];
+    for slot in &mut fields {
+        *slot = split.next().ok_or(TransferSampleDefect::FieldCount)?;
+    }
+    if split.next().is_some() {
         return Err(TransferSampleDefect::FieldCount);
-    };
+    }
+    let [order, length, operation, path, pair, elapsed, cpu] = fields;
     let order = TransferRunOrder::parse(order).ok_or(TransferSampleDefect::Order)?;
     let length = decimal(length)
         .and_then(|value| usize::try_from(value).ok())
