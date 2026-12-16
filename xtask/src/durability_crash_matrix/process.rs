@@ -76,21 +76,28 @@ fn child_command(
 /// is bounded by [`DEADLINE`].
 fn await_readiness(
     listener: &UnixListener,
-    mut command: Command,
+    command: Command,
 ) -> Result<(), DurabilityCrashMatrixError> {
     let deadline = Instant::now()
         .checked_add(DEADLINE)
         .ok_or(DurabilityCrashMatrixError::Timeout { duration: DEADLINE })?;
-    let (mut child, group) = spawn(&mut command)?;
+    let (mut child, group) = spawn(command)?;
     let readiness_stream = wait_for_ready(listener, &mut child, deadline);
     let termination = terminate(group, &mut child);
     let _readiness_stream = readiness_stream?;
     termination
 }
 
-fn spawn(command: &mut Command) -> Result<(Child, ProcessGroup), DurabilityCrashMatrixError> {
-    let mut child = crate::bounded_process::spawn_in_process_group(command)
-        .map_err(|source| DurabilityCrashMatrixError::io("spawn crash child", source))?;
+/// Spawns the child, then drops the command.
+///
+/// A `Command` keeps the parent's copy of every descriptor it was given for
+/// the child's standard streams. Dropping it here leaves the child as the only
+/// holder, so the child's death closes them.
+fn spawn(mut command: Command) -> Result<(Child, ProcessGroup), DurabilityCrashMatrixError> {
+    let spawned = crate::bounded_process::spawn_in_process_group(&mut command);
+    drop(command);
+    let mut child =
+        spawned.map_err(|source| DurabilityCrashMatrixError::io("spawn crash child", source))?;
     match ProcessGroup::for_child(&child) {
         Ok(group) => Ok((child, group)),
         Err(source) => {
