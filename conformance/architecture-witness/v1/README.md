@@ -32,6 +32,7 @@ record. Nothing emits a witness yet; that is issue
 - `exception-policy.preimage.hex` and `exception-policy.digest` are the same
   policy with one register entry and a ceiling of one. The exception witness
   carries this digest.
+- `schema/` holds Parley-vous result lines for JSON Schema validation, described under [Schema-validation fixtures](#schema-validation-fixtures).
 - `ORIGIN.md` records how each file was built.
 
 A `*.witness.json` file holds exactly the canonical bytes of one witness
@@ -77,6 +78,28 @@ No golden witness contains a control-character escape (`\b`, `\t`, `\n`,
 `\f`, `\r` or `\u00xx`), because no field admits a control character. Those
 escapes are checked by one law over a bare string, not by a fixture.
 
+## Schema-validation fixtures
+
+The schema [`keep.architecture.witness.schema.json`](../../../docs/formats/architecture-witness/keep.architecture.witness.schema.json) describes a whole Parley-vous result line with the witness as its `value`, so a bare witness is not valid against it. The files under `schema/` are result lines: a fixed prefix (`_schema`, `event` `result`, `run`, `seq`, `t`), a witness as `value`, and `}`. `cargo xtask documentation-integrity-check` validates them with `@jirutka/ajv-cli` 6.0.0 over `ajv` 8.20.0, JSON Schema Draft 2020-12 in strict mode, and the laws in `xtask/src/architecture_witness/tests/schema_fixtures.rs` decode each `value`.
+
+| Fixture | Schema | Decoder |
+| --- | --- | --- |
+| `accepted/clean`, `accepted/violation`, `accepted/exception`, `accepted/escaped` | accepts | admits; the `value` is the golden witness byte for byte |
+| `rejected/uppercase-policy-digest` | rejects (`pattern`) | refuses: `TextRefusal::NotLowerHex` |
+| `rejected/empty-governed-modules` | rejects (`minItems`) | refuses: `WitnessError::GovernedModulesEmpty` |
+| `rejected/rule-version-over-u32` | rejects (`maximum`) | refuses: `RuleVersionExceedsMaximum` |
+| `rejected/unknown-tree-state` | rejects (`enum`) | refuses: `UnknownWord` |
+| the four bare `*.witness.json` files | rejects (no `event`, `value` and other line members) | admits; they are the golden witnesses |
+| `differences/multibyte-over-byte-bound` | accepts: 128 characters are within `maxLength` 255 | refuses: 256 bytes, `TextRefusal::TooLong` |
+| `differences/unsorted-violations` | accepts: the schema states no array order | refuses: `NotAscending` |
+| `differences/unknown-member` | accepts: the schema is open | refuses: `UnknownMember` |
+| `differences/c1-control-character` | accepts: the schema states no control-character rule | refuses: `TextRefusal::ControlCharacter` (U+0085) |
+| `differences/parent-segment-path` | accepts: the schema states no path profile | refuses: `RelativePathError::ParentSegment` |
+| `differences/duplicate-member` | accepts: a validator sees parsed values | refuses: `CanonicalJsonError::MemberDuplicated` |
+| `differences/noncanonical-whitespace` | accepts: a validator sees parsed values | refuses: `CanonicalJsonError::Whitespace` |
+
+Every file is named `<fixture>.result.json`. A fixture under `differences/` is an intentional difference between schema validation and canonical decoder admission; the decoder governs.
+
 ## Laws that read this corpus
 
 The laws are in `xtask/src/architecture_witness/tests/`. Run them with:
@@ -96,6 +119,7 @@ cargo test -p xtask --locked --lib architecture_witness
   mutations are tables in `canonical_json_refusals.rs`,
   `member_corruption.rs` and `finding_corruption.rs`, not files here: each is
   a find-and-replace on one of these fixtures.
+- Each schema-validation fixture must carry its witness inside the exact line framing, and the decoder must give its `value` the outcome the table above states.
 
 The four witnesses are also the seeds of the `architecture_witness` fuzz
 target.

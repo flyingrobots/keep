@@ -131,6 +131,39 @@ UTF-8 byte order by hand, U+FF5E (`EF BD 9E`) before U+1F600
 
 In the fourth build only the `policy_digest` value changed, so the witnesses were not retyped. In each committed witness the third build's 64-digit digest was replaced with the fourth build's `b3sum` output by `LC_ALL=C sed "s/<old>/<new>/"`, and the result was cut back to the file's original length with `head -c` so that no final newline was added. Each file kept its length (2,759, 2,864, 2,960 and 592 bytes), held the new digest exactly once, and was still reproduced byte for byte by `jq -cjS .`.
 
+### Schema-validation fixtures
+
+The files under `schema/` were added on 2026-12-15 for acceptance criterion 4 of #282. Each is one Parley-vous result line: a fixed prefix holding `_schema`, `event`, `run`, `seq` and `t`, then a witness as `value`, then `}`. The witness is a golden witness byte for byte (`accepted/`), or a golden witness changed by one `sed` substitution (`rejected/`, `differences/`). They were built by this POSIX `sh` procedure, run once from this directory with the throwaway script outside the repository; no Rust code ran:
+
+```sh
+set -eu
+export LC_ALL=C
+prefix='{"_schema":{"id":"keep.architecture.witness","version":"1.0.0"},"event":"result","run":"keep-architecture-witness-fixture","seq":1,"t":"2026-12-05T00:00:00Z","value":'
+line() { printf '%s%s}' "$prefix" "$2" > "schema/$1.result.json"; }
+changed() { sed "$2" "$1.witness.json"; }
+mkdir -p schema/accepted schema/rejected schema/differences
+for name in clean violation exception escaped; do
+  line "accepted/$name" "$(cat "$name.witness.json")"
+done
+digest=$(cat main-policy.digest)
+upper=$(printf '%s' "$digest" | tr 'a-f' 'A-F')
+line rejected/uppercase-policy-digest "$(changed clean "s/$digest/$upper/")"
+line rejected/empty-governed-modules "$(changed clean 's/"governed_modules":\[[^]]*\]/"governed_modules":[]/')"
+line rejected/rule-version-over-u32 "$(changed clean 's/"rule_version":1,/"rule_version":4294967296,/')"
+line rejected/unknown-tree-state "$(changed clean 's/"tree":"clean"/"tree":"dirty"/')"
+e128=$(printf '\303\251%.0s' $(seq 1 128))
+line differences/multibyte-over-byte-bound "$(changed clean "s/\"checker_version\":\"0.0.0\"/\"checker_version\":\"$e128\"/")"
+line differences/unsorted-violations "$(changed violation 's/\({"file":"src\/pipeline\/sink.rs","name":"\*"}\),\({[^]]*}\)\]/\2,\1]/')"
+line differences/unknown-member "$(changed clean 's/"violations":\[\]}/"violations":[],"zone":1}/')"
+c1=$(printf '\302\205')
+line differences/c1-control-character "$(changed violation "s/\"name\":\"\\*\"/\"name\":\"$c1\"/")"
+line differences/parent-segment-path "$(changed violation 's/"file":"src\/pipeline\/sink.rs"/"file":"src\/..\/sink.rs"/')"
+line differences/duplicate-member "$(changed clean 's/"checker_version":"0.0.0",/"checker_version":"0.0.0","checker_version":"0.0.0",/')"
+line differences/noncanonical-whitespace "$(changed clean 's/"checker_version":"0.0.0"/"checker_version": "0.0.0"/')"
+```
+
+`$(...)` drops no byte of a witness, which ends in `}` and has no final newline, and `printf '%s%s}'` adds none. The 128 copies of U+00E9 are 256 bytes written with the octal escapes `\303\251`; U+0085 is the two bytes `\302\205`, written raw. Afterwards each line's prefix and suffix were checked by eye and by the law `each_accepted_fixture_carries_its_golden_witness_unchanged`, and each file was validated with `@jirutka/ajv-cli` 6.0.0 over `ajv` 8.20.0 as `cargo xtask documentation-integrity-check` runs it. The expected outcomes are in the [README](README.md#schema-validation-fixtures).
+
 ## Review controls
 
 - The laws rebuild each witness from a typed value stated in
