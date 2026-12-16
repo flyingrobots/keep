@@ -16,7 +16,7 @@ fn fuzz_only_license_exceptions_are_package_and_version_scoped() {
     for exception in [
         r#"crate = "libfuzzer-sys@0.4.13""#,
         r#"crate = "memchr@2.8.3""#,
-        r#"crate = "winx@0.36.4""#,
+        r#"crate = "winx@0.36.5""#,
         r#"crate = "zmij@1.0.23""#,
     ] {
         assert!(POLICY.contains(exception), "missing {exception}");
@@ -37,4 +37,15 @@ fn root_dependency_gate_checks_every_workspace_member() {
 #[test]
 fn xtask_only_license_exception_is_package_and_version_scoped() {
     assert!(POLICY.contains(r#"{ allow = ["Zlib"], crate = "foldhash@0.2.0" },"#));
+}
+
+#[test]
+fn duplicate_versions_are_admitted_one_package_version_at_a_time() {
+    assert!(POLICY.contains(r#"multiple-versions = "warn""#));
+    assert!(POLICY.contains(r#"crate = "io-lifetimes@2.0.4""#));
+}
+
+#[test]
+fn exceptions_matched_by_only_one_workspace_do_not_warn_in_the_other() {
+    assert!(POLICY.contains(r#"unused-license-exception = "allow""#));
 }
