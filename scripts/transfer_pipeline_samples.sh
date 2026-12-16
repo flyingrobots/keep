@@ -83,7 +83,8 @@ linux_environment() {
   section 'commit' printf '%s\n' "$commit"
   section 'started (UTC)' date -u +%Y-%m-%dT%H:%M:%SZ
   section 'settings' printf 'runs=%s samples=%s warmup=%s\n' "$runs" "$samples" "$warmup"
-  section 'kernel' uname -a
+  # Not `uname -a`: the host name can carry a network domain.
+  section 'kernel' uname -srvm
   if [[ "$time_flag" == -l ]]; then darwin_environment; else linux_environment; fi
   section 'rustc' rustc -vV
   section 'cargo' cargo -V
