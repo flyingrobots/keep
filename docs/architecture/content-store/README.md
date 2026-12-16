@@ -201,8 +201,9 @@ a blob matched by digest alone, a membership answer that alone accepts a
 near miss, a range read that flushes its output, an error outside the
 shared classes) is reported at the first step the fault affects and reduced
 to one step. The reduction starts from the first divergent step when that
-step diverges alone; it is a budget-bounded reduction, not a minimum (the
-reducer stops trying candidates once its replay budget is spent), and can
+step diverges alone; it is a budget-bounded reduction, not a minimum (a
+failed deletion is not retried after later deletions or simplifications, and
+the reducer stops trying candidates once its replay budget is spent), and can
 show a different divergence when two faults are present.
 
 ## Provenance
