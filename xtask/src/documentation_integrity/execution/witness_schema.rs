@@ -9,7 +9,8 @@
 //! schema that fails to compile, which also exits with code 1, is not
 //! mistaken for a rejection. The fixtures and the outcomes the canonical
 //! decoder gives them are described in
-//! `conformance/architecture-witness/v1/schema/README.md`.
+//! `conformance/architecture-witness/v1/README.md` (section "Schema-validation
+//! fixtures").
 //!
 //! Each run is one bounded tool execution through the corpus-guarded runner,
 //! against the repository snapshot.

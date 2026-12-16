@@ -346,6 +346,7 @@ Out:
   that identifier adds the name set.
 - **The order in which a caller lists governed modules.** The preimage sorts
   them.
+- **The limits outside the resolver.** The decision record byte limit (1 MiB, `DECISION_RECORD_BYTE_LIMIT` in `xtask/src/source_structure/decision_record.rs`) and the Git path stream limit (16 MiB, `GIT_PATH_STREAM_LIMIT_BYTES` in `xtask/src/git_inventory/path_stream.rs`) can refuse a run, but they refuse the whole check before any verdict exists, rather than turning a pass into a violation. #282 scopes the policy's bounds to the source bound and the resolver's budgets.
 
 The converse holds too: a change to checked source that is not a policy input does not move the digest. The law `a_comment_in_src_layout_leaves_the_policy_digest_unchanged` builds a scratch Git repository from the checkout's `src/lib.rs`, `src/layout/mod.rs` and decision records, computes the digest the way the live-policy law does, appends a comment to `src/layout/mod.rs`, and requires the same digest, which must also be the committed one. It was calibrated by temporarily folding the length of `src/layout/mod.rs` into the mechanism identifier, which made it fail with two digests. The law covers the path that builds the policy today; the emitter (#283) must build its policy the same way for the claim to hold of emitted witnesses.
 
