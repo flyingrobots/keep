@@ -11,7 +11,7 @@ use super::{
     exclusive_attachments,
     image_session::{self, ImageSessionError},
     report_eject_refusal,
-    volume_detach::{self, EjectAttemptLimit},
+    volume_detach::{self, EjectWaitBound},
 };
 
 #[test]
@@ -26,8 +26,8 @@ fn a_failing_body_still_leaves_the_image_detached() -> LawResult {
     });
 
     let leftover = attachment_listing::attached(Path::new(&occupier.image))?;
-    let limit = EjectAttemptLimit::LAW;
-    volume_detach::release(occupier.mounted(), limit, &mut report_eject_refusal)?;
+    let bound = EjectWaitBound::LAW;
+    volume_detach::release(occupier.mounted(), bound, &mut report_eject_refusal)?;
     assert_eq!(leftover, None, "the failed body left the image attached");
     let Err(ImageSessionError::Body(body)) = outcome else {
         return Err(format!("expected the body's failure, observed {outcome:?}").into());
@@ -51,8 +51,8 @@ fn an_image_attached_before_the_span_is_refused_by_name() -> LawResult {
         Ok(())
     });
 
-    let limit = EjectAttemptLimit::LAW;
-    volume_detach::release(occupier.mounted(), limit, &mut report_eject_refusal)?;
+    let bound = EjectWaitBound::LAW;
+    volume_detach::release(occupier.mounted(), bound, &mut report_eject_refusal)?;
     let Err(ImageSessionError::AlreadyAttached { image, devices }) = outcome else {
         return Err(format!("expected a refused precondition, observed {outcome:?}").into());
     };

@@ -9,10 +9,11 @@
 use std::{
     error::Error,
     fs::{self, File},
-    num::NonZeroU32,
+    ops::RangeInclusive,
     os::unix::process::ExitStatusExt,
     path::Path,
     process::{self, ExitStatus},
+    time::{Duration, Instant},
 };
 
 use super::{
@@ -23,7 +24,7 @@ use super::{
     exclusive_attachments,
     hdiutil_invocation::{self, HdiutilFailure, HdiutilFailureCause},
     image_session,
-    volume_detach::{self, EjectAttemptLimit},
+    volume_detach::{self, EjectWaitBound},
 };
 
 /// Opens the whole-image device node of an attached occupier.
@@ -64,8 +65,8 @@ fn a_held_image_device_delays_the_eject_until_it_is_released() -> LawResult {
 
     let detached = image_session::with_attached(&occupier, || {
         let mut held = Some(hold_device(&occupier)?);
-        let limit = EjectAttemptLimit::LAW;
-        let detached = volume_detach::detach(occupier.mounted(), limit, &mut |refusal| {
+        let bound = EjectWaitBound::LAW;
+        let detached = volume_detach::detach(occupier.mounted(), bound, &mut |refusal| {
             refusals.push(refusal.to_string());
             drop(held.take());
         });
@@ -88,8 +89,14 @@ fn a_held_image_device_delays_the_eject_until_it_is_released() -> LawResult {
     Ok(())
 }
 
+/// How many refused ejects the outlasting holder lets pass before it releases: more
+/// than the 20 a count-bounded wait allowed. A hosted refusal took about 65
+/// milliseconds, so hosted runs spent those 20 in about 1.3 seconds, and a holder
+/// outside the laws outlasted them (#250). A local refusal took about 0.6 seconds.
+const OUTLASTING_REFUSALS: u32 = 25;
+
 #[test]
-fn a_device_held_past_the_limit_fails_the_detach_with_every_refusal() -> LawResult {
+fn a_device_held_through_many_quick_refusals_is_waited_out() -> LawResult {
     let Some(occupier) = RunnerImage::occupier() else {
         return Ok(());
     };
@@ -97,20 +104,58 @@ fn a_device_held_past_the_limit_fails_the_detach_with_every_refusal() -> LawResu
     let mut observed = 0_u32;
 
     let detached = image_session::with_attached(&occupier, || {
-        let held = hold_device(&occupier)?;
-        let limit = EjectAttemptLimit::new(NonZeroU32::MIN.saturating_add(1));
-        let detached = volume_detach::detach(occupier.mounted(), limit, &mut |_| {
+        let mut held = Some(hold_device(&occupier)?);
+        let detached = volume_detach::detach(occupier.mounted(), EjectWaitBound::LAW, &mut |_| {
             observed = observed.saturating_add(1);
+            if observed == OUTLASTING_REFUSALS {
+                drop(held.take());
+            }
         });
         drop(held);
         Ok(detached)
     })?;
 
+    // Oracle: this process held the device for exactly that many refusals, as the
+    // hosted holder of #250 held it for that long; the wait must outlast it.
+    assert!(detached.is_ok(), "{detached:?}");
+    assert!(observed >= OUTLASTING_REFUSALS, "{observed}");
+    Ok(())
+}
+
+#[test]
+fn a_device_held_past_the_wait_bound_fails_the_detach_with_every_refusal() -> LawResult {
+    let Some(occupier) = RunnerImage::occupier() else {
+        return Ok(());
+    };
+    let _attachments = exclusive_attachments();
+    let wait = Duration::from_secs(1);
+    let mut observed = 0_u32;
+
+    let (detached, waited) = image_session::with_attached(&occupier, || {
+        let held = hold_device(&occupier)?;
+        let started = Instant::now();
+        let detached =
+            volume_detach::detach(occupier.mounted(), EjectWaitBound::new(wait), &mut |_| {
+                observed = observed.saturating_add(1);
+            });
+        let waited = started.elapsed();
+        drop(held);
+        Ok((detached, waited))
+    })?;
+
     let Err(DetachError::DeviceHeld { refusals }) = detached else {
         return Err(format!("expected the device to stay held, observed {detached:?}").into());
     };
+    // Oracle: the device stayed held throughout, so the detach fails only once the
+    // bound has elapsed, and reports each refusal the observer saw, in order.
     let attempts: Vec<u32> = refusals.iter().map(|refusal| refusal.attempt).collect();
-    assert_eq!((attempts.as_slice(), observed), ([1, 2].as_slice(), 2));
+    let expected: Vec<u32> = RangeInclusive::new(1, observed).collect();
+    assert_eq!(attempts, expected);
+    assert!(observed >= 1, "{observed}");
+    assert!(
+        waited >= wait,
+        "failed after {waited:?} of a {wait:?} bound"
+    );
     Ok(())
 }
 
@@ -125,10 +170,9 @@ fn a_handle_still_open_on_the_volume_fails_the_detach_without_waiting() -> LawRe
     let detached = image_session::with_attached(&occupier, || {
         let name = Path::new(&occupier.mount).join("keep-leaked-handle");
         let leaked = File::create(&name)?;
-        let detached =
-            volume_detach::detach(occupier.mounted(), EjectAttemptLimit::LAW, &mut |_| {
-                observed = observed.saturating_add(1);
-            });
+        let detached = volume_detach::detach(occupier.mounted(), EjectWaitBound::LAW, &mut |_| {
+            observed = observed.saturating_add(1);
+        });
         drop(leaked);
         // The file is removable only if the volume is still mounted.
         fs::remove_file(&name)?;

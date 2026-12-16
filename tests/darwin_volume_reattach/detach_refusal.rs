@@ -41,7 +41,7 @@ pub(super) enum DetachError {
         /// What `lsof` reported about the mount point.
         holders: String,
     },
-    /// The volume unmounted, and every eject up to the limit was refused.
+    /// The volume unmounted, and every eject within the wait bound was refused.
     DeviceHeld {
         /// Each refusal, in order.
         refusals: Vec<EjectRefusal>,

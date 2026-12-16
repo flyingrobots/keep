@@ -17,7 +17,7 @@ use super::{
     detach_refusal::DetachError,
     hdiutil_invocation::HdiutilFailure,
     report_eject_refusal,
-    volume_detach::{self, EjectAttemptLimit},
+    volume_detach::{self, EjectWaitBound},
 };
 
 /// Why a span over an attached image did not complete.
@@ -102,7 +102,7 @@ pub(super) fn with_attached<Observed>(
     let observed = body();
     let released = volume_detach::release(
         image.mounted(),
-        EjectAttemptLimit::LAW,
+        EjectWaitBound::LAW,
         &mut report_eject_refusal,
     );
     match (observed, released) {
