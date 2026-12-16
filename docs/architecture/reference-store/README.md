@@ -172,8 +172,9 @@ remain non-durable before, during, and after the operation.
   chunks are not loaded and selected-chunk corruption refuses before output.
 - `tests/streaming_cas_memory.rs` proves committed-layout reconstruction and
   range reads allocate no adapter-owned heap memory.
-- `tests/reference_commit_memory.rs` proves a commit allocates the same
-  constant at 221, 893 and 3,561 unique chunks, at most 4,096 bytes.
+- `tests/reference_commit_memory.rs` proves a commit into the empty store
+  that did the staging allocates the same constant at 221, 893 and 3,561
+  unique chunks, at most 4,096 bytes.
 - `src/adapters/reference/chunk_index_tests.rs` proves a commit publishes
   exactly the staged chunks as one generation, already-held chunks add no
   generation, and a conflicting chunk refuses without changing the index.
