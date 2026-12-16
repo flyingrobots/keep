@@ -10,7 +10,7 @@ All runs are at commit `d3eb21fec067d1b76de09a3b20b1a4ddd166aed8` (clean tree), 
 
 The command was `scripts/transfer_pipeline_samples.sh RESULTS_DIR 500 20`. It ran from 2026-12-16T06:51:58Z to 06:58:58Z. Each run times 500 pairs after 20 untimed warmup pairs, for each of read-to-write and copy-to-write at 1 MiB and 4 MiB. Runs 1, 3 and 5 time the pipeline first in each pair; runs 2 and 4 time the copy loop first.
 
-[summary-all.tsv](summary-all.tsv) holds every run's p50, p90, p99 and maximum, in nanoseconds, for both paths and both clocks. `elapsed` is wall-clock time. `process-cpu` is the process CPU clock (user plus system), read independently at the start and end of each sample. The harness is single-threaded, so it is the workload's CPU consumption. All rows are included. The raw sample files (500 samples per workload and run, about 1 MiB in all) are not committed. Their SHA-256 digests are:
+[summary-all.tsv](summary-all.tsv) holds every run's p50, p90, p99 and maximum, in nanoseconds, for both paths and both clocks. `elapsed` is wall-clock time. `process-cpu` is the process CPU clock (user plus system), read independently at the start and end of each sample. The harness is single-threaded, so it is the workload's CPU consumption. All rows are included. The raw sample files (500 samples per workload and run, about 1 MiB in all) are not committed. That is a gap: a reviewer cannot recompute the percentiles from the committed data, only check a copy of the raw files against these SHA-256 digests:
 
 | Run (lead) | `samples.tsv` SHA-256 |
 | --- | --- |
@@ -30,19 +30,31 @@ Testing Standards §16 asks that the measurement distinguish a deliberately wors
 std::hint::black_box(blake3::hash(bytes.get(..bytes.len() / 4).unwrap_or_default()));
 ```
 
-The worsened-sixteenth run came first, then control, then worsened-quarter. They ran from 23:00 to 23:02 local time, with load averages of 2.3 to 3.4. [calibration.tsv](calibration.tsv) holds all three summaries. The read-to-write pipeline's percentile relative to the same run's copy loop was:
+The worsened-sixteenth run came first, then control, then worsened-quarter. They ran from 23:00 to 23:02 local time, with load averages of 2.3 to 3.4. [calibration.tsv](calibration.tsv) holds all three summaries. Each table below gives the read-to-write pipeline's percentile relative to the same run's copy loop, rounded half up to two decimals. The first table is elapsed time:
 
 | Build | 1 MiB p50 / p90 / p99 | 4 MiB p50 / p90 / p99 |
 | --- | --- | --- |
 | control | −0.95% / −1.24% / −0.75% | −1.18% / −1.35% / −1.59% |
-| worsened-sixteenth | +0.42% / +0.41% / −0.08% | 0.00% / −0.32% / +0.66% |
+| worsened-sixteenth | +0.42% / +0.42% / −0.08% | 0.00% / −0.32% / +0.66% |
 | worsened-quarter | +3.45% / +4.98% / +6.26% | +3.12% / +3.40% / +5.52% |
+
+The second table is process CPU time:
+
+| Build | 1 MiB p50 / p90 / p99 | 4 MiB p50 / p90 / p99 |
+| --- | --- | --- |
+| control | −0.95% / −1.16% / −0.71% | −1.20% / −1.33% / −1.56% |
+| worsened-sixteenth | +0.42% / +0.43% / −0.06% | +0.00% / −0.45% / +1.20% |
+| worsened-quarter | +3.43% / +4.75% / +4.18% | +3.11% / +3.38% / +5.45% |
 
 The harness reports the quarter worsening as a regression at every percentile and both sizes. It only partly resolves the sixteenth worsening: at 1 MiB the p50 and p90 cross over, and at 4 MiB the run is inconclusive. So the measured resolution on this host is a few percent. A difference near 1–2% is at the edge of what this setup can distinguish. Copy-to-write does not use `WriteSink`. In all three builds its pipeline p50 stayed 39–40% below the same run's copy loop, at both sizes. So the worsening moved only the path it touched.
 
 ## The September copy-loop figure
 
 The September divan medians (closed #107 branch, `1dbbf7f`) put the copy loop's copy-to-write at 7.90 ms at 1 MiB. Today the same commit's `benches/transfer_pipeline.rs`, run on this host (`cargo bench --bench transfer_pipeline -- --sample-count 30 copy_to_write`), gives medians of 12.33 ms (copy loop) and 7.561 ms (pipeline) at 1 MiB, and 51.16 ms and 30.3 ms at 4 MiB. Current `main` gives the same in both divan and the sampling harness. So the change in the copy loop's figure did not come from code that changed after `1dbbf7f`. Why the September run recorded 7.90 ms was not determined: its host and conditions were not recorded.
+
+## Observation rule and tolerance
+
+The reading applies one rule: no regression is reported when every p50, p90 and p99 of the pipeline is at or below the same-run baseline in every run, on both clocks. Maxima are reported but not ruled on. Testing Standards §16 asks for declared tolerances, and **no tolerance is declared**. Choosing one is an owner policy decision, and this record leaves it open as a gap.
 
 ## Limits
 
