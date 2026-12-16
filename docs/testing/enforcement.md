@@ -157,10 +157,11 @@ This section is the execution-profile record for the required jobs of [CI](../..
 | `Rust release tests` (`release-tests`) | `ubuntu-latest` | The optimized crash matrix and `cargo test --workspace --all-features --release --locked`. |
 | `Native macOS storage` (`macos`) | `macos-15` | On default APFS: the debug crash matrix and the debug suite. |
 | `Native macOS storage (release)` (`macos-release`) | `macos-15` | Clippy; on default APFS: the optimized crash matrix and the release suite. |
-| `Native macOS storage (case-sensitive APFS)` (`macos-case-sensitive`) | `macos-15` | On the case-sensitive image: the debug suite, the volume-reattachment law and the debug crash matrix. |
+| `Native macOS storage (case-sensitive APFS)` (`macos-case-sensitive`) | `macos-15` | On a case-sensitive image: the debug suite. |
+| `Native macOS storage (case-sensitive APFS recovery)` (`macos-case-sensitive-recovery`) | `macos-15` | On its own case-sensitive image: the volume-reattachment law and the debug crash matrix. |
 | `Documentation and workflow integrity`, `Runtime fuzz smoke`, `Dependency policy` | `ubuntu-latest` | Unchanged. |
 
-The case-sensitive job no longer inherits the default-APFS scratch selection that the serial job set before mounting the image. Its suite already set both `KEEP_TEST_SCRATCH_ROOT` and `KEEP_TEST_EXPECT_APFS_VARIANT` inline; the reattachment law and the crash matrix read neither variable, so the commands observe the same filesystem as before.
+The case-sensitive jobs no longer inherit the default-APFS scratch selection that the serial job set before mounting the image. Every case-sensitive command already names its scratch location inline (`KEEP_TEST_SCRATCH_ROOT` or `TMPDIR`), the suite also sets `KEEP_TEST_EXPECT_APFS_VARIANT` inline, and the reattachment law and the crash matrix do not read that variable, so each command observes the same filesystem as before. The reattachment law and the crash matrix now run on a fresh image instead of one the suite has used; each creates its own store, and neither reads state the suite leaves behind.
 
 ### Debug-profile cost of `blake3`
 
@@ -178,9 +179,23 @@ No test, threshold, input size or profile changed. The large-input laws stay in 
 
 ### Measurements
 
-MEASUREMENTS_PLACEHOLDER
+Wall time is from a job's first step to its last, which excludes runner queueing. All runs were on 2026-12-16.
 
-### Remaining gaps
+| Job | Before: main, run 49841825205 | After, cold cache: run 49858736027 | After, warm cache: run 49865623717 |
+| --- | --- | --- | --- |
+| `Rust quality gates` | 13 min 06 s (debug and release suites included) | failed early on an undeclared policy test | 1 min 52 s |
+| `Rust debug tests` | in `Rust quality gates` (step 457 s) | 4 min 00 s | 2 min 43 s |
+| `Rust release tests` | in `Rust quality gates` (steps 149 s and 33 s) | 3 min 08 s | 2 min 38 s |
+| `Native macOS storage` | 22 min 05 s (all macOS work) | 5 min 14 s | 3 min 29 s |
+| `Native macOS storage (release)` | in `Native macOS storage` | 5 min 10 s | 4 min 09 s |
+| `Native macOS storage (case-sensitive APFS)` | in `Native macOS storage` (step 535 s) | about 10 min, recovery steps included | 11 min 25 s, recovery steps included |
+| `Runtime fuzz smoke` | 5 min 35 s | 5 min 39 s | 6 min 13 s |
+| `Documentation and workflow integrity` | 41 s | 35 s | 36 s |
+| `Dependency policy` | 28 s | 24 s | 27 s |
+
+The case-sensitive job was the slowest after the split. Its debug suite took 461 s and 569 s in the two runs, of which the `keep` unit tests took about 270 s: they are bound by `F_FULLFSYNC` on the sparse image, not by computation, and the same tests take about 92 s on the runner's default volume. The reattachment law and the crash matrix therefore moved to their own job; FINAL_RUN_PLACEHOLDER
+
+### Layout gaps
 
 - **No failing budget.** A run over 10 minutes is visible only in review.
 - **Unread setup steps.** The inventory reads `cargo` commands and the scratch-selection and mount steps. It does not read the toolchain, cache or tool-install steps, or a step that writes `$GITHUB_ENV` with another value between a selection and a command.
