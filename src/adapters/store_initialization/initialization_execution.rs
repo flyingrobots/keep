@@ -14,7 +14,7 @@ use super::initialization_reader_fence::admit_reader_fence;
 use super::{
     StoreInitializationBoundary as Boundary, StoreInitializationDirectory as Directory,
     StoreInitializationError as Error, StoreInitializationPhase as Phase,
-    StoreInitializationPrefix as Prefix, initialization_observation,
+    StoreInitializationPrefix as Prefix, initialization_marker_link, initialization_observation,
 };
 use crate::adapters::FilesystemWriterLock;
 
@@ -131,13 +131,16 @@ impl Execution<'_, '_, '_> {
                 self.phase(Phase::WriteMarkerStage, MarkerStage::create)?
             }
             Prefix::MarkerStaged | Prefix::ReaderFenced | Prefix::Directories { .. } => {
-                reopen(self.root)?
+                // The rule of the locked classification, applied again to the
+                // stage it reopens: a mismatch is a refusal, a failed check an
+                // I/O failure.
+                initialization_observation::open_complete_stage(self.root)?
             }
             Prefix::MarkerLinked => {
-                let stage = reopen(self.root)?;
-                stage
-                    .verify_linked(self.root)
-                    .map_err(|source| Error::io(Phase::ObservePrefix, source))?;
+                // The rule of the locked classification, applied again to the
+                // stage it reopens: a mismatch at either name is a refusal, a
+                // failed check an I/O failure.
+                let stage = initialization_marker_link::open_linked_stage(self.root)?;
                 return self.commit(stage);
             }
         };
@@ -169,6 +172,20 @@ impl Execution<'_, '_, '_> {
     }
 }
 
-fn reopen(root: &Dir) -> Result<MarkerStage, Error> {
-    MarkerStage::reopen(root).map_err(|source| Error::io(Phase::ObservePrefix, source))
+/// Resumes from `prefix` as if the locked classification had just returned it.
+///
+/// A law uses this to change the root after that classification and before
+/// resume re-verifies it, a window no public entry point exposes.
+#[cfg(test)]
+pub(super) fn resume_classified(
+    root: &Dir,
+    observer: PhaseObserver<'_>,
+    prefix: Prefix,
+) -> Result<(), Error> {
+    Execution {
+        root,
+        observer,
+        synchronize_root: &mut entries::synchronize_root,
+    }
+    .resume(prefix)
 }
