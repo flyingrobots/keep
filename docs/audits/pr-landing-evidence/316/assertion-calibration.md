@@ -22,10 +22,10 @@ Every mutation was a deliberate, uncommitted change to the code or data under te
 
 | Test (assertion) | Source | Mutation | Observed failure of the named assertion |
 | --- | --- | --- | --- |
-| `read_to_write_allocates_nothing_at_any_blob_size` (delivered bytes equal the published input) | `97013f75` | The transfer delivers zeros of the right length | "read-to-write delivered other bytes than were published at these blob sizes" `[1048576, 4194304, 16777216]` |
+| `read_to_write_allocates_nothing_at_the_tested_blob_sizes` (delivered bytes equal the published input) | `97013f75` | The transfer delivers zeros of the right length | "read-to-write delivered other bytes than were published at these blob sizes" `[1048576, 4194304, 16777216]` |
 | Same (nothing allocated, during or after) | `97013f75` | The transfer keeps 64 bytes per segment; separately, it copies each segment | "read-to-write allocated at these (blob bytes, allocated bytes)" `[(1048576, 896), (4194304, 3648), (16777216, 14144)]`; the copy allocated the blob's length at each size |
 | `copy_to_write_holds_its_transient_allocation_under_one_bound_at_the_tested_blob_sizes` | `97013f75` | The copy holds one extra maximum chunk; separately, it buffers the blob and then frees it | "exceeded the 393216-byte bound" `[(1048576, 521736), (4194304, 521776), (16777216, 521640)]`; for the buffer, `[(1048576, 2356744), …, (16777216, 33813928)]` |
-| `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_any_blob_size` | `97013f75` | The copy keeps 64 bytes per read; separately, it keeps a whole-blob copy | Retained `(1048576, 1062640, 1056768)`, `(4194304, 4239984, 4214784)` and `(16777216, 16951048, 16846848)`; the kept copy retained 2,102,448 / 8,399,472 / 33,589,320 |
+| `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_the_tested_blob_sizes` | `97013f75` | The copy keeps 64 bytes per read; separately, it keeps a whole-blob copy | Retained `(1048576, 1062640, 1056768)`, `(4194304, 4239984, 4214784)` and `(16777216, 16951048, 16846848)`; the kept copy retained 2,102,448 / 8,399,472 / 33,589,320 |
 | `a_caller_owned_copy_loop_holds_the_whole_blob_at_every_blob_size` | `3b3bc924`; re-run on `5f69f17a` | The control was routed through `copy_layout` instead of an owned buffer | "the copy loop held 259592 transient bytes moving 1048576 bytes". Re-run in debug and in release: line 242, the same message in both, with `AllocationInfo { …, bytes_current: 1053872, bytes_max: 1313464 }`; restored, the four laws passed in both profiles |
 | `percentiles_are_nearest_rank_samples_of_one_hundred_values` | `fec7876a` | P1: nearest-rank index one too high (`checked_add(99)` became `checked_add(100)`) | Got `{p50: 51, p90: 91, p99: 100}`, expected `{50, 90, 99}` |
 | `percentile_rank_rounds_up_rather_than_interpolating` | `fec7876a` | P2: floor instead of ceiling (`checked_add(0)`) | Got `{p50: 300, p90: 600, p99: 600}`, expected `{400, 700, 700}` |
@@ -111,7 +111,7 @@ These rows were recorded on `5f69f17a` and its fix, `23605872`, with rustc 1.96.
 
 These assertions are not load-bearing for a claim and were not calibrated:
 
-- `assert_eq!(receipt.bytes(), length)` in `read_to_write_allocates_nothing_at_any_blob_size`. It guards the receipt; the byte comparison above carries the delivery claim.
+- `assert_eq!(receipt.bytes(), length)` in `read_to_write_allocates_nothing_at_the_tested_blob_sizes`. It guards the receipt; the byte comparison above carries the delivery claim.
 - `assert_eq!(receipt.target(), blob.target())` in the transient and retained laws. It guards that the copy happened; the allocation assertions carry the bounds.
 - `assert!(outcome.is_ok())` in `written`, the helper in `transfer_record_tests.rs`. It is a setup check that writing to memory works.
 - `assert!(written.is_ok())` in `rewrite`, the helper in `fuzz/fuzz_targets/transfer_samples.rs`. It is a setup check that writing to memory works.

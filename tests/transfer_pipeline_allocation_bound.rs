@@ -114,7 +114,7 @@ fn transient_bytes(observed: &AllocationInfo) -> Result<u64, Box<dyn Error>> {
 }
 
 #[test]
-fn read_to_write_allocates_nothing_at_any_blob_size() -> Result<(), Box<dyn Error>> {
+fn read_to_write_allocates_nothing_at_the_tested_blob_sizes() -> Result<(), Box<dyn Error>> {
     let mut allocating = Vec::new();
     let mut misdelivered = Vec::new();
     for length in BLOB_BYTES {
@@ -192,7 +192,7 @@ fn copy_to_write_holds_its_transient_allocation_under_one_bound_at_the_tested_bl
 }
 
 #[test]
-fn copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_any_blob_size()
+fn copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_the_tested_blob_sizes()
 -> Result<(), Box<dyn Error>> {
     let limits = StagingLimits::entries(LayoutEntryLimit::MAXIMUM);
     let mut over_bound = Vec::new();

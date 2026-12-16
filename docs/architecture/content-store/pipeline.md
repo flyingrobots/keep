@@ -173,8 +173,8 @@ The task's acceptance asked for a benchmark showing lower CPU and lower allocati
 
 - **Allocation and retention bounds are mandatory.** Transient allocation must remain bounded independently of blob size, and retained allocation must remain within the documented destination storage and bookkeeping bound. Both require calibrated, falsifiable laws. Both are met in `tests/transfer_pipeline_allocation_bound.rs` and documented [above](#transient-and-retained-allocation). The retained bound is met. The transient ceiling is met at the tested sizes, 1, 4 and 16 MiB, but a measurement at 1 GiB exceeds it, so the transient is not bounded independently of blob size beyond the tested range (see [the transient bound](#transient-and-retained-allocation)):
   - `copy_to_write_holds_its_transient_allocation_under_one_bound_at_the_tested_blob_sizes` holds the transient bound.
-  - `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_any_blob_size` holds the retained bound: the blob's length plus the length over 256 plus 4,096 bytes.
-  - `read_to_write_allocates_nothing_at_any_blob_size` holds read-to-write to zero for both.
+  - `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_the_tested_blob_sizes` holds the retained bound: the blob's length plus the length over 256 plus 4,096 bytes.
+  - `read_to_write_allocates_nothing_at_the_tested_blob_sizes` holds read-to-write to zero for both.
   - The changed pipelines listed there calibrated these laws: each one fails at least one of them.
 - **Performance measurements are mandatory evidence for review**, in the form described below. They report elapsed time and CPU consumption separately. The CPU consumption is measured independently of elapsed time, per sample.
 - Overlap between the minimum and maximum of two paths is not an acceptance rule.
