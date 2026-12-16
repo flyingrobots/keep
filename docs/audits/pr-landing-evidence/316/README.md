@@ -66,6 +66,27 @@ The second table is process CPU time:
 
 The harness reports the quarter worsening as a regression at every percentile and both sizes. It only partly resolves the sixteenth worsening: at 1 MiB the p50 and p90 cross over, and at 4 MiB the run is inconclusive. So the measured resolution on this host is a few percent. A difference near 1–2% is at the edge of what this setup can distinguish. Copy-to-write does not use `WriteSink`. In all three builds its pipeline p50 stayed 39–40% below the same run's copy loop, at both sizes. So the worsening moved only the path it touched.
 
+## Calibration of the sample-admission and integrity laws
+
+These laws were added in `efe1313c` and `8389baac`. Each load-bearing assertion was run against a deliberate change, made in the working tree at `8389baac` and reverted afterwards; none of the changes was committed. Changes to the product code are to `benchmark/src/transfer_sample_ingress.rs`. The command was `cargo test -q -p keep-benchmark --locked <test name>`. At `efe1313c` the tests do not compile, because `read_bounded` arrives in `8389baac`. That compilation failure is not calibration evidence and is not counted here.
+
+| Assertion (test) | Deliberate change | Observed failure |
+| --- | --- | --- |
+| Digest pin (`the_committed_raw_samples_are_the_recorded_bytes`) | One elapsed value in `run-3/samples.tsv` raised by 1 ns: a one-byte data change. The file was restored and its SHA-256 re-verified. | Failed: "committed samples.tsv differs from its pinned BLAKE3 digest". The summary law still passed. |
+| Byte bound refuses one byte over (`input_past_the_byte_bound_is_refused_without_being_admitted`, second assertion) | `*total <= limit` became `*total <= limit.saturating_add(1)` (off by one) | Failed at line 175: one byte over was admitted, as `Ok((PipelineFirst, [TransferSample { .. }]))` |
+| Same | The bound filter replaced by `\|_total\| true` (no refusal) | Failed at line 175 in the same way |
+| Byte bound admits exactly the bound (same test, first assertion) | `*total <= limit` became `*total < limit` | Failed at line 174 with `Err(InputTooLarge { limit: 119 })` |
+| Read failure surfaces as `Input` with its source (`a_read_failure_is_refused_with_its_source`) | `next_line` swallowed the I/O error as end of input (`.or_else(\|_\| Ok(None))`) | Failed at line 210 with `Err(MalformedSamples { line: 1, kind: Empty })` |
+| Non-canonical pair refused (`each_malformed_field_is_refused_with_its_line_and_kind`, the `01` case) | The pair's `.ok_or(TransferSampleDefect::Number)?` became `.unwrap_or(0)` | Failed with left `None`, right `Some((2, Number))`, naming the `01` line |
+| Non-numeric process CPU refused (same test, the `9x` case) | The CPU column's `.ok_or(TransferSampleDefect::Number)?` became `.unwrap_or(0)` | Failed with left `None`, right `Some((2, Number))`, naming the `9x` line |
+
+Two checks are not calibrated, and no test covers them:
+
+- **The line counter's checked increment.** It would overflow only after `usize::MAX` lines, and the 64 MiB byte bound refuses input long before that.
+- **`RunCountOverflow` in `write_summary_table`.** It needs `usize::MAX` runs.
+
+Both are unreachable in practice. They are kept as typed refusals instead of saturation, and they are recorded here as uncalibrated.
+
 ## The September copy-loop figure
 
 The September divan medians (closed #107 branch, `1dbbf7f`) put the copy loop's copy-to-write at 7.90 ms at 1 MiB. Today the same commit's `benches/transfer_pipeline.rs`, run on this host (`cargo bench --bench transfer_pipeline -- --sample-count 30 copy_to_write`), gives medians of 12.33 ms (copy loop) and 7.561 ms (pipeline) at 1 MiB, and 51.16 ms and 30.3 ms at 4 MiB. Current `main` gives the same in both divan and the sampling harness. So the change in the copy loop's figure did not come from code that changed after `1dbbf7f`. Why the September run recorded 7.90 ms was not determined: its host and conditions were not recorded.
