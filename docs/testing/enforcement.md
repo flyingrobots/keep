@@ -142,7 +142,7 @@ This section is the execution-profile record for the large-input lane, the alloc
 | Field | Value |
 | --- | --- |
 | Command | `cargo test --release --locked --features large-input-lane --test large_input_lane`. CI adds `-- --test-threads=1` and wraps it in `/usr/bin/time --verbose`. |
-| Switch | The `large-input-lane` cargo feature, the only selector. The target is `required-features`, so without it cargo refuses the target by name and an unfiltered run does not build it. In a debug build each lane law is ignored with the command as its reason. |
+| Switch | The `large-input-lane` cargo feature, the only selector. The target is `required-features`, so without it an unfiltered run leaves the target out silently and naming it with `--test` is an error naming the feature. In a debug build each lane law is ignored with the command as its reason. |
 | CI stage | The `Large-input release lane` job (`large-input-lane`) in [CI](../../.github/workflows/ci.yml), on `ubuntu-latest`, on every pull request and every push to `main`. A `Build the large-input lane` step compiles it first, so the lane step's deadline does not include compilation. |
 | Test set | Every test in `tests/large_input_lane.rs`; each is one `lane_law!` line. |
 | Profile | Release test executable, locked dependency graph, one test thread, one process. Memory only: the laws use no filesystem, network, spawned process or sleep. |
@@ -173,7 +173,9 @@ The first three hosted runs on `ubuntu-latest`, from the job logs (GNU `time` fo
 | [49849904453](https://github.com/flyingrobots/keep/actions/runs/49849904453/job/153606016559) | `da145fe3` | 21.71 s | 20.15 + 1.51 s | 790,560 KiB | 12 s | 47 s |
 | [49849904453, attempt 2](https://github.com/flyingrobots/keep/actions/runs/49849904453/job/153622457510) | `da145fe3` | 22.11 s | 20.50 + 1.57 s | 790,692 KiB | 15 s | 50 s |
 
-Across the three runs the lane step took 21.71 to 24.77 s and peaked at 790,560 to 790,692 KiB (about 772 MiB); the whole job took 47 to 52 s. The peak barely moves because one thread runs the laws in a fixed order on fixed inputs. In the same runs, adding the lane's release execution to the `Rust quality gates` job's all-features release step did not lengthen that job beyond its run-to-run variation (9 min 43 s on this branch, 13 min 6 s on the `main` run just before it).
+Across the three runs the lane step took 21.71 to 24.77 s and peaked at 790,560 to 790,692 KiB (about 772 MiB); the whole job took 47 to 52 s. The peak barely moves because one thread runs the laws in a fixed order on fixed inputs.
+
+Only this job runs the lane. The release test steps of the `Rust quality gates` and `Native macOS storage` jobs name every other feature explicitly instead of `--all-features`, and `xtask/tests/release_feature_list_contract.rs` derives the expected lists from the member manifests, so a new feature that those steps do not test, or the lane feature added back, fails it. macOS is excluded deliberately: the lane's laws use memory only, not the filesystem, so APFS adds no evidence, and its default parallel harness would hold up to about 3.5 GB on a smaller runner while duplicating the Linux job.
 
 **Headroom.** The lane step deadline is more than ten times the slowest hosted run, and the job deadline is more than twenty times the slowest whole job, so either one stops a hang, not a slow runner. The 2 GiB memory limit is about two and a half times the hosted peak and leaves the 16 GB hosted runner with ample room. When a law joins the lane, its pull request records the lane's new wall time and peak in this table; a figure past a limit changes the limit here, with the measurement, in the same pull request.
 
@@ -182,7 +184,7 @@ Across the three runs the lane step took 21.71 to 24.77 s and peaked at 790,560 
 - **Required status.** GitHub records no required checks for this repository. The active ruleset, `proteckt`, enforces non-fast-forward pushes, branch deletion protection and signed commits; no job, this lane or any of the five existing ones, is a required status check. Making the lane required is a repository-settings change for the owner.
 - **Memory ceiling.** The 2 GiB limit is reviewed, not enforced; no address-space or cgroup limit applies to the lane step.
 - **Per-test deadline.** The deadline covers the whole lane step, not each law.
-- **Platforms.** Only hosted Linux x86_64 runs the dedicated job. A release run over all features, as the `Rust quality gates` and `Native macOS storage` jobs do, also runs the lane, but neither job records its cost.
+- **Platforms.** Only hosted Linux x86_64 runs the lane; macOS and other architectures do not. A local `cargo test --all-features --release` still runs it.
 - **Path filtering.** The lane runs on every pull request, not only those touching `src/`, `tests/` or `Cargo.lock`: the workflow contract admits only unfiltered triggers.
 - **Protocol-maximum chunk counts** through the detector need at least 16 GiB of input and are not exercised.
 

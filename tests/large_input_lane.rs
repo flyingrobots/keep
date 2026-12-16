@@ -8,12 +8,14 @@
 //! cargo test --release --locked --features large-input-lane --test large_input_lane
 //! ```
 //!
-//! Without the feature this target does not exist, so cargo reports it as
-//! skipped instead of as zero tests. In a debug build every lane law is
-//! ignored with a reason naming that command, so a debug run over all
-//! features (as the `Rust quality gates` job does) reports them as ignored
-//! rather than spending minutes in unoptimized hashing. A release run over
-//! all features runs them.
+//! Without the feature this target does not exist: an unfiltered `cargo
+//! test` leaves it out silently, and naming it with `--test` is an error
+//! that names the missing feature. Neither reports zero passing tests. In a
+//! debug build every lane law is ignored with a reason naming that command,
+//! so a debug run over all features (as the `Rust quality gates` job does)
+//! lists them as ignored rather than spending minutes in unoptimized
+//! hashing. The release test steps of that job and of `Native macOS
+//! storage` name every other feature, so only the lane job runs the laws.
 //!
 //! The laws are the default targets' own bodies (`tests/support/`) at lane
 //! sizes, so the oracles and bounds are unchanged:

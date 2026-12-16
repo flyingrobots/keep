@@ -188,7 +188,7 @@ The large-input lane runs the allocation laws at sizes too large for the default
 cargo test --release --locked --features large-input-lane --test large_input_lane
 ```
 
-Without the feature the target `tests/large_input_lane.rs` does not exist: named explicitly, cargo refuses with the feature it requires, and an unfiltered `cargo test` does not build it, so it never reports as zero passing tests. In a debug build every lane law is ignored with that command as its reason, so `cargo test --all-features` in debug lists them as ignored.
+Without the feature the target `tests/large_input_lane.rs` does not exist: named explicitly, cargo refuses with the feature it requires, and an unfiltered `cargo test` does not build it, so it never reports as zero passing tests. In a debug build every lane law is ignored with that command as its reason, so `cargo test --all-features` in debug lists them as ignored. The release test steps of the `Rust quality gates` and `Native macOS storage` jobs name every feature except this one, so only the lane job runs the laws in CI.
 
 The lane calls the same law bodies as the default targets, from `tests/support/transfer_allocation_laws.rs` and `tests/support/detector_allocation_law.rs`, so the bounds and oracles above apply unchanged:
 
