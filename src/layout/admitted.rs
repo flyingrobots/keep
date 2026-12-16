@@ -2,7 +2,7 @@
 
 use super::{
     LayoutEntries, LayoutEntry, LayoutEntryLimit, LayoutValidationError,
-    validation::validate_entries,
+    layout_admission::LayoutAdmission,
 };
 use crate::{BlobId, ChunkSpan, RegisteredStorageProfile};
 
@@ -34,16 +34,31 @@ impl AdmittedLayout {
         spans: Vec<ChunkSpan>,
         entry_limit: LayoutEntryLimit,
     ) -> Result<Self, LayoutValidationError> {
-        check_entry_limit(spans.len(), entry_limit)?;
-        let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(spans.len())
-            .map_err(|source| LayoutValidationError::Allocation { source })?;
-        for span in spans {
-            entries.push(LayoutEntry::from(span));
+        Self::from_entries(
+            target,
+            profile,
+            spans.into_iter().map(LayoutEntry::from),
+            entry_limit,
+        )
+    }
+
+    /// Admits a complete, counted entry sequence.
+    ///
+    /// The count is checked against `entry_limit` before anything else, so an
+    /// oversized sequence reports its whole length, then exactly that many
+    /// entries are reserved and admitted one at a time.
+    pub(super) fn from_entries(
+        target: BlobId,
+        profile: RegisteredStorageProfile,
+        entries: impl ExactSizeIterator<Item = LayoutEntry>,
+        entry_limit: LayoutEntryLimit,
+    ) -> Result<Self, LayoutValidationError> {
+        check_entry_limit(entries.len(), entry_limit)?;
+        let mut admission = LayoutAdmission::with_capacity(profile, entry_limit, entries.len())?;
+        for entry in entries {
+            admission.push(entry)?;
         }
-        validate_entries(target, profile, &entries, entry_limit)?;
-        Ok(Self::from_validated_entries(target, profile, entries))
+        admission.finish(target)
     }
 
     pub(super) fn from_validated_entries(
@@ -96,11 +111,7 @@ impl AdmittedLayout {
     }
 }
 
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the reference adapter enforces this domain admission law while streaming"
-)]
-pub(crate) fn check_entry_limit(
+pub(super) fn check_entry_limit(
     observed: usize,
     limit: LayoutEntryLimit,
 ) -> Result<(), LayoutValidationError> {
