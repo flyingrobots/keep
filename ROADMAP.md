@@ -115,7 +115,7 @@ names; use those in code, tests, and commits.
 - [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; the Worldline `keep.verification.precise-refusal/v1` capability is `required` via #361 for its four refusal classes; per-field corruption ledgers, T-21.2 (#115), and durable receipts, T-21.3, are not on `main`)
 - [ ] [F-22 Garbage collection, compaction, and recovery dispositions](#f-22-garbage-collection-compaction-and-recovery-dispositions) — Planned (#21; codecs, planner, disposition, retirement, and compaction exist only on the archived #107 branch)
 - [ ] [F-23 Durable authenticated reads and refusal receipts](#f-23-durable-authenticated-reads-and-refusal-receipts) — Partial (#109; `DurableStore` reads via #164; durable refusal receipts, T-21.3, are not on `main`)
-- [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; not on `main`; port and pipeline salvage in progress)
+- [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; the T-24.3 transfer pipeline is on `main`; durable ingestion is not)
 
 ### Integration (M5)
 
@@ -1452,13 +1452,13 @@ and no hidden whole-blob allocation.
 
 ### F-24 Bounded production ingestion through the durable store
 
-**Status:** Planned (#82, #72; P1). Nothing in this feature is on `main`;
+**Status:** Planned (#82, #72; P1). Durable ingestion is not on `main`;
 the crate documentation there says production durable ingestion remains
-unimplemented. T-24.1 (the content-store port), T-24.2 (`DurableWriter`), and
-T-24.3 (the transfer pipeline) exist only on the archived #107 branch
+unimplemented. The T-24.1 content-store port (`ContentReads`, `ContentStaging`)
+is on `main` (PR #192), and so is the T-24.3 transfer pipeline (PR #193).
+T-24.2 (`DurableWriter`) exists only on the archived #107 branch
 (`feature/roadmap-m4-tasks` at `57b6c37`); salvage is tracked in the #107 salvage ledger.
-Salvage of the T-24.1 port and the T-24.3 pipeline is in progress. The
-items the branch still owed are named under T-24.2 and T-24.3.
+The items still owed are named under T-24.2; T-24.3 names what it leaves to other tasks.
 
 One bounded production path from an unknown-length source through the
 registered CDC profile, chunk verification and deduplication, immutable
@@ -1467,8 +1467,8 @@ segment publication, catalog admission, and an exact receipt. It preserves
 change `BlobId`, `ChunkId`, `LayoutId`, publication order, recovery, or
 error precision.
 
-- [ ] T-24.1 Backend-neutral ingestion contract. Not on `main`; salvage in
-  progress. On the archived #107 branch (2026-09-30): the
+- [ ] T-24.1 Backend-neutral ingestion contract. The port is on `main`
+  (PR #192, salvaged from the archived #107 branch, 2026-09-30): the
   `store` port module (`ContentReads`, `ContentStaging`, `StagedContent`,
   `CommitReceipt`, `StagingLimits`, `StagedByteLimit`); `ReferenceStore`
   implements both halves and `DurableSnapshot` the read half; distinct
@@ -1558,24 +1558,49 @@ error precision.
     with the memory bound; CHANGELOG.
   - **Dependencies:** T-24.1, T-06.3, T-06.4, F-18, F-21 (representation
     verification depth), F-23.
-- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). Not on
-  `main`; salvage in progress. On the archived #107 branch (2026-09-30):
+- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). Open: #72
+  stays open until its size-independent transient-allocation requirement is
+  met (#422). The pipeline code is on `main`
+  (PR #193, salvaged from the archived #107 branch):
   `transfer_{layout,blob,range,layout_range}` over any
   `ContentReads` view into a `TransferSink` under `TransferBounds`
   (window and cancellation), `WriteSink` as the exactly-once sink,
   `copy_layout` from a `TransferSource` (`ReferenceStore`,
   `DurableSnapshot`) into any `ContentStaging` destination through a
-  verifying pull reader. Laws in `src/adapters/pipeline/tests.rs`,
-  `src/adapters/durable/transfer_tests.rs`, and
+  verifying pull reader. Laws in `src/adapters/reference/pipeline_law_tests.rs`,
+  `src/pipeline/sink/order_tests.rs`, `src/pipeline/transfer/stop_tests.rs`,
+  `src/adapters/retention/durable_transfer_law_tests.rs`,
   `tests/transfer_pipeline_memory.rs` (no allocation beyond the sink;
-  less allocation than a caller-owned copy loop); benchmark
-  `benches/transfer_pipeline.rs`; page
-  `docs/architecture/content-store/pipeline.md`. Still owed: a CPU
-  advantage over the caller-owned copy loop (the benchmark's medians are
-  within noise, so only "no worse" and "less allocation" are claimed),
-  the profile mismatch edge (one profile is registered), the Worldline
-  copy (with the durable Worldline run), and multi-threaded pipelines
-  (bounded-memory proof first).
+  less allocation than a caller-owned copy loop) and
+  `tests/transfer_pipeline_allocation_bound.rs` (the same at 1, 4 and
+  16 MiB, with copy-to-write's transient allocation under one ceiling at
+  those sizes);
+  benchmark `benches/transfer_pipeline.rs`; sampling harness
+  `benchmark/src/bin/transfer_pipeline_samples.rs` with runner
+  `scripts/transfer_pipeline_samples.sh`; page
+  `docs/architecture/content-store/pipeline.md`; evidence
+  `docs/audits/pr-landing-evidence/316/`. The acceptance criterion's
+  "lower CPU" is not claimed. Under the
+  [owner's ruling](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936),
+  allocation and retention bounds are mandatory. The retained-allocation
+  laws in `tests/transfer_pipeline_allocation_bound.rs` enforce the
+  documented destination storage and bookkeeping bound at the tested sizes.
+  The size-independent transient requirement is not met and remains open
+  under #72: the transient stayed under 393,216 bytes at 1 to 256 MiB but
+  reached 628,136 bytes at 1 GiB, and peak minus retained cannot detect a
+  whole-blob buffer freed before staging. The stronger measurement
+  obligation is #422 (see the pipeline page). Performance
+  measurements are mandatory evidence for review. Five runs, each with a
+  same-run copy-loop baseline and an alternating lead path, report p50,
+  p90, p99 and maximum at 1 and 4 MiB for both operations. They report
+  elapsed time and the process CPU time, which is measured independently
+  per sample, separately. A reproducible regression goes back to the
+  owner before merging. An inconclusive result does not on its own
+  prevent closure. At `d3eb21fe` on an Apple M1 Pro, no regression was
+  observed. Out of this task and
+  tracked elsewhere: the profile mismatch edge (one profile is
+  registered), a durable destination (#82), the Worldline copy (#126),
+  and multi-threaded pipelines (bounded-memory proof first).
   Original task fields:
   - **Requirements:** a source adapter emitting verified range segments, a
     sink adapter applying an exactly-once write protocol, and a transfer
