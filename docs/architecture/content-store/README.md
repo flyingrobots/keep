@@ -121,11 +121,12 @@ Compared at every step:
 
 Before the history, the identities in the reference store's commit receipts
 are required equal to the identities the durable test builder derives for
-the same contents; no durable writer returns a commit receipt yet, so this
-check has no durable store on its right-hand side. After the history, every
-stored content must be present and reconstruct to its source bytes on both
-adapters, under a receipt naming those identities, and every absent one
-must be absent.
+the same contents; no durable writer returns a commit receipt yet, so that
+comparison has no durable store on its right-hand side. The durable snapshot
+itself is then required to hold every stored content, reconstruct it to its
+source bytes under a receipt naming those identities, and hold no absent
+one, before the first step runs. After the history, the same holds on both
+adapters.
 
 Not compared, with the reason:
 

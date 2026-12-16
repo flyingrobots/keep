@@ -46,7 +46,8 @@ fn populated_pair(law: &str, seed: u64) -> Result<PopulatedPair, Box<dyn Error>>
 /// The durable side of this check is `populated_store::identify`, a test
 /// helper, not something the durable store reports: no durable writer
 /// returns a commit receipt yet (#82). What the durable store itself reports
-/// is compared in the history and in [`require_logical_state`].
+/// is compared by [`require_logical_state`] before the history, in the
+/// history, and again after it.
 fn require_equal_identities(seed: u64, pair: &PopulatedPair) {
     assert_eq!(
         pair.reference.stored, pair.durable.stored,
@@ -60,12 +61,13 @@ fn require_equal_identities(seed: u64, pair: &PopulatedPair) {
     );
 }
 
-/// Requires each stored content present, reconstructed to its exact source
+/// Requires, at `moment`, each stored content present, reconstructed to its exact source
 /// bytes under the identities named before the history, and each absent
 /// content absent. Oracle: the generated source bytes.
 fn require_logical_state<R: ObservedReads>(
     seed: u64,
     adapter: &str,
+    moment: &str,
     view: &R,
     pair: &PopulatedPair,
 ) -> TestResult {
@@ -73,14 +75,14 @@ fn require_logical_state<R: ObservedReads>(
         let name = content.name();
         assert!(
             view.contains_blob(identity.target)?,
-            "seed {seed:#018x}: the {adapter} adapter does not hold `{name}` after the history"
+            "seed {seed:#018x}: the {adapter} adapter does not hold `{name}` {moment}"
         );
         let mut output = Vec::new();
         let receipt = R::reconstruction_evidence(view.reconstruct(identity.target, &mut output)?);
         assert!(
             output == content.bytes(),
             "seed {seed:#018x}: the {adapter} adapter does not reconstruct `{name}` to its \
-             source bytes after the history"
+             source bytes {moment}"
         );
         assert_eq!(
             (receipt.target(), receipt.layout_id()),
@@ -92,7 +94,7 @@ fn require_logical_state<R: ObservedReads>(
     for (content, identity) in pair.contents.absent().iter().zip(&pair.reference.absent) {
         assert!(
             !view.contains_blob(identity.target)?,
-            "seed {seed:#018x}: the {adapter} adapter holds `{}`, which was never stored",
+            "seed {seed:#018x}: the {adapter} adapter holds `{}` {moment}, which was never stored",
             content.name()
         );
     }
@@ -119,6 +121,13 @@ fn require_every_outcome(seed: u64, outcomes: &[OutcomeClass]) {
 fn require_agreement(seed: u64) -> TestResult {
     let pair = populated_pair("agreement", seed)?;
     require_equal_identities(seed, &pair);
+    require_logical_state(
+        seed,
+        "durable",
+        &pair.durable.snapshot,
+        "before the history",
+        &pair,
+    )?;
     let subjects = Subjects::new(
         &pair.contents,
         &pair.reference.stored,
@@ -132,8 +141,20 @@ fn require_agreement(seed: u64) -> TestResult {
         &pair.durable.snapshot,
     )?;
     require_every_outcome(seed, &outcomes);
-    require_logical_state(seed, "reference", &pair.reference.store, &pair)?;
-    require_logical_state(seed, "durable", &pair.durable.snapshot, &pair)?;
+    require_logical_state(
+        seed,
+        "reference",
+        &pair.reference.store,
+        "after the history",
+        &pair,
+    )?;
+    require_logical_state(
+        seed,
+        "durable",
+        &pair.durable.snapshot,
+        "after the history",
+        &pair,
+    )?;
     Ok(())
 }
 

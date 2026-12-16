@@ -34,10 +34,10 @@
 //! receipts are required equal to the identities the durable test builder
 //! derives for the same contents. That check has no durable store on its
 //! right-hand side: no durable writer returns a commit receipt yet (#82).
-//! What the durable store itself reports is compared in the history. After
-//! it, every stored content must be present and reconstruct to its source
-//! bytes on both adapters, under a receipt naming those identities, and
-//! every absent one must be absent.
+//! The durable snapshot itself is then required to hold every stored content
+//! and reconstruct it to its source bytes under a receipt naming those
+//! identities, and to hold no absent one, before the first step runs. After
+//! the history, the same holds on both adapters.
 //!
 //! # What is excluded, and why
 //!
