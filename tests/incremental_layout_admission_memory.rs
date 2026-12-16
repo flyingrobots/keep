@@ -1,13 +1,21 @@
 //! Heap evidence that staging admits layout entries without a span buffer.
 //!
 //! Subject: product behavior of `ReferenceStore::stage` (flyingrobots/keep#447).
-//! Oracle: specified requirement (class 1). The only per-chunk structure the
-//! issue admits while streaming is the retained entry list itself, whose
-//! growth holds at most 1.5 entries per chunk at its high water. A separate
-//! span buffer adds its own per-chunk term on top.
+//! Oracle: specified requirement (class 1), the issue's safe intermediate
+//! state: the only transient that grows with the chunk count is the entry
+//! vector's growth, 48 bytes times 1.5 times its capacity. A separate span
+//! buffer adds its own 56-byte-per-slot term on top.
 //!
-//! Size: medium-cost single process. It streams about 34 MiB from memory
-//! twice per chunk count, with no filesystem, threads or network.
+//! The bound is per unit of capacity, not per chunk. The entry list doubles,
+//! so its capacity is the chunk count rounded up to a power of two (the
+//! pinned toolchain's `Vec` growth from a minimum of four), and just past a
+//! power of two the list holds about three entries' worth of bytes per
+//! chunk: at 513 chunks the capacity is 1,024. The counts measured include
+//! 65 and 513 for that reason, and 512, where capacity equals the count.
+//!
+//! Size: medium-cost single process. It streams about 39 MiB from memory
+//! once to seed and once to measure per chunk count, with no filesystem,
+//! threads or network.
 
 use std::error::Error;
 use std::io::{self, Read};
@@ -20,46 +28,60 @@ const BLOCK_LENGTH: usize = 16_753;
 /// Seed of the xorshift stream the block is cut from.
 const BLOCK_SEED: u64 = 46;
 const BLOCKS_PER_CHUNK: usize = 4;
-const FEW_CHUNKS: usize = 64;
-const MANY_CHUNKS: usize = 512;
+const BASELINE_CHUNKS: usize = 64;
+const MEASURED_CHUNKS: [usize; 3] = [65, 512, 513];
 /// Fixed allocations independent of chunk count that may still differ
 /// between two runs (none are expected; the slack keeps the law about the
-/// per-chunk term).
+/// per-capacity term).
 const FIXED_SLACK_BYTES: usize = 1_024;
 
 #[test]
-fn staging_high_water_grows_by_at_most_the_entry_list_growth_per_chunk()
+fn staging_high_water_grows_by_at_most_the_entry_list_growth_over_its_capacity()
 -> Result<(), Box<dyn Error>> {
     let block = xorshift_block()?;
     let mut store = ReferenceStore::new(ReferenceStoreCapacity::new(1 << 24));
-    seed_chunks(&mut store, &block, FEW_CHUNKS)?;
-    seed_chunks(&mut store, &block, MANY_CHUNKS)?;
-    let few = deduplicated_staging_high_water(&store, &block, FEW_CHUNKS)?;
-    let many = deduplicated_staging_high_water(&store, &block, MANY_CHUNKS)?;
-
-    let extra_chunks = MANY_CHUNKS
-        .checked_sub(FEW_CHUNKS)
-        .ok_or("chunk counts out of order")?;
-    let entry_growth_per_chunk = std::mem::size_of::<LayoutEntry>()
-        .checked_mul(3)
-        .and_then(|bytes| bytes.checked_div(2))
-        .ok_or("entry growth overflow")?;
-    let allowed = entry_growth_per_chunk
-        .checked_mul(extra_chunks)
-        .and_then(|bytes| bytes.checked_add(FIXED_SLACK_BYTES))
-        .ok_or("bound overflow")?;
-    let observed = many
-        .bytes_max
-        .checked_sub(few.bytes_max)
-        .ok_or("high water shrank with more chunks")?;
-    assert!(
-        observed <= u64::try_from(allowed)?,
-        "staging {MANY_CHUNKS} instead of {FEW_CHUNKS} chunks raised the heap high water by \
-         {observed} bytes; the entry list's growth admits {allowed} (high water {} vs {})",
-        many.bytes_max,
-        few.bytes_max
-    );
+    seed_chunks(&mut store, &block, BASELINE_CHUNKS)?;
+    for chunks in MEASURED_CHUNKS {
+        seed_chunks(&mut store, &block, chunks)?;
+    }
+    let baseline = deduplicated_staging_high_water(&store, &block, BASELINE_CHUNKS)?;
+    for chunks in MEASURED_CHUNKS {
+        let measured = deduplicated_staging_high_water(&store, &block, chunks)?;
+        let extra_capacity = entry_capacity(chunks)
+            .checked_sub(entry_capacity(BASELINE_CHUNKS))
+            .ok_or("capacities out of order")?;
+        let allowed = entry_growth_bytes(extra_capacity)?
+            .checked_add(FIXED_SLACK_BYTES)
+            .ok_or("bound overflow")?;
+        let observed = measured
+            .bytes_max
+            .checked_sub(baseline.bytes_max)
+            .ok_or("high water shrank with more chunks")?;
+        assert!(
+            observed <= u64::try_from(allowed)?,
+            "staging {chunks} instead of {BASELINE_CHUNKS} chunks raised the heap high water by \
+             {observed} bytes; the entry list's growth over {extra_capacity} more slots admits \
+             {allowed} (high water {} vs {})",
+            measured.bytes_max,
+            baseline.bytes_max
+        );
+    }
     Ok(())
+}
+
+/// The entry list's capacity after `chunks` one-at-a-time pushes.
+fn entry_capacity(chunks: usize) -> usize {
+    chunks.next_power_of_two().max(4)
+}
+
+/// 1.5 entries of 48 bytes per slot of capacity: the old and new buffers
+/// live together at the list's last doubling.
+fn entry_growth_bytes(capacity: usize) -> Result<usize, Box<dyn Error>> {
+    Ok(std::mem::size_of::<LayoutEntry>()
+        .checked_mul(capacity)
+        .and_then(|bytes| bytes.checked_mul(3))
+        .and_then(|bytes| bytes.checked_div(2))
+        .ok_or("entry growth overflow")?)
 }
 
 fn source_length(chunks: usize) -> Result<usize, Box<dyn Error>> {
