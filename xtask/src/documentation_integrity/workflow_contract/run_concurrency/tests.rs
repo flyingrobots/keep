@@ -12,11 +12,12 @@ use super::admit;
 const COMMITTED_WORKFLOW: &str = include_str!("../../../../../.github/workflows/ci.yml");
 const REVIEWED_CANCELLATION: &str =
     "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
-const REVIEWED_GROUP: &str = "  group: ci-${{ github.workflow }}-${{ github.ref }}\n";
+const REVIEWED_GROUP: &str = "  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\n";
 
 const NEVER_CANCELS_MAIN: &str =
     "workflow cancels superseded pull request runs and never a run on main";
-const REVIEWED_CONCURRENCY: &str = "workflow concurrency group is reviewed";
+const GROUPED_PER_COMMIT: &str = "workflow groups pull request runs by ref and main runs by commit";
+const REVIEWED_KEYS: &str = "workflow concurrency keys are reviewed";
 
 #[test]
 fn the_committed_workflow_never_cancels_a_run_on_main() {
@@ -46,13 +47,27 @@ fn cancellation_keyed_on_anything_but_pull_request_events_is_refused() {
     }
 }
 
+/// GitHub cancels a run still pending in its group when a newer run queues,
+/// so `main` runs that share one group lose all but the newest pending run.
 #[test]
-fn concurrency_without_the_reviewed_keys_and_group_is_refused() {
-    let without_cancellation = replaced(REVIEWED_CANCELLATION, "");
-    let regrouped = replaced(REVIEWED_GROUP, "  group: ci\n");
+fn main_runs_sharing_one_group_across_commits_are_refused() {
+    let regroupings = [
+        "  group: ci-${{ github.workflow }}-${{ github.ref }}\n",
+        "  group: ci-${{ github.workflow }}\n",
+        "  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}\n",
+    ];
+    for regrouping in regroupings {
+        let workflow = replaced(REVIEWED_GROUP, regrouping);
 
-    assert_refusal(&admit(&without_cancellation), REVIEWED_CONCURRENCY);
-    assert_refusal(&admit(&regrouped), REVIEWED_CONCURRENCY);
+        assert_refusal(&admit(&workflow), GROUPED_PER_COMMIT);
+    }
+}
+
+#[test]
+fn concurrency_without_the_reviewed_keys_is_refused() {
+    let without_cancellation = replaced(REVIEWED_CANCELLATION, "");
+
+    assert_refusal(&admit(&without_cancellation), REVIEWED_KEYS);
 }
 
 fn replaced(line: &str, replacement: &str) -> String {
