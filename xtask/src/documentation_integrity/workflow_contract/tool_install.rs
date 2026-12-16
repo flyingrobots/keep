@@ -10,7 +10,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 use super::super::error::DocumentationError;
 use super::{CHECKOUT_ACTION, CHECKOUT_ACTION_PREFIX, CI_PATH, mapping_has_exact_fields};
 
-const INSTALL_ACTION: &str = "taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e";
+const INSTALL_ACTION: &str = "taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f";
 const INSTALL_ACTION_PREFIX: &str = "taiki-e/install-action@";
 /// Job fields that would redirect where or how an install step executes.
 const OVERRIDING_JOB_FIELDS: &[&str] = &["env", "defaults", "container"];

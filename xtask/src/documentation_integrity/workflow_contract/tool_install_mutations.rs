@@ -11,7 +11,7 @@ mod reviewed_job_keys;
 
 const COMMITTED_WORKFLOW: &str = include_str!("../../../../.github/workflows/ci.yml");
 const CHECKOUT_ACTION: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-const INSTALL_ACTION: &str = "taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e";
+const INSTALL_ACTION: &str = "taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f";
 const DRIFTED_INSTALL_ACTION: &str =
     "taiki-e/install-action@0123456789abcdef0123456789abcdef01234567";
 const B3SUM_URL: &str =
@@ -22,7 +22,7 @@ const RUNNER: &str = "    runs-on: ubuntu-latest\n";
 const STRACE_STEP_NAME: &str = "      - name: Install Linux syscall observation tool\n";
 const POLICY_INSTALL_STEP: &str = concat!(
     "      - name: Install dependency policy tools\n",
-    "        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10\n",
+    "        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18\n",
     "        with:\n",
     "          tool: cargo-deny@0.18.9,cargo-audit@0.22.0\n",
 );
@@ -74,7 +74,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Install dependency policy tools
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-deny@0.18.9,cargo-audit@0.22.0
       - name: Check dependency policy

@@ -16,7 +16,7 @@ Two CI jobs install executables that Keep does not build. This record names each
 | `dependency-policy` | `cargo-deny` | 0.18.9 | `taiki-e/install-action` | `EmbarkStudios/cargo-deny` GitHub release | SHA-256 from the action's manifest |
 | `dependency-policy` | `cargo-audit` | 0.22.0 | `taiki-e/install-action` | `rustsec/rustsec` GitHub release | SHA-256 from the action's manifest |
 
-The `dependency-policy` job uses `taiki-e/install-action` at commit `893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e` (v2.90.10). The commit is immutable, so it fixes the installer script, the per-tool manifests, and the SHA-256 digests those manifests hold.
+The `dependency-policy` job uses `taiki-e/install-action` at commit `ddbdb3c12fbe943b2930a6348dda5ca57d70454f` (v2.90.18). The commit is immutable, so it fixes the installer script, the per-tool manifests, and the SHA-256 digests those manifests hold.
 
 ## How `b3sum` is installed
 
