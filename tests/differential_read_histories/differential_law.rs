@@ -8,7 +8,7 @@
 //!
 //! Reduction starts from the first divergent step alone when that step
 //! diverges by itself, so the reduced history normally shows the same fault
-//! as the first divergence. It is a local minimum: when the first step needs
+//! as the first divergence. It is a budget-bounded reduction: when the first step needs
 //! earlier steps, or two faults are present, the reduced history may show a
 //! different divergence, and the report says so.
 
@@ -62,8 +62,8 @@ impl fmt::Display for DivergenceReport {
         }
         writeln!(
             formatter,
-            "the reduced history is a local minimum and may show a different divergence \
-             than the first divergent step"
+            "the reduced history is a budget-bounded reduction, not a minimum, and may \
+             show a different divergence than the first divergent step"
         )?;
         writeln!(
             formatter,

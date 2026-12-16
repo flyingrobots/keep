@@ -5,8 +5,10 @@
 //! then simplifies each surviving operation: an unbounded sink, a smaller
 //! sink budget, a shorter range, a lower offset. A candidate is kept only if
 //! the caller's predicate still reports a divergence, so the result always
-//! reproduces; it is a local minimum, not a global one. The reducer draws no
-//! random value, and stops once it has replayed [`REPLAY_BUDGET`] operations.
+//! reproduces. It is a budget-bounded reduction, not a minimum: once the
+//! reducer has replayed [`REPLAY_BUDGET`] operations it rejects every further
+//! candidate untried, so a step whose deletion would still reproduce can
+//! remain. The reducer draws no random value.
 
 use keep::{ByteLength, ByteOffset, ByteRange};
 
