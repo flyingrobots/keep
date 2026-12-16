@@ -10,6 +10,7 @@ pub(crate) mod admission_refusal;
 pub(crate) mod byte_patches;
 pub(crate) mod byte_readers;
 pub(crate) mod byte_writers;
+pub(crate) mod synthetic_layout_record;
 
 use std::io;
 

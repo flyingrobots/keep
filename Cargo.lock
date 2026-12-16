@@ -341,6 +341,7 @@ dependencies = [
  "cap-std",
  "divan",
  "rustix",
+ "working-memory-meter",
 ]
 
 [[package]]
