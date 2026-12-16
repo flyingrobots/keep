@@ -128,6 +128,17 @@ fn deduplicated_staging_high_water(
         0,
         "fixture is not fully deduplicated"
     );
+    // Retained heap is exactly the compacted entry list: one 48-byte entry
+    // per chunk, no growth slack. Without the final compaction, 513 chunks
+    // would retain a 1,024-slot list.
+    let exact_entries = std::mem::size_of::<LayoutEntry>()
+        .checked_mul(chunks)
+        .ok_or("retained formula overflow")?;
+    assert_eq!(
+        observed.bytes_current,
+        i64::try_from(exact_entries)?,
+        "staging {chunks} deduplicated chunks retained heap bytes other than its exact entry list"
+    );
     Ok(observed)
 }
 
