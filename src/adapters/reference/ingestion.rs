@@ -8,6 +8,7 @@ use crate::{
     StagedByteLimit, StagingLimits,
 };
 
+use super::super::layout_identity_hasher::layout_id_of;
 use super::chunk_staging::ReferenceChunkStaging;
 use super::ingestion_error::IngestionAllocation;
 use super::{IngestionError, ReferenceStore, StagedBlob};
@@ -108,10 +109,7 @@ impl ReferenceStore {
             entry_limit,
         )
         .map_err(IngestionError::Layout)?;
-        let layout_id = layout
-            .encode_record()
-            .map_err(IngestionError::LayoutEncoding)?
-            .id();
+        let layout_id = layout_id_of(&layout).map_err(IngestionError::LayoutEncoding)?;
         let (chunks, pending_bytes) = staging.into_parts();
         Ok(StagedBlob::new(layout, layout_id, chunks, pending_bytes))
     }

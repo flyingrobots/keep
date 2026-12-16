@@ -167,6 +167,9 @@ mod layout_id_binary;
 mod layout_id_binary_error;
 mod layout_id_text;
 mod layout_id_text_error;
+mod layout_identity_hasher;
+#[cfg(test)]
+mod layout_identity_hasher_tests;
 mod layout_record;
 mod layout_record_decoder;
 mod layout_record_encoder;
