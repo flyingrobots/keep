@@ -88,6 +88,40 @@ fn a_held_image_device_delays_the_eject_until_it_is_released() -> LawResult {
     Ok(())
 }
 
+/// How many refused ejects the outlasting holder lets pass before it releases: more
+/// than the 20 a count-bounded wait allowed. A hosted refusal took about 65
+/// milliseconds, so hosted runs spent those 20 in about 1.3 seconds, and a holder
+/// outside the laws outlasted them (#250). A local refusal took about 0.6 seconds.
+const OUTLASTING_REFUSALS: u32 = 25;
+
+#[test]
+fn a_device_held_through_many_quick_refusals_is_waited_out() -> LawResult {
+    let Some(occupier) = RunnerImage::occupier() else {
+        return Ok(());
+    };
+    let _attachments = exclusive_attachments();
+    let mut observed = 0_u32;
+
+    let detached = image_session::with_attached(&occupier, || {
+        let mut held = Some(hold_device(&occupier)?);
+        let detached =
+            volume_detach::detach(occupier.mounted(), EjectAttemptLimit::LAW, &mut |_| {
+                observed = observed.saturating_add(1);
+                if observed == OUTLASTING_REFUSALS {
+                    drop(held.take());
+                }
+            });
+        drop(held);
+        Ok(detached)
+    })?;
+
+    // Oracle: this process held the device for exactly that many refusals, as the
+    // hosted holder of #250 held it for that long; the wait must outlast it.
+    assert!(detached.is_ok(), "{detached:?}");
+    assert!(observed >= OUTLASTING_REFUSALS, "{observed}");
+    Ok(())
+}
+
 #[test]
 fn a_device_held_past_the_limit_fails_the_detach_with_every_refusal() -> LawResult {
     let Some(occupier) = RunnerImage::occupier() else {
