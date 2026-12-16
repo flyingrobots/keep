@@ -322,11 +322,10 @@ Every unsafe block MUST have a nearby `SAFETY:` explanation proving all precondi
 
 “Required for performance” is not a proof.
 
-The only current admission is
-[`repository-process-spawn`](../repository-process-spawn/src/lib.rs), governed
-by the
-[descriptor-bound child working-directory decision](adr/0006-descriptor-bound-child-working-directory.md).
-Its one hook calls only POSIX async-signal-safe `fchdir` between fork and exec.
+There are two current admissions:
+
+- [`repository-process-spawn`](../repository-process-spawn/src/lib.rs), governed by the [descriptor-bound child working-directory decision](adr/0006-descriptor-bound-child-working-directory.md). Its one hook calls only POSIX async-signal-safe `fchdir` between fork and exec.
+- [`working-memory-meter`](../working-memory-meter/src/lib.rs), a dev-only measurement crate governed by its [rationale note](../working-memory-meter/rationale.md). Its `GlobalAlloc` wrapper forwards every call to `System` and records heap events into a preallocated log without allocating. [Its README](../working-memory-meter/README.md) states the invariants. No product code depends on it.
 
 ---
 

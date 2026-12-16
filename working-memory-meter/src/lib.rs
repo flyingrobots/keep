@@ -11,8 +11,12 @@
 //!
 //! Linking this crate installs [`MeteredAllocator`] as the process's global
 //! allocator. A binary has exactly one global allocator, so a test binary
-//! that links this crate cannot also link `allocation-counter`; the linker
-//! refuses the pair. Measure with [`measure`]:
+//! that uses this crate cannot also use `allocation-counter`: the compiler
+//! refuses the pair ("the `#[global_allocator]` in `allocation_counter`
+//! conflicts with global allocator in: `working_memory_meter`"). A crate
+//! listed as a dependency but never named is not linked, so the two can be
+//! dev-dependencies of one package as long as each test binary names only
+//! one. Measure with [`measure`]:
 //!
 //! ```
 //! use std::hint::black_box;
