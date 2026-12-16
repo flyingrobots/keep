@@ -136,13 +136,13 @@ The formatter wins.
 
 ### **3.1 Workspace lint inheritance**
 
-All crates MUST inherit workspace lints.
+All crates MUST inherit workspace lints, except the admitted unsafe-boundary crates listed in §4.2. Each of those carries its own copy of the workspace lint tables with `unsafe_code = "allow"` as the only difference, because a crate that inherits a forbidden lint cannot lower it. `xtask/tests/unsafe_admission_contract.rs` checks both rules.
 
 ```toml
 # Cargo.toml
 
 [workspace.lints.rust]
-unsafe_code = "deny"
+unsafe_code = "forbid"
 missing_docs = "deny"
 unused_must_use = "deny"
 unreachable_pub = "deny"
@@ -204,9 +204,7 @@ Each crate:
 #![warn(clippy::cargo)]
 ```
 
-Ordinary crates strengthen the workspace's `unsafe_code = "deny"` to
-`forbid`. A dedicated unsafe-boundary crate MAY carry a crate-level,
-reason-bearing allowance only after satisfying §4.2.
+The workspace forbids `unsafe_code`. No `allow`, `expect` or `cfg_attr` in source can lower a forbidden lint, so the compiler refuses unsafe code in every crate that inherits the workspace lints. A dedicated unsafe-boundary crate MAY leave the workspace lints only after satisfying §4.2. It then copies every other workspace lint, sets `unsafe_code = "allow"` in its own manifest, and keeps a crate-level, reason-bearing allowance as documentation.
 
 Clippy’s `pedantic` group is explicitly aggressive and can produce false
 positives; that is acceptable here. Exceptions must be local and justified
@@ -322,11 +320,10 @@ Every unsafe block MUST have a nearby `SAFETY:` explanation proving all precondi
 
 “Required for performance” is not a proof.
 
-The only current admission is
-[`repository-process-spawn`](../repository-process-spawn/src/lib.rs), governed
-by the
-[descriptor-bound child working-directory decision](adr/0006-descriptor-bound-child-working-directory.md).
-Its one hook calls only POSIX async-signal-safe `fchdir` between fork and exec.
+There are two current admissions:
+
+- [`repository-process-spawn`](../repository-process-spawn/src/lib.rs), governed by the [descriptor-bound child working-directory decision](adr/0006-descriptor-bound-child-working-directory.md). Its one hook calls only POSIX async-signal-safe `fchdir` between fork and exec.
+- [`working-memory-meter`](../working-memory-meter/src/lib.rs), a dev-only measurement crate governed by its [rationale note](../working-memory-meter/rationale.md). Its `GlobalAlloc` wrapper forwards every call to `System` and records heap events into a preallocated log without allocating. [Its README](../working-memory-meter/README.md) states the invariants. No product code depends on it.
 
 ---
 
@@ -1850,7 +1847,7 @@ The Rust API Guidelines note that a stable crate cannot honestly claim stability
 CI SHOULD include:
 
 ```bash
-cargo deny check
+cargo deny --workspace check
 cargo audit
 ```
 
@@ -2003,7 +2000,7 @@ cargo test --workspace --doc --locked
 
 cargo +${MSRV} check --workspace --all-targets --all-features --locked
 
-cargo deny check
+cargo deny --workspace check
 cargo audit
 ```
 

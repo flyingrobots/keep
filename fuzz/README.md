@@ -55,6 +55,16 @@ graph. Its facade refuses inputs over one mebibyte before parsing; integration
 laws cover valid nested JSON, malformed bytes, excessive nesting, and duplicate
 members below an enclosing object and array.
 
+The `architecture_witness` seeds are the four golden witnesses under
+`conformance/architecture-witness/v1`. The target feeds arbitrary bytes through
+the strict decoder of the
+[Keep Architecture Witness](../docs/formats/architecture-witness/README.md)
+and, for every admitted record, requires the re-encoded bytes to equal the
+input and to decode to the same value. The decoder refuses input over 61,440
+bytes before parsing and nesting deeper than three; integration laws in
+`xtask/tests/architecture_witness_fuzz.rs` cover a golden record, a duplicate
+member, and both bounds.
+
 The `layout_record` seeds are the four exact canonical binary records derived
 from the reviewed hexadecimal fixtures. The target feeds arbitrary bytes
 through the bounded decoder and, for every admitted record, requires exact
@@ -138,3 +148,11 @@ prevent an always-refusing facade from passing solely because it never panics.
 Run this target with the same pinned nightly and resource bounds as the other
 targets. Campaign success is bounded exploration evidence, not proof that all
 malformed reports have been enumerated.
+
+## Transfer sample admission
+
+The `transfer_samples` target drives `keep-benchmark`'s recorded `samples.tsv` parser through the `transfer-sample-fuzz` feature, which adds one bounded admission function and changes no admission rule. The first four input bytes choose the byte bound as a little-endian `u32`, so the campaign reaches the bound within its one-MiB input ceiling; the rest is the sample file. The production bound is 64 MiB.
+
+The target asserts three oracles: admitted input never exceeds the chosen bound; an admitted record rewrites to bytes the parser admits again; and that rewrite is a fixed point. Seed preparation materializes a committed run from the #72 evidence under an unlimited bound, and a CRLF file at exactly its bound and four bytes short of it. Reintroducing the CRLF undercount that the review of #316 found makes the short seed panic with `admitted 177 bytes past a 173-byte bound`.
+
+Linking `keep-benchmark` also links `allocation-counter`, which installs a counting global allocator in this one target's binary; it wraps the system allocator and changes no parser behaviour. `cargo-deny` covers the added `allocation-counter`, `cpu-time` and `winapi` crates, which are already in the root workspace's lockfile at the same versions.

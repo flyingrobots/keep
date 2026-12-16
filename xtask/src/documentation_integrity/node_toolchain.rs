@@ -11,12 +11,12 @@ use super::repository_text::{self, RepositoryText};
 
 const INSTALLER_PATH: &str = "scripts/install_documentation_tools.sh";
 const INSTALLER_DIGEST: [u8; 32] = [
-    0x12, 0xfb, 0x82, 0xcd, 0xdb, 0x65, 0x52, 0xe5, 0xae, 0xdb, 0x14, 0x54, 0x83, 0xf4, 0x8a, 0x8a,
-    0x8b, 0x35, 0x54, 0xea, 0x2a, 0x90, 0xeb, 0xd4, 0x82, 0xd7, 0x4a, 0x61, 0x1f, 0xf6, 0xd3, 0xfd,
+    0xbd, 0xcf, 0xf6, 0x0a, 0xe1, 0xfc, 0xb1, 0xa1, 0x92, 0x1a, 0x46, 0xb1, 0x85, 0x4b, 0x32, 0x31,
+    0x8a, 0x75, 0x76, 0x63, 0x9f, 0x41, 0xbc, 0x63, 0x4e, 0xbd, 0x23, 0x5b, 0xc3, 0x27, 0xdc, 0xfe,
 ];
 const LOCK_DIGEST: [u8; 32] = [
-    0x50, 0x6e, 0x26, 0xc6, 0xb6, 0x38, 0xa0, 0x85, 0x10, 0x58, 0xc7, 0xdf, 0x00, 0x79, 0xb2, 0x1f,
-    0x05, 0x13, 0xf7, 0x34, 0x1b, 0x06, 0x68, 0xff, 0xbc, 0x34, 0x03, 0x56, 0x4f, 0xdb, 0x92, 0x12,
+    0xc1, 0x34, 0x60, 0x64, 0x54, 0xa9, 0xa7, 0xab, 0xc5, 0x04, 0x64, 0x43, 0xe8, 0xfc, 0x00, 0x24,
+    0x94, 0xfd, 0x1a, 0x83, 0x62, 0x61, 0x73, 0x03, 0x38, 0x64, 0x11, 0x7b, 0xe7, 0x96, 0x0e, 0x5c,
 ];
 const LOCK_PATH: &str = "scripts/documentation-tools/package-lock.json";
 const MANIFEST_PATH: &str = "scripts/documentation-tools/package.json";
@@ -43,25 +43,88 @@ fn admit(manifest: &str, lock: &str, installer: &str) -> Result<(), Documentatio
     admit_installer(installer)
 }
 
+/// The direct dependencies the manifest pins, each with its exact version.
+const DIRECT_DEPENDENCIES: [(&str, &str, &str); 2] = [
+    (
+        "markdownlint-cli2",
+        "dependencies.markdownlint-cli2",
+        "0.24.2",
+    ),
+    ("ajv", "dependencies.ajv", "8.20.0"),
+];
+
 fn admit_manifest(manifest: &Value) -> Result<(), DocumentationError> {
     if manifest.get("overrides").is_some() {
         return Err(contract(MANIFEST_PATH, "dependency overrides are absent"));
     }
-    let observed = manifest
-        .get("dependencies")
-        .and_then(|dependencies| dependencies.get("markdownlint-cli2"))
-        .and_then(Value::as_str);
-    if observed == Some("0.24.2") {
-        Ok(())
-    } else {
-        Err(DocumentationError::RepositoryValue {
-            path: MANIFEST_PATH,
-            field: "dependencies.markdownlint-cli2",
-            expected: "0.24.2",
-            observed: observed.map(str::to_owned),
-        })
+    for (name, field, expected) in DIRECT_DEPENDENCIES {
+        let observed = manifest
+            .get("dependencies")
+            .and_then(|dependencies| dependencies.get(name))
+            .and_then(Value::as_str);
+        if observed != Some(expected) {
+            return Err(DocumentationError::RepositoryValue {
+                path: MANIFEST_PATH,
+                field,
+                expected,
+                observed: observed.map(str::to_owned),
+            });
+        }
     }
+    Ok(())
 }
+
+/// One lock value the admission requires: the package record, the path of
+/// fields inside it, the field as a refusal names it, and the exact value.
+type LockValue = (
+    &'static str,
+    &'static [&'static str],
+    &'static str,
+    &'static str,
+);
+
+const LOCK_VALUES: [LockValue; 6] = [
+    (
+        "",
+        &["dependencies", "markdownlint-cli2"],
+        "packages[\"\"].dependencies.markdownlint-cli2",
+        "0.24.2",
+    ),
+    (
+        "",
+        &["dependencies", "ajv"],
+        "packages[\"\"].dependencies.ajv",
+        "8.20.0",
+    ),
+    (
+        "node_modules/markdownlint-cli2",
+        &["dependencies", "js-yaml"],
+        "packages[\"node_modules/markdownlint-cli2\"].dependencies.js-yaml",
+        "5.5.0",
+    ),
+    (
+        "node_modules/js-yaml",
+        &["version"],
+        "packages[\"node_modules/js-yaml\"].version",
+        "5.5.0",
+    ),
+    (
+        "node_modules/markdown-it",
+        &["version"],
+        "packages[\"node_modules/markdown-it\"].version",
+        "15.0.3",
+    ),
+    (
+        "node_modules/ajv",
+        &["version"],
+        "packages[\"node_modules/ajv\"].version",
+        "8.20.0",
+    ),
+];
+
+/// The one `ajv` the lock may hold. A second copy, nested anywhere, could be
+/// the one Node resolves, which would bypass the pin.
+const PINNED_AJV: &str = "node_modules/ajv";
 
 fn admit_lock(lock: &Value) -> Result<(), DocumentationError> {
     if lock.get("lockfileVersion").and_then(Value::as_u64) != Some(3) {
@@ -73,36 +136,25 @@ fn admit_lock(lock: &Value) -> Result<(), DocumentationError> {
             requirement: "packages is an object",
         },
     )?;
-    require_package_value(
-        packages,
-        "",
-        &["dependencies", "markdownlint-cli2"],
-        "packages[\"\"].dependencies.markdownlint-cli2",
-        "0.24.2",
-    )?;
-    require_package_value(
-        packages,
-        "node_modules/markdownlint-cli2",
-        &["dependencies", "js-yaml"],
-        "packages[\"node_modules/markdownlint-cli2\"].dependencies.js-yaml",
-        "5.5.0",
-    )?;
-    require_package_value(
-        packages,
-        "node_modules/js-yaml",
-        &["version"],
-        "packages[\"node_modules/js-yaml\"].version",
-        "5.5.0",
-    )?;
-    require_package_value(
-        packages,
-        "node_modules/markdown-it",
-        &["version"],
-        "packages[\"node_modules/markdown-it\"].version",
-        "15.0.3",
-    )?;
+    for (package, fields, field, expected) in LOCK_VALUES {
+        require_package_value(packages, package, fields, field, expected)?;
+    }
+    require_one_ajv(packages)?;
     require_provenance(packages)?;
     Ok(())
+}
+
+fn require_one_ajv(packages: &Map<String, Value>) -> Result<(), DocumentationError> {
+    let duplicate = packages
+        .keys()
+        .find(|path| path.as_str() != PINNED_AJV && path.ends_with("/node_modules/ajv"));
+    duplicate.map_or(Ok(()), |path| {
+        Err(DocumentationError::RepositoryContractAt {
+            path: LOCK_PATH,
+            subject: path.clone(),
+            requirement: "the lock holds one ajv, the pinned top-level copy",
+        })
+    })
 }
 
 fn admit_installer(installer: &str) -> Result<(), DocumentationError> {

@@ -52,10 +52,19 @@ fn tool_arguments_preserve_the_reviewed_execution_boundary() {
         DocumentationTool::Actionlint.check_prefix(),
         ["-shellcheck=", "-pyflakes="]
     );
+    assert_eq!(
+        DocumentationTool::WitnessSchema.version_arguments(),
+        ["--version"]
+    );
+    assert_eq!(
+        DocumentationTool::WitnessSchema.check_prefix(),
+        ["docs/formats/architecture-witness/keep.architecture.witness.schema.json"]
+    );
 }
 
-const fn tools() -> [DocumentationTool; 3] {
+const fn tools() -> [DocumentationTool; 4] {
     [
+        DocumentationTool::WitnessSchema,
         DocumentationTool::Markdownlint,
         DocumentationTool::Lychee,
         DocumentationTool::Actionlint,

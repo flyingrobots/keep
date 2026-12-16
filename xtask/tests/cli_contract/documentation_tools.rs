@@ -40,6 +40,7 @@ impl DocumentationTools {
         )?;
         tools.install("lychee", "--version", "lychee 0.21.0")?;
         tools.install("actionlint", "-version", "1.7.12")?;
+        tools.install_witness_schema()?;
         Ok(tools)
     }
 
@@ -51,7 +52,12 @@ impl DocumentationTools {
     }
 
     pub(crate) fn require_every_tool(&self) -> Result<(), io::Error> {
-        for program in ["markdownlint-cli2", "lychee", "actionlint"] {
+        for program in [
+            "markdownlint-cli2",
+            "lychee",
+            "actionlint",
+            "keep-witness-schema",
+        ] {
             let marker = self.markers()?.join(program);
             if !marker.is_file() {
                 return Err(io::Error::other(format!(
@@ -88,11 +94,43 @@ impl DocumentationTools {
              done\n\
              exit 0\n"
         );
+        self.write_program(program, &script)
+    }
+
+    fn write_program(&self, program: &str, script: &str) -> Result<(), io::Error> {
         let path = self.bin()?.join(program);
         fs::write(&path, script)?;
         let mut permissions = fs::metadata(&path)?.permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(path, permissions)
+    }
+
+    /// Installs a fake `keep-witness-schema` adapter that judges each
+    /// fixture the way the committed fixtures are listed: bare witnesses and
+    /// fixtures under `rejected/` invalid, every other file valid. It prints
+    /// the adapter's report lines and exit code; its first argument is the
+    /// schema.
+    fn install_witness_schema(&self) -> Result<(), io::Error> {
+        let marker = shell_word(&self.markers()?.join("keep-witness-schema"))?;
+        let script = format!(
+            "#!/bin/sh\n\
+             : > {marker}\n\
+             if [ \"$1\" = \"--version\" ]; then\n\
+             \x20 printf '%s\\n' 'keep-witness-schema 1 (ajv 8.20.0)'\n\
+             \x20 exit 0\n\
+             fi\n\
+             shift\n\
+             status=0\n\
+             for fixture in \"$@\"; do\n\
+             \x20 case \"$fixture\" in\n\
+             \x20   */rejected/*|*.witness.json) valid=false; status=1 ;;\n\
+             \x20   *) valid=true ;;\n\
+             \x20 esac\n\
+             \x20 printf '{{\"path\":\"%s\",\"valid\":%s}}\\n' \"$fixture\" \"$valid\"\n\
+             done\n\
+             exit $status\n"
+        );
+        self.write_program("keep-witness-schema", &script)
     }
 
     fn path_environment(&self) -> Result<OsString, io::Error> {

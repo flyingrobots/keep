@@ -112,10 +112,10 @@ names; use those in code, tests, and commits.
 - [ ] [F-18 Retention publication](#f-18-retention-publication) — Partial (bounded recovery and the `KEEP-CRASH-036`–`052` matrix via #99; orphan disposition, T-22.5, is not on `main`; incomplete-stage disposition deferred to #155)
 - [x] [F-19 Reader fence and immutable version-2 snapshots](#f-19-reader-fence-and-immutable-version-2-snapshots) — Done (#99; process-death evidence via #160 and #175)
 - [x] [F-20 Model-based retention transition evidence](#f-20-model-based-retention-transition-evidence) — Done (#99; release and restore model via #159)
-- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; corruption ledgers, T-21.2, and durable receipts, T-21.3, are not on `main`)
+- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; the Worldline `keep.verification.precise-refusal/v1` capability is `required` via #361 for its four refusal classes; per-field corruption ledgers, T-21.2 (#115), and durable receipts, T-21.3, are not on `main`)
 - [ ] [F-22 Garbage collection, compaction, and recovery dispositions](#f-22-garbage-collection-compaction-and-recovery-dispositions) — Planned (#21; codecs, planner, disposition, retirement, and compaction exist only on the archived #107 branch)
 - [ ] [F-23 Durable authenticated reads and refusal receipts](#f-23-durable-authenticated-reads-and-refusal-receipts) — Partial (#109; `DurableStore` reads via #164; durable refusal receipts, T-21.3, are not on `main`)
-- [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; not on `main`; port and pipeline salvage in progress)
+- [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; the T-24.3 transfer pipeline is on `main`; durable ingestion is not)
 
 ### Integration (M5)
 
@@ -147,7 +147,7 @@ names; use those in code, tests, and commits.
 
 - [ ] [F-39 Compression representation codec](#f-39-compression-representation-codec) — Proposed
 - [ ] [F-40 Additional chunking profiles and hierarchical layouts](#f-40-additional-chunking-profiles-and-hierarchical-layouts) — Proposed
-- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted, its ledger row owed
+- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted
 - [ ] [F-42 Operator surfaces](#f-42-operator-surfaces) — Proposed (CLI and MCP adapters)
 - [ ] [F-43 Public release and API stability](#f-43-public-release-and-api-stability) — Proposed
 - [ ] [F-44 Multi-writer, replication, and remote tiers](#f-44-multi-writer-replication-and-remote-tiers) — Out of scope
@@ -973,7 +973,10 @@ clocks, paths, environment, and caller identity out of the core.
 
 **Status:** Partial (#20, P1, M4). The report types and durable
 subject-specific depths (T-21.1; `KEEP-VERIFY-006`) are on `main`
-through #165 (#114). The permanent corruption ledgers (T-21.2) and durable
+through #165 (#114). The Worldline capability `keep.verification.precise-refusal/v1` is
+`required` on `main` through #361 for the four refusal classes (`Corrupt`,
+`Missing`, `Unsupported`, `Ambiguous`) over the Worldline store. The
+per-field corruption ledgers (T-21.2, #115) and durable
 receipts (T-21.3; `KEEP-VERIFY-007`) exist only on the archived #107
 branch. `SnapshotBinding` refuses as unsupported until its separate
 protocol exists. The most-cited open blocker: F-22,
@@ -1038,16 +1041,17 @@ quarantines, or rewrites physical state.
   - **Dependencies:** none for the reference store; F-19 for
     snapshot-bound depths.
 - [ ] T-21.2 Permanent corruption matrix over every durable structural
-  field — Planned on `main`, where the Worldline capability
-  `keep.verification.precise-refusal/v1` is still `declared-future`. The
-  following exists only on the archived #107 branch
+  field — Planned on `main`. The Worldline capability
+  `keep.verification.precise-refusal/v1` is `required` from #361 for its
+  four refusal classes over the Worldline store; this box stays open until
+  the per-field ledgers are asserted through reports (#115). The
+  per-field ledgers exist only on the archived #107 branch
   (`feature/roadmap-m4-tasks` at `57b6c37`; salvage tracked in the #107 salvage ledger):
   `conformance/segment-store/v1/mutations.tsv` (105 rows) and
   `v2/mutations.tsv` (150 rows) with exact first refusal, verification
   stage, and requirement per row; `tests/segment_store_mutations.rs`
   reproduces every row through the public decoders; `cargo xtask
-  conformance-check` admits the ledgers' shape; the Worldline capability
-  `keep.verification.precise-refusal/v1` is `required`. Depth is asserted
+  conformance-check` admits the ledgers' shape. Depth is asserted
   as the ledger stage (`framing`/`checksum` are `VerificationDepth::Framing`
   and `::Checksum`; `identity` and `binding` are content identity and
   cross-record contradiction) because no durable `VerificationReport`
@@ -1448,13 +1452,13 @@ and no hidden whole-blob allocation.
 
 ### F-24 Bounded production ingestion through the durable store
 
-**Status:** Planned (#82, #72; P1). Nothing in this feature is on `main`;
+**Status:** Planned (#82, #72; P1). Durable ingestion is not on `main`;
 the crate documentation there says production durable ingestion remains
-unimplemented. T-24.1 (the content-store port), T-24.2 (`DurableWriter`), and
-T-24.3 (the transfer pipeline) exist only on the archived #107 branch
+unimplemented. The T-24.1 content-store port (`ContentReads`, `ContentStaging`)
+is on `main` (PR #192), and so is the T-24.3 transfer pipeline (PR #193).
+T-24.2 (`DurableWriter`) exists only on the archived #107 branch
 (`feature/roadmap-m4-tasks` at `57b6c37`); salvage is tracked in the #107 salvage ledger.
-Salvage of the T-24.1 port and the T-24.3 pipeline is in progress. The
-items the branch still owed are named under T-24.2 and T-24.3.
+The items still owed are named under T-24.2; T-24.3 names what it leaves to other tasks.
 
 One bounded production path from an unknown-length source through the
 registered CDC profile, chunk verification and deduplication, immutable
@@ -1463,8 +1467,8 @@ segment publication, catalog admission, and an exact receipt. It preserves
 change `BlobId`, `ChunkId`, `LayoutId`, publication order, recovery, or
 error precision.
 
-- [ ] T-24.1 Backend-neutral ingestion contract. Not on `main`; salvage in
-  progress. On the archived #107 branch (2026-09-30): the
+- [ ] T-24.1 Backend-neutral ingestion contract. The port is on `main`
+  (PR #192, salvaged from the archived #107 branch, 2026-09-30): the
   `store` port module (`ContentReads`, `ContentStaging`, `StagedContent`,
   `CommitReceipt`, `StagingLimits`, `StagedByteLimit`); `ReferenceStore`
   implements both halves and `DurableSnapshot` the read half; distinct
@@ -1554,24 +1558,49 @@ error precision.
     with the memory bound; CHANGELOG.
   - **Dependencies:** T-24.1, T-06.3, T-06.4, F-18, F-21 (representation
     verification depth), F-23.
-- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). Not on
-  `main`; salvage in progress. On the archived #107 branch (2026-09-30):
+- [ ] T-24.3 Bounded streaming write-through pipeline (#72, P3). Open: #72
+  stays open until its size-independent transient-allocation requirement is
+  met (#422). The pipeline code is on `main`
+  (PR #193, salvaged from the archived #107 branch):
   `transfer_{layout,blob,range,layout_range}` over any
   `ContentReads` view into a `TransferSink` under `TransferBounds`
   (window and cancellation), `WriteSink` as the exactly-once sink,
   `copy_layout` from a `TransferSource` (`ReferenceStore`,
   `DurableSnapshot`) into any `ContentStaging` destination through a
-  verifying pull reader. Laws in `src/adapters/pipeline/tests.rs`,
-  `src/adapters/durable/transfer_tests.rs`, and
+  verifying pull reader. Laws in `src/adapters/reference/pipeline_law_tests.rs`,
+  `src/pipeline/sink/order_tests.rs`, `src/pipeline/transfer/stop_tests.rs`,
+  `src/adapters/retention/durable_transfer_law_tests.rs`,
   `tests/transfer_pipeline_memory.rs` (no allocation beyond the sink;
-  less allocation than a caller-owned copy loop); benchmark
-  `benches/transfer_pipeline.rs`; page
-  `docs/architecture/content-store/pipeline.md`. Still owed: a CPU
-  advantage over the caller-owned copy loop (the benchmark's medians are
-  within noise, so only "no worse" and "less allocation" are claimed),
-  the profile mismatch edge (one profile is registered), the Worldline
-  copy (with the durable Worldline run), and multi-threaded pipelines
-  (bounded-memory proof first).
+  less allocation than a caller-owned copy loop) and
+  `tests/transfer_pipeline_allocation_bound.rs` (the same at 1, 4 and
+  16 MiB, with copy-to-write's transient allocation under one ceiling at
+  those sizes);
+  benchmark `benches/transfer_pipeline.rs`; sampling harness
+  `benchmark/src/bin/transfer_pipeline_samples.rs` with runner
+  `scripts/transfer_pipeline_samples.sh`; page
+  `docs/architecture/content-store/pipeline.md`; evidence
+  `docs/audits/pr-landing-evidence/316/`. The acceptance criterion's
+  "lower CPU" is not claimed. Under the
+  [owner's ruling](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936),
+  allocation and retention bounds are mandatory. The retained-allocation
+  laws in `tests/transfer_pipeline_allocation_bound.rs` enforce the
+  documented destination storage and bookkeeping bound at the tested sizes.
+  The size-independent transient requirement is not met and remains open
+  under #72: the transient stayed under 393,216 bytes at 1 to 256 MiB but
+  reached 628,136 bytes at 1 GiB, and peak minus retained cannot detect a
+  whole-blob buffer freed before staging. The stronger measurement
+  obligation is #422 (see the pipeline page). Performance
+  measurements are mandatory evidence for review. Five runs, each with a
+  same-run copy-loop baseline and an alternating lead path, report p50,
+  p90, p99 and maximum at 1 and 4 MiB for both operations. They report
+  elapsed time and the process CPU time, which is measured independently
+  per sample, separately. A reproducible regression goes back to the
+  owner before merging. An inconclusive result does not on its own
+  prevent closure. At `d3eb21fe` on an Apple M1 Pro, no regression was
+  observed. Out of this task and
+  tracked elsewhere: the profile mismatch edge (one profile is
+  registered), a durable destination (#82), the Worldline copy (#126),
+  and multi-threaded pipelines (bounded-memory proof first).
   Original task fields:
   - **Requirements:** a source adapter emitting verified range segments, a
     sink adapter applying an exactly-once write protocol, and a transfer
@@ -2287,20 +2316,15 @@ plan or needs bounded plan streaming.
 ### F-41 Platform adapters beyond Linux ext4
 
 **Status:** In progress. `recovery.md` defers Windows "until an adapter and
-crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1,
-whose ledger row is still owed); the crash matrix does not simulate power loss.
+crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1); the crash matrix does not simulate power loss.
 
-- [ ] T-41.1 macOS APFS production admission — admission shipped in #216,
+- [x] T-41.1 macOS APFS production admission — admission shipped in #216,
   and the single-format store paths (#198) run on it: default and
   case-sensitive APFS admit, with evidence in the
   [platform adapter evidence record](docs/testing-evidence/filesystem-platform-adapters.md)
-  and the `Native macOS storage` CI job, which runs the complete
-  process-death crash matrix natively. Still owed: no requirement ledger
-  names macOS. The original criterion asked for a macOS row under
-  `KEEP-RECOVERY-003`, which #198 retired; the
-  [retirement ledger](docs/formats/store/retired-identifiers.md) moves that
-  profile obligation to single-format admission, where no live row cites
-  macOS evidence yet.
+  and the `Native macOS storage` CI jobs, which run the complete
+  process-death crash matrix natively. The ledger row is [`KEEP-PLATFORM-001`](docs/formats/store/requirements.md#platform-admission), which carries the platform obligation of `KEEP-RECOVERY-003` (retired by #198; see the
+  [retirement ledger](docs/formats/store/retired-identifiers.md)) and states what hosted macOS does not run.
   - **Requirements:** a platform profile that probes APFS for the same
     capabilities (atomic no-clobber link, atomic same-filesystem
     replacement, durable `fsync` semantics including `F_FULLFSYNC`,

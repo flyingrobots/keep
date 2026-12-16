@@ -23,6 +23,7 @@ fn checked_in_harness_set_is_exact_and_sorted() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         targets.iter().map(FuzzTarget::as_str).collect::<Vec<_>>(),
         [
+            "architecture_witness",
             "benchmark_report",
             "blob_hasher",
             "blob_id_binary",
@@ -36,6 +37,7 @@ fn checked_in_harness_set_is_exact_and_sorted() -> Result<(), Box<dyn Error>> {
             "repository_json",
             "retention_format",
             "segment_format",
+            "transfer_samples",
         ]
     );
     Ok(())

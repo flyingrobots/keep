@@ -72,3 +72,10 @@ npm ci \
   --ignore-scripts \
   --no-audit \
   --no-fund
+
+# The witness schema adapter resolves the pinned ajv from the npm prefix it
+# is installed into; it refuses to run if it differs from the repository's.
+install --mode 0755 \
+  "$npm_manifest_dir/keep-witness-schema.mjs" \
+  "$npm_dir/keep-witness-schema.mjs"
+ln -sfn "$npm_dir/keep-witness-schema.mjs" "$binary_dir/keep-witness-schema"

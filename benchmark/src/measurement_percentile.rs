@@ -5,6 +5,7 @@ use crate::MeasurementError;
 #[derive(Clone, Copy)]
 pub(super) enum Percentile {
     P50,
+    P90,
     P95,
     P99,
 }
@@ -13,6 +14,7 @@ impl Percentile {
     const fn numerator(self) -> usize {
         match self {
             Self::P50 => 50,
+            Self::P90 => 90,
             Self::P95 => 95,
             Self::P99 => 99,
         }

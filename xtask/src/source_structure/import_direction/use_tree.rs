@@ -7,7 +7,7 @@ use super::rust_token::RustToken;
 use super::written_path::{PathAnchor, WrittenPath};
 
 /// Nested groups deeper than this are refused instead of recursed into.
-const GROUP_DEPTH_LIMIT: u8 = 16;
+pub(super) const GROUP_DEPTH_LIMIT: u8 = 16;
 
 /// What one leaf of a `use` tree introduces into its module.
 #[derive(Clone, Debug, Eq, PartialEq)]

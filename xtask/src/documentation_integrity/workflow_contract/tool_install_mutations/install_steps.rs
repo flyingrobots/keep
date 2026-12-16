@@ -9,14 +9,14 @@ use super::{
 
 #[test]
 fn guarded_tool_install_step_is_refused() {
-    let workflow = mutate_quality(
+    let workflow = mutate_policy(
         "        uses: taiki-e/install-action@",
         "        if: false\n        uses: taiki-e/install-action@",
     );
 
     assert_job_refusal(
         &admit(&workflow),
-        "jobs.quality",
+        "jobs.dependency-policy",
         "tool install step fields are reviewed",
     );
 }
@@ -42,7 +42,7 @@ fn missing_tool_install_step_is_refused() {
     assert_job_refusal(
         &admit(&workflow),
         "jobs.quality",
-        "tool install action runs exactly once",
+        "pinned b3sum install step runs exactly once",
     );
 }
 
@@ -53,7 +53,7 @@ fn repeated_tool_install_step_is_refused() {
     assert_job_refusal(
         &admit(&workflow),
         "jobs.quality",
-        "tool install action runs exactly once",
+        "pinned b3sum install step runs exactly once",
     );
 }
 
@@ -62,8 +62,8 @@ fn unreviewed_action_in_a_tool_install_job_is_refused() {
     let workflow = mutate_policy(
         "      - name: Check dependency policy\n",
         concat!(
-            "      - name: Restore cache\n",
-            "        uses: actions/cache@0123456789abcdef0123456789abcdef01234567\n",
+            "      - name: Unreviewed action\n",
+            "        uses: example/unreviewed-action@0123456789abcdef0123456789abcdef01234567\n",
             "      - name: Check dependency policy\n",
         ),
     );
@@ -92,8 +92,8 @@ fn changed_package_install_command_is_refused() {
 #[test]
 fn unreviewed_cargo_install_command_is_refused() {
     let workflow = mutate_policy(
-        "        run: cargo deny check\n",
-        "        run: cargo install cargo-deny && cargo deny check\n",
+        "        run: cargo deny --workspace check\n",
+        "        run: cargo install cargo-deny && cargo deny --workspace check\n",
     );
 
     assert_job_refusal(

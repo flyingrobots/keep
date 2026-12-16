@@ -11,6 +11,7 @@ Never silently repair, approximate, substitute, weaken verification, or continue
 ## Rust Standards
 
 * This is a pure Rust project. Do not write Python scripts.
+  * One narrow exception: JavaScript is permitted solely as documentation-tooling glue under `scripts/documentation-tools/`, wiring a pinned tool to files. It must hold no application logic, no policy implementation, and no custom schema validation; Rust judges every result.
 * Use stable, pinned Rust with edition 2024.
 * cargo fmt --check and Clippy with -D warnings must pass.
 * Deny unwrap, expect, panic!, todo!, unimplemented!, dbg!, stdout/stderr printing, unchecked indexing, lossy casts, and unsafe code.
@@ -162,7 +163,7 @@ and gaps; a policy declaration is not an implemented gate.
 * Explain invariants, errors, allocation, blocking, I/O, verification, complexity, and durability implications.
 * Comments explain why, ordering, invariants, and recovery—not syntax.
 * Important public examples must compile as doctests.
-* Decisions affecting identity, format, durability, recovery, concurrency, GC, encryption, or public compatibility require a written decision record: a colocated rationale.md next to the concept for a decision scoped to one page, or a slugged ADR under docs/adr/ (never a bare number) for one that cuts across subsystems.
+* Decisions affecting identity, format, durability, recovery, concurrency, GC, encryption, or public compatibility require a written decision record: a colocated rationale.md next to the concept for a decision scoped to one page, or a numbered ADR with a descriptive slug under docs/adr/, NNNN-descriptive-slug.md, for one that cuts across subsystems. Take NNNN from the existing ADR sequence, not from a GitHub issue number; never a bare number, never a slug with no number.
 
 ## Pull Requests
 

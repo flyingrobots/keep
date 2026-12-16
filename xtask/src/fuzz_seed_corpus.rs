@@ -1,5 +1,6 @@
 //! This module owns deterministic fuzz seed recipes and materialization.
 
+mod architecture_witness_seeds;
 mod benchmark_report_seeds;
 mod catalog_seeds;
 mod cdc_seeds;
@@ -11,6 +12,7 @@ mod layout_seeds;
 mod retention_seeds;
 mod segment_seeds;
 mod segment_store_v2_fixture;
+mod transfer_sample_seeds;
 
 use std::error::Error;
 use std::fmt;
@@ -70,6 +72,7 @@ impl Seed {
 pub(super) fn prepare(repository_root: &Path) -> Result<(), FuzzSeedError> {
     let files = RepositoryFiles::open(repository_root)?;
     let mut seeds = identity_seeds::seeds(&files)?;
+    seeds.extend(architecture_witness_seeds::seeds()?);
     seeds.extend(benchmark_report_seeds::seeds()?);
     seeds.extend(catalog_seeds::seeds(&files)?);
     seeds.extend(cdc_seeds::seeds()?);
@@ -79,6 +82,7 @@ pub(super) fn prepare(repository_root: &Path) -> Result<(), FuzzSeedError> {
     seeds.extend(format_marker_seeds::seeds(&files)?);
     seeds.extend(retention_seeds::seeds(&files)?);
     seeds.extend(segment_seeds::seeds(&files)?);
+    seeds.extend(transfer_sample_seeds::seeds()?);
     files.write_seeds(&seeds)
 }
 

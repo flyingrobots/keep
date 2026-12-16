@@ -1,7 +1,10 @@
-//! This module owns the CI workflow contract: the documentation job's execution and,
-//! through `tool_install`, the tool-install jobs.
+//! This module owns the CI workflow contract: the documentation job's execution,
+//! through `tool_install`, the tool-install jobs, and through
+//! `test_command_inventory`, the reviewed test commands every change runs.
 
+mod build_cache;
 mod reviewed_step;
+mod test_command_inventory;
 mod tool_install;
 
 use yaml_rust2::{Yaml, YamlLoader};
@@ -19,7 +22,7 @@ const DOCUMENTATION_JOB_FIELDS: &[&str] = &["name", "runs-on", "timeout-minutes"
 const DOCUMENTATION_JOB_NAME: &str = "Documentation and workflow integrity";
 const DOCUMENTATION_RUNNER: &str = "ubuntu-latest";
 const DOCUMENTATION_TIMEOUT_MINUTES: i64 = 10;
-const SETUP_NODE_ACTION: &str = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1";
+const SETUP_NODE_ACTION: &str = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
 const SETUP_NODE_ACTION_PREFIX: &str = "actions/setup-node@";
 const NODE_VERSION: &str = "24.18.0";
 
@@ -29,6 +32,7 @@ pub(super) fn check(
     let workflow = repository_text::read(repository_root, CI_PATH)?;
     admit(workflow.as_str())?;
     tool_install::admit(workflow.as_str())?;
+    test_command_inventory::admit(workflow.as_str())?;
     workflow.verify(repository_root)?;
     Ok(workflow)
 }

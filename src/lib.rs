@@ -67,6 +67,8 @@ mod authenticated_read;
 mod blob;
 mod catalog;
 mod chunk;
+#[cfg(any(test, feature = "adapter-conformance"))]
+pub mod conformance;
 mod gc;
 mod layout;
 mod pipeline;
@@ -131,7 +133,7 @@ pub use adapters::{
     RecoveryStageFingerprintAlgorithm, RecoveryStageFingerprintError, RecoveryStageLength,
     RecoveryStageMetadata, RecoveryStageMetadataError, RecoveryStageNamespacePhase,
     RecoveryStageParent, RecoveryStagePoolOutcome, RecoveryStageSynchronizationOutcome,
-    ReusableRecoverySegment, SealedSegment, SegmentDigest, SegmentDurabilityPhase, SegmentHeader,
+    ReusableRecoverySegment, SealedSegment, SegmentDurabilityPhase, SegmentHeader,
     SegmentHeaderError, SegmentPublication, SegmentPublicationError, SegmentReadError,
     SegmentReadPolicy, SegmentRecordAdmissionError, SegmentRecordChecksum,
     SegmentRecordDecodeError, SegmentRecordHeader, SegmentRecordHeaderError, SegmentRecordIdentity,
@@ -180,9 +182,9 @@ pub use adapters::{
     RetentionSelectedRootRefusal, RetentionStageAssessment, RetentionStageAssessments,
     RetentionStorageBoundary, RetentionStorageError, RetentionStorageProgress,
     RetentionTransitionDisposition, RetentionTransitionError, RetentionTransitionPreflight,
-    RetentionTransitionPreflightError, RetentionTransitionReadiness, RetentionViewCoordinates,
-    RetentionViewError, RetentionViewSource, VerifiedRetentionClosure, assess_head_stage,
-    assess_manifest_stage, assess_root_stage, collect_retention_view, collect_verification_view,
+    RetentionTransitionPreflightError, RetentionTransitionReadiness, RetentionViewError,
+    RetentionViewSource, VerifiedRetentionClosure, assess_head_stage, assess_manifest_stage,
+    assess_root_stage, collect_retention_view, collect_verification_view,
     execute_retention_publication, execute_retention_recovery, plan_retention_recovery,
     plan_retention_transition, preflight_retention_transition, prepare_retention_publication,
     verify_retention_closure,
@@ -218,8 +220,9 @@ pub use chunk::{
 };
 pub use gc::{GcGeneration, GcGenerationError};
 pub use layout::{
-    AdmittedLayout, LayoutEntry, LayoutEntryLimit, LayoutEntryLimitError, LayoutId,
-    LayoutIdMismatch, LayoutRecordLength, LayoutValidationError, RangePlan, RangePlanError,
+    AdmittedLayout, LayoutEntries, LayoutEntriesIter, LayoutEntry, LayoutEntryLimit,
+    LayoutEntryLimitError, LayoutId, LayoutIdMismatch, LayoutRecordLength, LayoutValidationError,
+    RangePlan, RangePlanError,
 };
 pub use pipeline::{
     CancellationFlag, CancellationSignal, CopyError, CopyReceipt, NeverCancelled, StreamConsumer,
@@ -239,8 +242,9 @@ pub use retention::{
     RetentionManifestLength, RetentionManifestLengthError, RetentionNamespace,
     RetentionNamespaceDigest, RetentionNamespaceError, RetentionPolicy,
     RetentionProfileAdmissionError, RetentionRoot, RetentionRootDigest, RetentionRootError,
-    RootGeneration, RootGenerationError,
+    RetentionViewCoordinates, RootGeneration, RootGenerationError,
 };
+pub use segment_digest::SegmentDigest;
 pub use store::{
     CommitReceipt, ContentReads, ContentStaging, StagedByteLimit, StagedContent, StagingLimits,
 };

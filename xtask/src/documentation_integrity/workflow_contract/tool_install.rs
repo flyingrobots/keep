@@ -1,16 +1,22 @@
 //! This module owns the CI tool-install step contract.
 //!
-//! The `quality` and `dependency-policy` jobs install executables that the
-//! repository does not build. Their admitted sources are recorded in
-//! `docs/dependencies/ci-installed-tools.md`; this contract refuses a workflow
-//! whose action pins or tool inputs differ from that record.
+//! The `quality`, `debug-tests`, `release-tests` and `dependency-policy` jobs
+//! install executables that the repository does not build. Their admitted
+//! sources are recorded in `docs/dependencies/ci-installed-tools.md`; this
+//! contract refuses a workflow whose action pins or tool inputs differ from
+//! that record. The only other action admitted in these jobs is the reviewed
+//! build cache of `build_cache`.
 
 use yaml_rust2::{Yaml, YamlLoader};
 
 use super::super::error::DocumentationError;
+use super::build_cache;
 use super::{CHECKOUT_ACTION, CHECKOUT_ACTION_PREFIX, CI_PATH, mapping_has_exact_fields};
+use reviewed_jobs::{REVIEWED_JOBS, ToolInstallJob};
 
-const INSTALL_ACTION: &str = "taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e";
+mod reviewed_jobs;
+
+const INSTALL_ACTION: &str = "taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f";
 const INSTALL_ACTION_PREFIX: &str = "taiki-e/install-action@";
 /// Job fields that would redirect where or how an install step executes.
 const OVERRIDING_JOB_FIELDS: &[&str] = &["env", "defaults", "container"];
@@ -24,65 +30,6 @@ const INSTALL_WORD: &str = "install";
 const REVIEWED_RUNNER: &str = "ubuntu-latest";
 /// Expected-value text for a job key that must not be present.
 const ABSENT: &str = "absent";
-const STRACE_INSTALL_COMMAND: &str =
-    "sudo apt-get update\nsudo apt-get install --yes strace\nstrace --version";
-
-/// The reviewed tool installs of one CI job.
-struct ToolInstallJob {
-    /// Job identifier under the workflow's `jobs` mapping.
-    job: &'static str,
-    /// Diagnostic location of the job.
-    subject: &'static str,
-    /// Diagnostic location of the job's runner selection.
-    runs_on_field: &'static str,
-    /// Job keys refused with their observed value, each with its diagnostic
-    /// location. [`REVIEWED_JOB_KEYS`] refuses them too; these keep the
-    /// more precise diagnostic. A job-level `if` is among them: a false
-    /// condition skips the reviewed installs and every check in the job.
-    absent_fields: &'static [(&'static str, &'static str)],
-    /// Diagnostic location of an action reference in the job.
-    action_field: &'static str,
-    /// Diagnostic location of the install action's tool list.
-    tool_field: &'static str,
-    /// The exact admitted `tool` input, versions included.
-    tools: &'static str,
-    /// The exact admitted `run` bodies that install tools.
-    install_commands: &'static [&'static str],
-}
-
-const REVIEWED_JOBS: &[ToolInstallJob] = &[
-    ToolInstallJob {
-        job: "quality",
-        subject: "jobs.quality",
-        runs_on_field: "jobs.quality.runs-on",
-        absent_fields: &[
-            ("if", "jobs.quality.if"),
-            ("permissions", "jobs.quality.permissions"),
-            ("continue-on-error", "jobs.quality.continue-on-error"),
-        ],
-        action_field: "jobs.quality.steps.uses",
-        tool_field: "jobs.quality.steps.with.tool",
-        tools: "b3sum@1.8.5",
-        install_commands: &[STRACE_INSTALL_COMMAND],
-    },
-    ToolInstallJob {
-        job: "dependency-policy",
-        subject: "jobs.dependency-policy",
-        runs_on_field: "jobs.dependency-policy.runs-on",
-        absent_fields: &[
-            ("if", "jobs.dependency-policy.if"),
-            ("permissions", "jobs.dependency-policy.permissions"),
-            (
-                "continue-on-error",
-                "jobs.dependency-policy.continue-on-error",
-            ),
-        ],
-        action_field: "jobs.dependency-policy.steps.uses",
-        tool_field: "jobs.dependency-policy.steps.with.tool",
-        tools: "cargo-deny@0.18.9,cargo-audit@0.22.0",
-        install_commands: &[],
-    },
-];
 
 /// Admits the tool-install steps of the reviewed CI jobs.
 pub(super) fn admit(workflow: &str) -> Result<(), DocumentationError> {
@@ -122,17 +69,36 @@ fn admit_job(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), DocumentationE
     admit_job_shape(reviewed, job)?;
     admit_job_keys(reviewed, job)?;
     let mut installs = 0_usize;
+    let mut commands: Vec<&'static str> = Vec::new();
     for step in steps {
         if step["uses"].is_badvalue() {
-            admit_run(reviewed, step)?;
+            commands.extend(admit_run(reviewed, step)?);
         } else if admit_action(reviewed, step)? == JobAction::ToolInstall {
             installs = installs.saturating_add(1);
         }
     }
-    if installs == 1 {
+    if installs != usize::from(reviewed.tools.is_some()) {
+        return Err(refuse(reviewed, "tool install action runs exactly once"));
+    }
+    require_each_command_once(reviewed, &commands)
+}
+
+/// Refuses a job in which a required reviewed command is absent or repeated.
+fn require_each_command_once(
+    reviewed: &ToolInstallJob,
+    commands: &[&str],
+) -> Result<(), DocumentationError> {
+    let once = reviewed
+        .required_commands
+        .iter()
+        .all(|required| commands.iter().filter(|seen| *seen == required).count() == 1);
+    if once {
         Ok(())
     } else {
-        Err(refuse(reviewed, "tool install action runs exactly once"))
+        Err(refuse(
+            reviewed,
+            "pinned b3sum install step runs exactly once",
+        ))
     }
 }
 
@@ -201,24 +167,32 @@ fn observed_text(value: &Yaml) -> Option<String> {
     }
 }
 
-fn admit_run(reviewed: &ToolInstallJob, step: &Yaml) -> Result<(), DocumentationError> {
+/// Admits one `run` step; returns the reviewed command it matched, if any.
+fn admit_run(
+    reviewed: &ToolInstallJob,
+    step: &Yaml,
+) -> Result<Option<&'static str>, DocumentationError> {
     let Some(run) = step["run"].as_str() else {
-        return Ok(());
+        return Ok(None);
     };
     let run = run.trim_end_matches('\n');
     if !run.contains(INSTALL_WORD) {
-        return Ok(());
+        return Ok(None);
     }
-    if !reviewed.install_commands.contains(&run) {
+    let Some(command) = reviewed
+        .install_commands
+        .iter()
+        .find(|command| **command == run)
+    else {
         return Err(refuse(
             reviewed,
             "run commands that install tools are reviewed",
         ));
-    }
+    };
     // A reviewed body is only the reviewed command under the default shell,
     // environment and directory, so no other step field is admitted.
     let Some(field) = first_field_outside(step, &["name", "run"]) else {
-        return Ok(());
+        return Ok(Some(command));
     };
     Err(DocumentationError::RepositoryContractAt {
         path: CI_PATH,
@@ -233,7 +207,14 @@ fn admit_action(reviewed: &ToolInstallJob, step: &Yaml) -> Result<JobAction, Doc
         require_pin(reviewed, CHECKOUT_ACTION, action)?;
         return Ok(JobAction::Checkout);
     }
-    if !action.is_some_and(|action| action.starts_with(INSTALL_ACTION_PREFIX)) {
+    if build_cache::is_cache_step(step) {
+        require_pin(reviewed, build_cache::CACHE_ACTION, action)?;
+        build_cache::admit(step).map_err(|requirement| refuse(reviewed, requirement))?;
+        return Ok(JobAction::BuildCache);
+    }
+    let installs_through_action = reviewed.tools.is_some()
+        && action.is_some_and(|action| action.starts_with(INSTALL_ACTION_PREFIX));
+    if !installs_through_action {
         return Err(refuse(reviewed, "job actions are reviewed"));
     }
     require_pin(reviewed, INSTALL_ACTION, action)?;
@@ -247,13 +228,14 @@ fn admit_action(reviewed: &ToolInstallJob, step: &Yaml) -> Result<JobAction, Doc
         ));
     }
     let observed = step["with"]["tool"].as_str();
-    if observed == Some(reviewed.tools) {
+    let expected = reviewed.tools.unwrap_or_default();
+    if observed == Some(expected) {
         Ok(JobAction::ToolInstall)
     } else {
         Err(DocumentationError::RepositoryValue {
             path: CI_PATH,
             field: reviewed.tool_field,
-            expected: reviewed.tools,
+            expected,
             observed: observed.map(str::to_owned),
         })
     }
@@ -289,6 +271,8 @@ fn refuse(reviewed: &ToolInstallJob, requirement: &'static str) -> Documentation
 enum JobAction {
     /// The pinned repository checkout.
     Checkout,
+    /// The pinned build cache with its reviewed paths and key.
+    BuildCache,
     /// The pinned install action with its reviewed tool list.
     ToolInstall,
 }

@@ -24,6 +24,8 @@ mod golden_protocol_fuzz;
 #[path = "documentation_integrity/node_toolchain/unique_json.rs"]
 mod repository_json;
 
+#[cfg(feature = "architecture-witness-fuzz")]
+pub mod architecture_witness;
 pub mod protocol_admission;
 
 #[cfg(feature = "repository-tasks")]

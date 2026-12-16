@@ -20,7 +20,7 @@ Read:
 
 Record your decision before implementing a change to one of those
 boundaries: as that concept's colocated `rationale.md` when the decision is
-scoped to one format, invariant, or architecture page, or as a slugged ADR
+scoped to one format, invariant, or architecture page, or as a numbered ADR with a descriptive slug
 under `docs/adr/` when it cuts across subsystems. State the decision, the
 alternatives rejected, and why.
 
@@ -32,11 +32,12 @@ does not require rewriting pages that are merely below the bar; apply it when
 a change would otherwise add new documentation debt.
 
 Documentation validation uses `markdownlint-cli2` 0.24.2, `lychee` 0.21.0,
-and `actionlint` 1.7.12. Install those exact versions, then run the
+`actionlint` 1.7.12, and `ajv` 8.20.0 for JSON Schema validation, run through the adapter `scripts/documentation-tools/keep-witness-schema.mjs`. That adapter is the one JavaScript file Keep permits: documentation-tooling glue under `scripts/documentation-tools/` that wires `ajv` to files, with no application logic, policy, or custom validation ([AGENTS.md](AGENTS.md), [toolchain page](docs/dependencies/documentation-toolchain.md#the-witness-schema-adapter)). Install those exact versions (the `npm ci` line installs both Node packages, and the `ln` line puts the adapter on the path as `keep-witness-schema`), then run the
 repository-owned checks from the repository root:
 
 ```bash
 npm ci --prefix scripts/documentation-tools --ignore-scripts --no-audit --no-fund
+ln -sfn ../../keep-witness-schema.mjs scripts/documentation-tools/node_modules/.bin/keep-witness-schema
 cargo install lychee --version 0.21.0 --locked
 go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 export PATH="$PWD/scripts/documentation-tools/node_modules/.bin:$PATH"
@@ -66,7 +67,7 @@ cargo clippy --workspace --all-targets --no-default-features --locked -- -D warn
 cargo test --workspace --all-features --locked
 cargo test --workspace --all-features --release --locked
 cargo test --workspace --doc --locked
-cargo deny check
+cargo deny --workspace check
 cargo audit
 ```
 
