@@ -17,10 +17,17 @@ pub(crate) struct TestDirectory {
 impl TestDirectory {
     /// Creates one unique directory beneath the platform temporary directory.
     pub(crate) fn create(label: &str) -> Result<Self, io::Error> {
+        Self::create_in(&std::env::temp_dir(), label)
+    }
+
+    /// Creates one unique directory beneath `parent`.
+    ///
+    /// Use this when the path length matters, such as for a Unix socket, and
+    /// the host's temporary directory may be arbitrarily long.
+    pub(crate) fn create_in(parent: &Path, label: &str) -> Result<Self, io::Error> {
         for _ in 0_u16..CREATION_ATTEMPTS {
             let sequence = next_sequence()?;
-            let path = std::env::temp_dir()
-                .join(format!("keep-{label}-{}-{sequence}", std::process::id()));
+            let path = parent.join(format!("keep-{label}-{}-{sequence}", std::process::id()));
             match fs::create_dir(&path) {
                 Ok(()) => return Ok(Self { path, active: true }),
                 Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {}
