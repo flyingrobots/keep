@@ -29,7 +29,7 @@ Every mutation was a deliberate, uncommitted change to the code or data under te
 | `a_caller_owned_copy_loop_holds_the_whole_blob_at_every_blob_size` | `3b3bc924` | The control was routed through `copy_layout` instead of an owned buffer | "the copy loop held 259592 transient bytes moving 1048576 bytes" |
 | `percentiles_are_nearest_rank_samples_of_one_hundred_values` | `fec7876a` | P1: nearest-rank index one too high (`checked_add(99)` became `checked_add(100)`) | Got `{p50: 51, p90: 91, p99: 100}`, expected `{50, 90, 99}` |
 | `percentile_rank_rounds_up_rather_than_interpolating` | `fec7876a` | P2: floor instead of ceiling (`checked_add(0)`) | Got `{p50: 300, p90: 600, p99: 600}`, expected `{400, 700, 700}` |
-| `one_sample_is_every_percentile` | `fec7876a` | P2 | Returned `Err(Percentile { … cannot combine 50 and 100 })`. A floor rank underflows at n = 1, and that refusal is the defect this test guards. The value assertion cannot tell apart in-bounds selections at n = 1, because each one returns the only sample. |
+| `one_sample_is_every_percentile` (act refusal; the value assertion is equivalent for every in-bounds selection at n = 1, so it does not execute under this mutation) | `fec7876a` | P2 | Returned `Err(Percentile { … cannot combine 50 and 100 })`. A floor rank underflows at n = 1, and that refusal is the defect this test guards. The value assertion cannot tell apart in-bounds selections at n = 1, because each one returns the only sample. |
 | `the_maximum_is_the_largest_sample_beyond_p99` (p99 = 198) | `fec7876a` | P1 | Got 199, expected 198 |
 | Same (maximum is the largest sample) | `fec7876a` | D1: maximum taken as `p99.min(maximum)` | Got 198, expected `u128::MAX` |
 | `an_empty_distribution_is_refused` | `fec7876a` | D2: the empty-input refusal removed | The `matches!(…, Err(EmptyDistribution))` assertion failed |
@@ -88,6 +88,7 @@ Both are kept as typed refusals instead of saturating arithmetic.
 
 | Class | Count |
 | --- | --- |
-| Load-bearing assertions recorded with an observed failure | 43 (5 allocation, 6 distribution, 5 scheduling and settings, 6 TSV output, 21 admission and reproduction) |
+| Load-bearing assertions recorded with the named assertion failing | 42 (5 allocation, 5 distribution, 5 scheduling and settings, 6 TSV output, 21 admission and reproduction) |
+| Act refusal recorded; value assertion equivalent at n = 1, so not executed | 1 (`one_sample_is_every_percentile`) |
 | Incidental, not calibrated | 4 |
 | Uncalibratable, with a reason | 2 (no tests) |
