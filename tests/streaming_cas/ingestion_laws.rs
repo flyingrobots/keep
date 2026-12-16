@@ -226,8 +226,8 @@ fn cross_store_publication_refuses_chunks_not_owned_by_staged_work() -> Result<(
     let layout = staged.layout_id();
     let missing = staged
         .layout()
-        .entries()
-        .first()
+        .entry_view()
+        .get(0)
         .ok_or("fixture layout has no chunk")?
         .chunk_id();
     let mut destination = ReferenceStore::new(capacity);

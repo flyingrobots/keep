@@ -22,7 +22,7 @@ fn committed_layout_with_a_missing_chunk_is_never_silently_repaired() -> Result<
     let published = publish_fixture(&mut store, source)?;
     let missing = store
         .layout(published.layout_id())
-        .and_then(|layout| layout.entries().first())
+        .and_then(|layout| layout.entry_view().get(0))
         .ok_or("published layout has no chunk")?
         .chunk_id();
     store.chunks.remove(&missing);

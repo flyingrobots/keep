@@ -96,8 +96,8 @@ fn catalog_reachability_does_not_certify_an_incomplete_blob() -> Result<(), Box<
         LayoutDecodePolicy::new(LayoutEntryLimit::MAXIMUM),
     )?;
     let chunk = layout
-        .entries()
-        .first()
+        .entry_view()
+        .get(0)
         .ok_or("missing fixture chunk")?
         .chunk_id();
     let canonical = layout.encode_record()?;

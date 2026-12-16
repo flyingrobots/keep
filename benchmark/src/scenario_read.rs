@@ -55,7 +55,7 @@ pub(super) fn run_verification(
         logical_bytes,
         authenticated_chunk_bytes_read: logical_bytes,
         output_bytes_written: output.bytes_written(),
-        chunk_instances: to_u64(layout.entries().len(), "chunk-instances")?,
+        chunk_instances: to_u64(layout.entry_view().len(), "chunk-instances")?,
         operation_count: 1,
         ..WorkCounters::default()
     })?;

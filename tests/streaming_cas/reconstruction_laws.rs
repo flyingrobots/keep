@@ -78,8 +78,8 @@ fn missing_chunk_refuses_before_writing_any_bytes() -> Result<(), Box<dyn Error>
         LayoutEntryLimit::MAXIMUM,
     )?;
     let expected_chunk = layout
-        .entries()
-        .first()
+        .entry_view()
+        .get(0)
         .ok_or("missing expected layout entry")?
         .chunk_id();
     let store = ReferenceStore::new(ReferenceStoreCapacity::new(1_048_576));

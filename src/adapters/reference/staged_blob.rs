@@ -133,7 +133,7 @@ fn validate_required_chunks(
     staged: &StagedBlob,
     store: &ReferenceStore,
 ) -> Result<(), PublishError> {
-    for entry in staged.layout.entries() {
+    for entry in staged.layout.entry_view() {
         let identity = entry.chunk_id();
         if !store.chunks.contains(&identity) && !staged.chunks.contains_key(&identity) {
             return Err(PublishError::StagedChunkMissing {
@@ -191,7 +191,7 @@ fn validate_committed_chunks(
     layout: &AdmittedLayout,
     store: &ReferenceStore,
 ) -> Result<(), PublishError> {
-    for entry in layout.entries() {
+    for entry in layout.entry_view() {
         if store.chunk(entry.chunk_id()).is_none() {
             return Err(PublishError::CommittedChunkMissing {
                 layout: layout_id,
