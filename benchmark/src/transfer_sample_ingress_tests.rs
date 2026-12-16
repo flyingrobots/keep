@@ -212,3 +212,68 @@ fn a_read_failure_is_refused_with_its_source() {
         "{outcome:?}"
     );
 }
+
+/// Two valid rows whose last value, `90`, sits at the very end of the input.
+fn two_rows(line_end: &str) -> String {
+    let rows = [
+        HEADER.trim_end(),
+        LINE.trim_end(),
+        "pipeline-first\t1048576\tread-to-write\tpipeline\t1\t100\t90",
+    ];
+    rows.map(|row| format!("{row}{line_end}")).concat()
+}
+
+/// Reads `text` under a limit `cut` bytes short of its full length, so the
+/// bound truncates the input at `0` of the final `90` plus its line end.
+fn read_cut(text: &str, cut: u64) -> Result<u64, TransferSampleError> {
+    let total = u64::try_from(text.len()).unwrap_or(u64::MAX);
+    let limit = total.saturating_sub(cut);
+    read_bounded(text.as_bytes(), limit).map(|_| limit)
+}
+
+#[test]
+fn crlf_input_cut_by_the_byte_bound_is_refused_not_truncated() {
+    let text = two_rows("\r\n");
+
+    let outcome = read_cut(&text, 4);
+
+    let limit = u64::try_from(text.len())
+        .unwrap_or(u64::MAX)
+        .saturating_sub(4);
+    assert!(
+        matches!(outcome, Err(TransferSampleError::InputTooLarge { limit: refused }) if refused == limit),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn lf_input_cut_mid_number_by_the_byte_bound_is_refused() {
+    let text = two_rows("\n");
+
+    let outcome = read_cut(&text, 2);
+
+    let limit = u64::try_from(text.len())
+        .unwrap_or(u64::MAX)
+        .saturating_sub(2);
+    assert!(
+        matches!(outcome, Err(TransferSampleError::InputTooLarge { limit: refused }) if refused == limit),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn crlf_input_of_exactly_the_byte_bound_is_admitted_whole() -> Result<(), TransferSampleError> {
+    let text = two_rows("\r\n");
+    let exact = u64::try_from(text.len()).unwrap_or(u64::MAX);
+
+    let (_, samples) = read_bounded(text.as_bytes(), exact)?;
+
+    assert_eq!(
+        samples
+            .iter()
+            .map(|sample| sample.process_cpu_ns)
+            .collect::<Vec<_>>(),
+        [90, 90]
+    );
+    Ok(())
+}

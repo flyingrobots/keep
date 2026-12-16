@@ -7,11 +7,12 @@
 //! names; the input length must be one the comparison runs; the numbers must
 //! be canonical decimal (no sign, no leading zero); every line must carry the
 //! same order; and no workload may repeat a pair index. Input beyond
-//! `INPUT_BYTE_LIMIT` is refused rather than read. Line reading strips one
-//! trailing `\r`, so a CRLF copy of a file admits the same samples.
+//! `INPUT_BYTE_LIMIT` raw bytes, line ends included, is refused rather than
+//! read. Line reading strips `\n` or `\r\n`, so a CRLF copy of a file admits
+//! the same samples, though it is charged one more byte per line.
 
 use std::collections::BTreeSet;
-use std::io::BufRead;
+use std::io::{BufRead, Take};
 
 use crate::transfer_sample::{INPUT_LENGTHS, TransferSample};
 use crate::{
@@ -38,11 +39,10 @@ fn read_bounded(
     input: impl BufRead,
     limit: u64,
 ) -> Result<(TransferRunOrder, Vec<TransferSample>), TransferSampleError> {
-    let mut lines = input
-        .take(limit.checked_add(1).ok_or_else(|| too_large_error(limit))?)
-        .lines();
-    let header = next_line(&mut lines)?.ok_or_else(|| defect(1, TransferSampleDefect::Header))?;
-    let mut consumed = within(0, &header, limit)?;
+    let mut lines = BoundedLines::new(input, limit)?;
+    let header = lines
+        .next_line()?
+        .ok_or_else(|| defect(1, TransferSampleDefect::Header))?;
     if header != SAMPLE_HEADER {
         return Err(defect(1, TransferSampleDefect::Header));
     }
@@ -50,11 +50,10 @@ fn read_bounded(
     let mut samples = Vec::new();
     let mut seen = BTreeSet::new();
     let mut number = 1_usize;
-    while let Some(line) = next_line(&mut lines)? {
+    while let Some(line) = lines.next_line()? {
         number = number
             .checked_add(1)
             .ok_or_else(|| too_large_error(limit))?;
-        consumed = within(consumed, &line, limit)?;
         let (line_order, sample) = admit(&line).map_err(|kind| defect(number, kind))?;
         if *order.get_or_insert(line_order) != line_order {
             return Err(defect(number, TransferSampleDefect::MixedOrder));
@@ -68,15 +67,55 @@ fn read_bounded(
     Ok((order, samples))
 }
 
-/// Adds one line and its newline to `consumed`, refusing a total past
-/// `limit` or one that overflows.
-fn within(consumed: u64, line: &str, limit: u64) -> Result<u64, TransferSampleError> {
-    u64::try_from(line.len())
-        .ok()
-        .and_then(|length| length.checked_add(1))
-        .and_then(|length| consumed.checked_add(length))
-        .filter(|total| *total <= limit)
-        .ok_or_else(|| too_large_error(limit))
+/// Lines of at most `limit` raw bytes in total, terminators included.
+///
+/// The count is taken before the line end is stripped, so a CRLF file is
+/// charged both bytes of each terminator. The reader yields at most
+/// `limit + 1` bytes; reaching that byte refuses the input rather than
+/// mistaking the cut for the end of the file.
+struct BoundedLines<R> {
+    input: Take<R>,
+    consumed: u64,
+    limit: u64,
+}
+
+impl<R: BufRead> BoundedLines<R> {
+    fn new(input: R, limit: u64) -> Result<Self, TransferSampleError> {
+        let readable = limit.checked_add(1).ok_or_else(|| too_large_error(limit))?;
+        Ok(Self {
+            input: input.take(readable),
+            consumed: 0,
+            limit,
+        })
+    }
+
+    /// The next line without its `\n` or `\r\n`, or `None` at the end.
+    fn next_line(&mut self) -> Result<Option<String>, TransferSampleError> {
+        let mut raw = Vec::new();
+        let read = self
+            .input
+            .read_until(b'\n', &mut raw)
+            .map_err(|source| TransferSampleError::Input { source })?;
+        if read == 0 {
+            return Ok(None);
+        }
+        self.consumed = u64::try_from(read)
+            .ok()
+            .and_then(|length| self.consumed.checked_add(length))
+            .filter(|total| *total <= self.limit)
+            .ok_or_else(|| too_large_error(self.limit))?;
+        if raw.last() == Some(&b'\n') {
+            raw.pop();
+            if raw.last() == Some(&b'\r') {
+                raw.pop();
+            }
+        }
+        String::from_utf8(raw)
+            .map(Some)
+            .map_err(|source| TransferSampleError::Input {
+                source: std::io::Error::new(std::io::ErrorKind::InvalidData, source),
+            })
+    }
 }
 
 const fn too_large_error(limit: u64) -> TransferSampleError {
@@ -121,15 +160,6 @@ const fn key(sample: &TransferSample) -> Key {
         sample.path.name(),
         sample.pair,
     )
-}
-
-fn next_line(
-    lines: &mut impl Iterator<Item = std::io::Result<String>>,
-) -> Result<Option<String>, TransferSampleError> {
-    lines
-        .next()
-        .transpose()
-        .map_err(|source| TransferSampleError::Input { source })
 }
 
 const fn defect(line: usize, kind: TransferSampleDefect) -> TransferSampleError {
