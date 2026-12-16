@@ -35,7 +35,7 @@ This table is a source inspection of [CI](../../.github/workflows/ci.yml) and th
 | --- | --- | --- | --- |
 | Change kind, subject, oracle and calibration | Required PR evidence section and named reviewer; manual admission. | CI does not admit complete per-claim evidence or validate RED source coordinates. A future validator must reject missing/invalid records with a specific reason. | `@flyingrobots`; author supplies evidence. |
 | Rust profiles and policy | CI executes debug/release workspace tests, doctests, feature checks, formatting, Clippy and dependency checks. | Green execution is not evidence that assertions are independent or calibrated. Review still checks those claims. | `@flyingrobots`. |
-| Test size, resource ceilings and suite latency | Documentation and fuzz jobs have job deadlines; the fuzz runner admits bounded campaign policy. The [documentation-policy resource profile](#documentation-policy-resource-profile) enforces a per-test deadline, owned scratch state, a cleared environment and a Linux address-space ceiling on its declared tests. | Every other Rust test has no per-test size admission or time/memory ceiling. No test has a filesystem/network sandbox, and small-class denial is unenforced; flyingrobots/keep#238 owns that decision. Measure suite distributions before setting further numeric budgets. | `@flyingrobots`. |
+| Test size, resource ceilings and suite latency | Documentation and fuzz jobs have job deadlines; the fuzz runner admits bounded campaign policy. The [documentation-policy resource profile](#documentation-policy-resource-profile) enforces a per-test deadline, owned scratch state, a cleared environment and a Linux address-space ceiling on its declared tests. The [large-input release lane](#large-input-release-lane) has a job deadline and a step deadline, and records its wall time and peak resident set on every run. | Every other Rust test has no per-test size admission or time/memory ceiling. No test has a filesystem/network sandbox, and small-class denial is unenforced; flyingrobots/keep#238 owns that decision. Measure suite distributions before setting further numeric budgets. | `@flyingrobots`. |
 | External seed retention and minimized reproducers | Fuzz inputs/seeds and failure-artifact upload exist; the scheduled workflow manages corpus artifacts. | This does not establish outside-process seed/schedule capture or mandatory reduction for every property, concurrency and crash test. A launch wrapper must persist a replay record before child execution and retain it on failure. The generated read histories in `tests/differential_read_histories.rs` run three constant seeds only: no lane accumulates new seeds for them yet; [#420](https://github.com/flyingrobots/keep/issues/420) owns that lane. | `@flyingrobots`. |
 | Live parser fuzzing, sanitizer/assertion configuration and corpus regression replay | CI builds and runs the targets registered in `fuzz/Cargo.toml` through `cargo xtask fuzz build/run --profile smoke`, with campaign bounds admitted by the fuzz policy. It prepares deterministic seeds; the scheduled workflow validates, minimizes and retains evolving corpora. | Registered-target execution does not prove that every trust-boundary parser, decoder, codec and format reader has a live target. Record a boundary-to-target inventory and gaps. Record each target's actual sanitizer and assertion configuration with execution evidence; the workflow alone does not establish these controls. Give permanent minimized counterexamples a named CI replay command and receipt; seed preparation or a non-authoritative evolving cache alone does not prove every historical regression is replayed. | `@flyingrobots`; parser owners once named. |
 | Quarantine and XFAIL symmetry | Policy and PR review only. | No dedicated runner/ledger currently establishes expiry, continued diagnostic execution, first-failure preservation or unexpected-pass rejection. Implement and validate these outcomes before describing a test as quarantined or XFAIL-compliant; `#[ignore]` is insufficient. | `@flyingrobots`. |
@@ -134,6 +134,59 @@ These controls are not enforced. Do not describe the profile as providing them.
 - **Release profile.** Only the debug test executable is profiled.
 - **Suite latency and flake budgets.** No p95 or flake budget is set for this profile.
 - **Classification of a ceiling hit.** A test that survives a refused allocation and then fails is reported as a failed test, without naming the ceiling.
+
+## Large-input release lane
+
+This section is the execution-profile record for the large-input lane, the allocation laws at sizes too large for the default suite. [pipeline.md](../architecture/content-store/pipeline.md#the-large-input-lane) lists its laws and sizes and says how a law joins it.
+
+| Field | Value |
+| --- | --- |
+| Command | `cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1`, which CI wraps in `/usr/bin/time --verbose`. Every figure below is measured with this serial form; `xtask/tests/large_input_lane_contract.rs` holds this row, pipeline.md and the CI step to the same command. |
+| Switch | The `large-input-lane` cargo feature, the only selector. The target is `required-features`, so without it an unfiltered run leaves the target out silently and naming it with `--test` is an error naming the feature. In a debug build each lane law is ignored with the command as its reason. |
+| CI stage | The `Large-input release lane` job (`large-input-lane`) in [CI](../../.github/workflows/ci.yml), on `ubuntu-latest`, on every pull request and every push to `main`. A `Build the large-input lane` step compiles it first, so the lane step's deadline does not include compilation. |
+| Test set | Every test in `tests/large_input_lane.rs`; each is one `lane_law!` line. |
+| Profile | Release test executable, locked dependency graph, one test thread, one process. Memory only: the laws use no filesystem, network, spawned process or sleep. |
+| Owner | `@flyingrobots`. The issue that adds a law owns that law's share of the budget. |
+| Artifact destination | The job log: one line per law, then GNU `time` output with the wall time, CPU time and maximum resident set of the run. |
+
+One test thread is deliberate. With the default parallel harness, four laws each hold a 256 MiB source, destination and input at once: locally that raised peak resident memory from 1.35–1.49 GB to 2.38–3.47 GB, varying with scheduling, while wall time fell from about 35 s to about 9 s. A serial run keeps peak memory to one law's working set and makes it comparable from run to run.
+
+### Budget and enforcement
+
+| Limit | Value | Enforcing mechanism |
+| --- | --- | --- |
+| Lane step wall time | 5 minutes | `timeout-minutes: 5` on the `Run the large-input lane` step: GitHub Actions cancels the step and fails the job. |
+| Job wall time, including checkout, toolchain and release build | 20 minutes | `timeout-minutes: 20` on the job. |
+| Peak resident set of the run | 2 GiB | Review only. GNU `time` reports it on every run; nothing fails the job when it is exceeded. |
+
+`xtask/tests/large_input_lane_contract.rs` holds the job's name, runner, both deadlines, the build-then-run order, the absence of `if` and `continue-on-error`, and the manifest's feature gate. Those laws are static evidence about the workflow; they do not show that a lane law passed.
+
+### Measurements
+
+Locally, at `42856989` on 2026-12-16, on an Apple M1 Pro (macOS 26.7.3, `rustc 1.96.0`, release, one test thread), three consecutive runs of the lane command took 38.80, 35.07 and 34.95 s wall time, with a maximum resident set of 1,407,549,440, 1,489,387,520 and 1,347,944,448 bytes (`/usr/bin/time -l`).
+
+The first three hosted runs on `ubuntu-latest`, from the job logs (GNU `time` for the lane step; step and job timestamps from the Actions API):
+
+| Run | Commit | Lane step wall time | CPU time (user + system) | Maximum resident set | Release build step | Whole job |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [49842524842](https://github.com/flyingrobots/keep/actions/runs/49842524842/job/153579703999) | `42856989` | 24.77 s | 22.97 + 1.77 s | 790,612 KiB | 16 s | 52 s |
+| [49849904453](https://github.com/flyingrobots/keep/actions/runs/49849904453/job/153606016559) | `da145fe3` | 21.71 s | 20.15 + 1.51 s | 790,560 KiB | 12 s | 47 s |
+| [49849904453, attempt 2](https://github.com/flyingrobots/keep/actions/runs/49849904453/job/153622457510) | `da145fe3` | 22.11 s | 20.50 + 1.57 s | 790,692 KiB | 15 s | 50 s |
+
+Across the three runs the lane step took 21.71 to 24.77 s and peaked at 790,560 to 790,692 KiB (about 772 MiB); the whole job took 47 to 52 s. The peak barely moves because one thread runs the laws in a fixed order on fixed inputs.
+
+Only this job runs the lane. The release test steps of the `Rust quality gates` and `Native macOS storage` jobs name every other feature explicitly instead of `--all-features`, and `xtask/tests/release_feature_list_contract.rs` derives the expected lists from the member manifests, so a new feature that those steps do not test, or the lane feature added back, fails it. macOS is excluded deliberately: the lane's laws use memory only, not the filesystem, so APFS adds no evidence, and its default parallel harness would hold up to about 3.5 GB on a smaller runner while duplicating the Linux job.
+
+**Headroom.** The lane step deadline is more than ten times the slowest hosted run, and the job deadline is more than twenty times the slowest whole job, so either one stops a hang, not a slow runner. The 2 GiB memory limit is about two and a half times the hosted peak and leaves the 16 GB hosted runner with ample room. When a law joins the lane, its pull request records the lane's new wall time and peak in this table; a figure past a limit changes the limit here, with the measurement, in the same pull request.
+
+### Lane gaps
+
+- **Required status.** GitHub records no required checks for this repository. The active ruleset, `proteckt`, enforces non-fast-forward pushes, branch deletion protection and signed commits; no job, this lane or any of the five existing ones, is a required status check. Making the lane required is a repository-settings change for the owner.
+- **Memory ceiling.** The 2 GiB limit is reviewed, not enforced; no address-space or cgroup limit applies to the lane step.
+- **Per-test deadline.** The deadline covers the whole lane step, not each law.
+- **Platforms.** Only hosted Linux x86_64 runs the lane; macOS and other architectures do not. A local `cargo test --all-features --release` still runs it.
+- **Path filtering.** The lane runs on every pull request, not only those touching `src/`, `tests/` or `Cargo.lock`: the workflow contract admits only unfiltered triggers.
+- **Protocol-maximum chunk counts** through the detector need at least 16 GiB of input and are not exercised.
 
 ## Debt and expiry records
 
