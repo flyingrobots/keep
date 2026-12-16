@@ -26,6 +26,20 @@ const REVIEWED_RUNNER: &str = "ubuntu-latest";
 const ABSENT: &str = "absent";
 const STRACE_INSTALL_COMMAND: &str =
     "sudo apt-get update\nsudo apt-get install --yes strace\nstrace --version";
+/// The reviewed `b3sum` install: a release binary of the upstream BLAKE3
+/// project, fetched by exact version over HTTPS and checked against a SHA-256
+/// held here before it is installed. `sha256sum --check` fails the step on a
+/// mismatch. The digest was computed locally from the downloaded asset; see
+/// `docs/dependencies/ci-installed-tools.md` for how to update it.
+const B3SUM_INSTALL_COMMAND: &str = concat!(
+    "curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location ",
+    "--output \"$RUNNER_TEMP/b3sum\" ",
+    "\"https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin\"\n",
+    "echo \"f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum\" ",
+    "| sha256sum --check --strict\n",
+    "sudo install --mode 0755 \"$RUNNER_TEMP/b3sum\" /usr/local/bin/b3sum\n",
+    "b3sum --version",
+);
 
 /// The reviewed tool installs of one CI job.
 struct ToolInstallJob {
@@ -44,10 +58,13 @@ struct ToolInstallJob {
     action_field: &'static str,
     /// Diagnostic location of the install action's tool list.
     tool_field: &'static str,
-    /// The exact admitted `tool` input, versions included.
-    tools: &'static str,
+    /// The exact admitted `tool` input, versions included; `None` when the
+    /// job installs nothing through the install action.
+    tools: Option<&'static str>,
     /// The exact admitted `run` bodies that install tools.
     install_commands: &'static [&'static str],
+    /// Admitted `run` bodies that must each appear exactly once.
+    required_commands: &'static [&'static str],
 }
 
 const REVIEWED_JOBS: &[ToolInstallJob] = &[
@@ -62,8 +79,9 @@ const REVIEWED_JOBS: &[ToolInstallJob] = &[
         ],
         action_field: "jobs.quality.steps.uses",
         tool_field: "jobs.quality.steps.with.tool",
-        tools: "b3sum@1.8.5",
-        install_commands: &[STRACE_INSTALL_COMMAND],
+        tools: None,
+        install_commands: &[STRACE_INSTALL_COMMAND, B3SUM_INSTALL_COMMAND],
+        required_commands: &[B3SUM_INSTALL_COMMAND],
     },
     ToolInstallJob {
         job: "dependency-policy",
@@ -79,8 +97,9 @@ const REVIEWED_JOBS: &[ToolInstallJob] = &[
         ],
         action_field: "jobs.dependency-policy.steps.uses",
         tool_field: "jobs.dependency-policy.steps.with.tool",
-        tools: "cargo-deny@0.18.9,cargo-audit@0.22.0",
+        tools: Some("cargo-deny@0.18.9,cargo-audit@0.22.0"),
         install_commands: &[],
+        required_commands: &[],
     },
 ];
 
@@ -122,17 +141,36 @@ fn admit_job(reviewed: &ToolInstallJob, job: &Yaml) -> Result<(), DocumentationE
     admit_job_shape(reviewed, job)?;
     admit_job_keys(reviewed, job)?;
     let mut installs = 0_usize;
+    let mut commands: Vec<&'static str> = Vec::new();
     for step in steps {
         if step["uses"].is_badvalue() {
-            admit_run(reviewed, step)?;
+            commands.extend(admit_run(reviewed, step)?);
         } else if admit_action(reviewed, step)? == JobAction::ToolInstall {
             installs = installs.saturating_add(1);
         }
     }
-    if installs == 1 {
+    if installs != usize::from(reviewed.tools.is_some()) {
+        return Err(refuse(reviewed, "tool install action runs exactly once"));
+    }
+    require_each_command_once(reviewed, &commands)
+}
+
+/// Refuses a job in which a required reviewed command is absent or repeated.
+fn require_each_command_once(
+    reviewed: &ToolInstallJob,
+    commands: &[&str],
+) -> Result<(), DocumentationError> {
+    let once = reviewed
+        .required_commands
+        .iter()
+        .all(|required| commands.iter().filter(|seen| *seen == required).count() == 1);
+    if once {
         Ok(())
     } else {
-        Err(refuse(reviewed, "tool install action runs exactly once"))
+        Err(refuse(
+            reviewed,
+            "pinned b3sum install step runs exactly once",
+        ))
     }
 }
 
@@ -201,24 +239,32 @@ fn observed_text(value: &Yaml) -> Option<String> {
     }
 }
 
-fn admit_run(reviewed: &ToolInstallJob, step: &Yaml) -> Result<(), DocumentationError> {
+/// Admits one `run` step; returns the reviewed command it matched, if any.
+fn admit_run(
+    reviewed: &ToolInstallJob,
+    step: &Yaml,
+) -> Result<Option<&'static str>, DocumentationError> {
     let Some(run) = step["run"].as_str() else {
-        return Ok(());
+        return Ok(None);
     };
     let run = run.trim_end_matches('\n');
     if !run.contains(INSTALL_WORD) {
-        return Ok(());
+        return Ok(None);
     }
-    if !reviewed.install_commands.contains(&run) {
+    let Some(command) = reviewed
+        .install_commands
+        .iter()
+        .find(|command| **command == run)
+    else {
         return Err(refuse(
             reviewed,
             "run commands that install tools are reviewed",
         ));
-    }
+    };
     // A reviewed body is only the reviewed command under the default shell,
     // environment and directory, so no other step field is admitted.
     let Some(field) = first_field_outside(step, &["name", "run"]) else {
-        return Ok(());
+        return Ok(Some(command));
     };
     Err(DocumentationError::RepositoryContractAt {
         path: CI_PATH,
@@ -233,7 +279,9 @@ fn admit_action(reviewed: &ToolInstallJob, step: &Yaml) -> Result<JobAction, Doc
         require_pin(reviewed, CHECKOUT_ACTION, action)?;
         return Ok(JobAction::Checkout);
     }
-    if !action.is_some_and(|action| action.starts_with(INSTALL_ACTION_PREFIX)) {
+    let installs_through_action = reviewed.tools.is_some()
+        && action.is_some_and(|action| action.starts_with(INSTALL_ACTION_PREFIX));
+    if !installs_through_action {
         return Err(refuse(reviewed, "job actions are reviewed"));
     }
     require_pin(reviewed, INSTALL_ACTION, action)?;
@@ -247,13 +295,14 @@ fn admit_action(reviewed: &ToolInstallJob, step: &Yaml) -> Result<JobAction, Doc
         ));
     }
     let observed = step["with"]["tool"].as_str();
-    if observed == Some(reviewed.tools) {
+    let expected = reviewed.tools.unwrap_or_default();
+    if observed == Some(expected) {
         Ok(JobAction::ToolInstall)
     } else {
         Err(DocumentationError::RepositoryValue {
             path: CI_PATH,
             field: reviewed.tool_field,
-            expected: reviewed.tools,
+            expected,
             observed: observed.map(str::to_owned),
         })
     }
