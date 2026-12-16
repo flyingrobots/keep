@@ -92,8 +92,8 @@ fn changed_package_install_command_is_refused() {
 #[test]
 fn unreviewed_cargo_install_command_is_refused() {
     let workflow = mutate_policy(
-        "        run: cargo deny check\n",
-        "        run: cargo install cargo-deny && cargo deny check\n",
+        "        run: cargo deny --workspace check\n",
+        "        run: cargo install cargo-deny && cargo deny --workspace check\n",
     );
 
     assert_job_refusal(
