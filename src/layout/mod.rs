@@ -12,6 +12,8 @@ mod entry_view;
 mod id;
 mod id_mismatch;
 mod layout_admission;
+mod layout_entry_block_builder;
+mod layout_entry_blocks;
 mod range_plan;
 mod range_plan_error;
 mod record_length;

@@ -97,11 +97,9 @@ fn plan_nonempty(
         requested,
         target_length: layout.target().logical_length(),
     };
-    let first = entries
-        .partition_point_by_offset(|offset| offset.get() <= start)
-        .checked_sub(1)
+    let (first, entry) = entries
+        .last_by_offset(|offset| offset.get() <= start)
         .ok_or_else(no_overlap)?;
-    let entry = entries.get(first).ok_or_else(no_overlap)?;
     if checked_entry_end(first, entry.offset(), entry.chunk_id().length())? <= start {
         return Err(no_overlap());
     }

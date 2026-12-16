@@ -4,19 +4,20 @@
 //! entries. ADR-0015 records why consumers must not depend on the entries
 //! being one contiguous slice.
 
-use core::iter::{Copied, FusedIterator};
-use core::slice;
+use core::iter::FusedIterator;
 
 use super::LayoutEntry;
+use super::layout_entry_blocks::EntryBlocks;
 use crate::ChunkOffset;
 
 /// A borrowed, read-only view of one admitted layout's canonical entries.
 ///
 /// The view yields the same entries, in the same canonical order, as the
 /// layout it borrows. It promises nothing about how they are stored: it does
-/// not expose a slice, so storage may become segmented without changing any
-/// consumer (see ADR-0015). Every operation performs no I/O and allocates
-/// nothing.
+/// not expose a slice, so the entries can live in fixed-size blocks (see
+/// ADR-0015) and storage can change again without changing any consumer.
+/// Indexed access and offset partitioning stay `O(1)` and `O(log n)`. Every
+/// operation performs no I/O and allocates nothing.
 ///
 /// # Examples
 ///
@@ -49,11 +50,11 @@ use crate::ChunkOffset;
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct LayoutEntries<'layout> {
-    entries: &'layout [LayoutEntry],
+    entries: EntryBlocks<'layout>,
 }
 
 impl<'layout> LayoutEntries<'layout> {
-    pub(super) const fn new(entries: &'layout [LayoutEntry]) -> Self {
+    pub(super) const fn new(entries: EntryBlocks<'layout>) -> Self {
         Self { entries }
     }
 
@@ -67,23 +68,26 @@ impl<'layout> LayoutEntries<'layout> {
     /// empty blob.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.len() == 0
     }
 
     /// Returns the entry at canonical position `index`, or `None` when
     /// `index` is not less than [`len`](Self::len).
     #[must_use]
+    #[inline]
     pub fn get(&self, index: usize) -> Option<LayoutEntry> {
-        self.entries.get(index).copied()
+        self.entries.get(index)
     }
 
     /// Returns an iterator over the entries in canonical order.
     ///
     /// The iterator reports its exact remaining length and can be consumed
     /// from either end.
-    pub fn iter(&self) -> LayoutEntriesIter<'layout> {
+    pub const fn iter(&self) -> LayoutEntriesIter<'layout> {
         LayoutEntriesIter {
-            inner: self.entries.iter().copied(),
+            entries: self.entries,
+            front: 0,
+            back: self.entries.len(),
         }
     }
 
@@ -97,12 +101,24 @@ impl<'layout> LayoutEntries<'layout> {
     /// does not partition the offsets the result is unspecified but never
     /// exceeds [`len`](Self::len). This performs `O(log n)` calls to
     /// `predicate`.
-    pub fn partition_point_by_offset<P>(&self, mut predicate: P) -> usize
+    #[inline]
+    pub fn partition_point_by_offset<P>(&self, predicate: P) -> usize
     where
         P: FnMut(ChunkOffset) -> bool,
     {
-        self.entries
-            .partition_point(|entry| predicate(entry.offset()))
+        self.entries.partition_point_by_offset(predicate)
+    }
+
+    /// Returns the last entry whose offset satisfies `predicate`, with its
+    /// position: the entry before
+    /// [`partition_point_by_offset`](Self::partition_point_by_offset), read
+    /// without a second lookup. `None` when no entry satisfies it.
+    #[inline]
+    pub(super) fn last_by_offset<P>(&self, predicate: P) -> Option<(usize, LayoutEntry)>
+    where
+        P: FnMut(ChunkOffset) -> bool,
+    {
+        self.entries.last_by_offset(predicate)
     }
 }
 
@@ -128,34 +144,54 @@ impl<'layout> IntoIterator for &LayoutEntries<'layout> {
 ///
 /// Created by [`LayoutEntries::iter`]. It knows its exact remaining length,
 /// iterates from either end, and keeps returning `None` once exhausted.
+/// Each step is one indexed read, so `nth` and `nth_back` skip in constant
+/// time.
 #[derive(Clone, Debug)]
 pub struct LayoutEntriesIter<'layout> {
-    inner: Copied<slice::Iter<'layout, LayoutEntry>>,
+    entries: EntryBlocks<'layout>,
+    /// Position of the next entry from the front.
+    front: usize,
+    /// One past the position of the next entry from the back.
+    back: usize,
 }
 
 impl Iterator for LayoutEntriesIter<'_> {
     type Item = LayoutEntry;
 
     fn next(&mut self) -> Option<LayoutEntry> {
-        self.inner.next()
+        if self.front >= self.back {
+            return None;
+        }
+        let entry = self.entries.get(self.front)?;
+        self.front = self.front.saturating_add(1);
+        Some(entry)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.inner.size_hint()
+        let remaining = self.back.saturating_sub(self.front);
+        (remaining, Some(remaining))
     }
 
     fn nth(&mut self, n: usize) -> Option<LayoutEntry> {
-        self.inner.nth(n)
+        self.front = self.front.saturating_add(n).min(self.back);
+        self.next()
     }
 }
 
 impl DoubleEndedIterator for LayoutEntriesIter<'_> {
     fn next_back(&mut self) -> Option<LayoutEntry> {
-        self.inner.next_back()
+        if self.front >= self.back {
+            return None;
+        }
+        let position = self.back.checked_sub(1)?;
+        let entry = self.entries.get(position)?;
+        self.back = position;
+        Some(entry)
     }
 
     fn nth_back(&mut self, n: usize) -> Option<LayoutEntry> {
-        self.inner.nth_back(n)
+        self.back = self.back.saturating_sub(n).max(self.front);
+        self.next_back()
     }
 }
 

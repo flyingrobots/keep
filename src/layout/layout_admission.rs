@@ -15,7 +15,10 @@
 //! precedence over every other refusal, and allocation failure are returned
 //! by [`LayoutAdmission::push`] itself.
 
+use std::collections::TryReserveError;
+
 use super::admitted::check_entry_limit;
+use super::layout_entry_block_builder::LayoutEntryBlockBuilder;
 use super::validation::{
     EntryFinality, checked_end, entry_index, validate_aggregate, validate_cardinality,
     validate_offset, validate_profile_length,
@@ -25,8 +28,9 @@ use crate::{BlobId, RegisteredStorageProfile};
 
 /// An in-progress layout whose entries arrive one at a time.
 ///
-/// Memory is one [`LayoutEntry`] per admitted entry plus the list's growth
-/// slack, bounded by the entry limit. Nothing is retained after a recorded
+/// Memory is one [`LayoutEntry`] per admitted entry in fixed-size blocks,
+/// bounded by the entry limit, plus a transient that does not grow with the
+/// entry count (`layout_entry_block_builder` documents the bound). Nothing is retained after a recorded
 /// refusal.
 #[must_use = "a layout admission produces nothing until it is finished"]
 #[derive(Debug)]
@@ -37,7 +41,7 @@ use crate::{BlobId, RegisteredStorageProfile};
 pub(crate) struct LayoutAdmission {
     profile: RegisteredStorageProfile,
     entry_limit: LayoutEntryLimit,
-    entries: Vec<LayoutEntry>,
+    entries: LayoutEntryBlockBuilder,
     observed: usize,
     expected_offset: u64,
     pending: Option<PendingEntry>,
@@ -62,30 +66,12 @@ impl LayoutAdmission {
         Self {
             profile,
             entry_limit,
-            entries: Vec::new(),
+            entries: LayoutEntryBlockBuilder::new(),
             observed: 0,
             expected_offset: 0,
             pending: None,
             refusal: None,
         }
-    }
-
-    /// Starts an admission that reserves room for exactly `capacity` entries.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LayoutValidationError::Allocation`] when the reservation fails.
-    pub(super) fn with_capacity(
-        profile: RegisteredStorageProfile,
-        entry_limit: LayoutEntryLimit,
-        capacity: usize,
-    ) -> Result<Self, LayoutValidationError> {
-        let mut admission = Self::new(profile, entry_limit);
-        admission
-            .entries
-            .try_reserve_exact(capacity)
-            .map_err(|source| LayoutValidationError::Allocation { source })?;
-        Ok(admission)
     }
 
     /// Admits the next entry in canonical order.
@@ -112,14 +98,14 @@ impl LayoutAdmission {
             self.observed = observed;
             return Ok(());
         }
-        self.entries
-            .try_reserve(1)
-            .map_err(|source| LayoutValidationError::Allocation { source })?;
+        // Room is reserved before any check, so allocation failure precedes
+        // every entry refusal and the push below cannot allocate.
+        self.entries.reserve_next().map_err(allocation)?;
         self.observed = observed;
         match self.admit_offset(position, entry) {
             Ok(pending) => {
                 self.pending = Some(pending);
-                self.entries.push(entry);
+                self.entries.push(entry).map_err(allocation)?;
             }
             Err(refusal) => self.record(refusal),
         }
@@ -154,7 +140,7 @@ impl LayoutAdmission {
     fn record(&mut self, refusal: LayoutValidationError) {
         self.refusal = Some(refusal);
         self.pending = None;
-        self.entries = Vec::new();
+        self.entries = LayoutEntryBlockBuilder::new();
     }
 
     /// Completes admission for the exact `target` blob.
@@ -162,9 +148,8 @@ impl LayoutAdmission {
     /// Refusal precedence matches batch validation: entry limit, then target
     /// cardinality, then the first recorded entry refusal, then the final
     /// entry's length and end, then the aggregate length. On success the
-    /// entry list is compacted to its exact length; when it carries growth
-    /// slack this copies it once, so the old and new lists are briefly live
-    /// together.
+    /// last entry block and the block index are compacted to their exact
+    /// lengths, each copied once while its old buffer is live.
     ///
     /// # Errors
     ///
@@ -181,8 +166,8 @@ impl LayoutAdmission {
             None => self.expected_offset,
         };
         validate_aggregate(target, end)?;
-        let entries = compact(self.entries)?;
-        Ok(AdmittedLayout::from_validated_entries(
+        let entries = self.entries.finish().map_err(allocation)?;
+        Ok(AdmittedLayout::from_validated_blocks(
             target,
             self.profile,
             entries,
@@ -190,17 +175,8 @@ impl LayoutAdmission {
     }
 }
 
-/// Returns `entries` with capacity equal to length, copying when needed.
-fn compact(entries: Vec<LayoutEntry>) -> Result<Vec<LayoutEntry>, LayoutValidationError> {
-    if entries.capacity() == entries.len() {
-        return Ok(entries);
-    }
-    let mut exact = Vec::new();
-    exact
-        .try_reserve_exact(entries.len())
-        .map_err(|source| LayoutValidationError::Allocation { source })?;
-    exact.extend_from_slice(&entries);
-    Ok(exact)
+const fn allocation(source: TryReserveError) -> LayoutValidationError {
+    LayoutValidationError::Allocation { source }
 }
 
 #[cfg(test)]

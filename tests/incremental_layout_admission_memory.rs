@@ -128,19 +128,21 @@ fn deduplicated_staging_high_water(
         0,
         "fixture is not fully deduplicated"
     );
-    // Retained heap is exactly one 48-byte entry per chunk, so a retained
-    // copy of the entries (or any other per-chunk structure kept after
-    // staging) fails here. Growth slack never survives either way: the final
-    // compaction shrinks the list through an allocation that can refuse with
-    // a typed error, where `into_boxed_slice` alone would shrink it through
-    // an infallible reallocation.
+    // Retained heap is exactly one 48-byte entry per chunk plus one 16-byte
+    // index slot per block of 1,024 entries (#448), so a retained copy of the
+    // entries (or any other per-chunk structure kept after staging) fails
+    // here. Growth slack never survives either way: the final compaction of
+    // the last block and of the index goes through allocations that can
+    // refuse with a typed error, where `into_boxed_slice` alone would shrink
+    // through an infallible reallocation.
     let exact_entries = std::mem::size_of::<LayoutEntry>()
         .checked_mul(chunks)
+        .and_then(|bytes| bytes.checked_add(chunks.div_ceil(1_024).checked_mul(16)?))
         .ok_or("retained formula overflow")?;
     assert_eq!(
         observed.bytes_current,
         i64::try_from(exact_entries)?,
-        "staging {chunks} deduplicated chunks retained heap bytes other than its exact entry list"
+        "staging {chunks} deduplicated chunks retained heap bytes other than its exact entry blocks and block index"
     );
     Ok(observed)
 }

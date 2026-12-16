@@ -1,5 +1,6 @@
 //! Admitted semantic flat layout.
 
+use super::layout_entry_blocks::LayoutEntryBlocks;
 use super::{
     LayoutEntries, LayoutEntry, LayoutEntryLimit, LayoutValidationError,
     layout_admission::LayoutAdmission,
@@ -11,18 +12,25 @@ use crate::{BlobId, ChunkSpan, RegisteredStorageProfile};
 /// Construction materializes one [`LayoutEntry`] per supplied span. It
 /// performs no I/O and does not retain source bytes. Admission proves
 /// structure and resource policy, not possession or content verification.
+///
+/// Entries are retained in blocks of 1,024 behind a block index, exactly
+/// `48 × N + 16 × ⌈N / 1,024⌉` bytes for `N` entries, and are observed only
+/// through [`entry_view`](Self::entry_view) (ADR-0015).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdmittedLayout {
     target: BlobId,
     profile: RegisteredStorageProfile,
-    entries: Box<[LayoutEntry]>,
+    entries: LayoutEntryBlocks,
 }
 
 impl AdmittedLayout {
     /// Admits exact detector spans for one target blob and registered profile.
     ///
-    /// This consumes and materializes `spans`, with memory proportional to the
-    /// admitted entry count and bounded by `entry_limit`.
+    /// This consumes `spans` and admits them one at a time into retained
+    /// entry blocks, with memory proportional to the admitted entry count
+    /// and bounded by `entry_limit`. Building the blocks holds at most
+    /// 98,304 bytes of transient memory beyond the retained layout, whatever
+    /// the count.
     ///
     /// # Errors
     ///
@@ -45,8 +53,8 @@ impl AdmittedLayout {
     /// Admits a complete, counted entry sequence.
     ///
     /// The count is checked against `entry_limit` before anything else, so an
-    /// oversized sequence reports its whole length, then exactly that many
-    /// entries are reserved and admitted one at a time.
+    /// oversized sequence reports its whole length, then the entries are
+    /// admitted one at a time.
     pub(super) fn from_entries(
         target: BlobId,
         profile: RegisteredStorageProfile,
@@ -54,22 +62,22 @@ impl AdmittedLayout {
         entry_limit: LayoutEntryLimit,
     ) -> Result<Self, LayoutValidationError> {
         check_entry_limit(entries.len(), entry_limit)?;
-        let mut admission = LayoutAdmission::with_capacity(profile, entry_limit, entries.len())?;
+        let mut admission = LayoutAdmission::new(profile, entry_limit);
         for entry in entries {
             admission.push(entry)?;
         }
         admission.finish(target)
     }
 
-    pub(super) fn from_validated_entries(
+    pub(super) const fn from_validated_blocks(
         target: BlobId,
         profile: RegisteredStorageProfile,
-        entries: Vec<LayoutEntry>,
+        entries: LayoutEntryBlocks,
     ) -> Self {
         Self {
             target,
             profile,
-            entries: entries.into_boxed_slice(),
+            entries,
         }
     }
 
@@ -85,29 +93,17 @@ impl AdmittedLayout {
         self.profile
     }
 
-    /// Returns the canonical ordered semantic entries as one contiguous slice.
-    ///
-    /// Deprecated by ADR-0015: a contiguous entry array cannot be built from a
-    /// one-pass stream without a second live copy of the entries, so this
-    /// accessor is removed when entry storage becomes segmented. Use
-    /// [`entry_view`](Self::entry_view), which yields the same entries in the
-    /// same order without promising contiguity.
-    #[deprecated(
-        note = "use `AdmittedLayout::entry_view`; ADR-0015 removes the contiguous accessor"
-    )]
-    #[must_use]
-    pub const fn entries(&self) -> &[LayoutEntry] {
-        &self.entries
-    }
-
     /// Returns a read-only view of the canonical ordered semantic entries.
     ///
     /// The view yields exactly the entries of this layout, in canonical order,
     /// and does not promise that they are stored contiguously (ADR-0015). It
-    /// performs no I/O and does not allocate.
+    /// performs no I/O and does not allocate. It replaces the contiguous
+    /// `entries() -> &[LayoutEntry]` accessor, which a one-pass stream cannot
+    /// honour without a second live copy of the entries.
     #[must_use]
-    pub const fn entry_view(&self) -> LayoutEntries<'_> {
-        LayoutEntries::new(&self.entries)
+    #[inline]
+    pub fn entry_view(&self) -> LayoutEntries<'_> {
+        LayoutEntries::new(self.entries.read())
     }
 }
 

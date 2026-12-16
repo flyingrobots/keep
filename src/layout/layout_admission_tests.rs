@@ -15,6 +15,7 @@
 
 use super::LayoutAdmission;
 use crate::layout::admitted::check_entry_limit;
+use crate::layout::layout_entry_block_builder::LayoutEntryBlockBuilder;
 use crate::layout::validation::validate_entries;
 use crate::{
     AdmittedLayout, BlobId, BlobLength, ChunkId, ChunkLength, ChunkOffset, LayoutEntry,
@@ -49,15 +50,23 @@ fn limit(value: u32) -> Result<LayoutEntryLimit, String> {
 }
 
 /// The pre-#447 batch admission: count check, validation, materialization.
+///
+/// Materialization goes through the same entry-block builder as the paths
+/// under test (#448); this law compares refusals, and the builder's own laws
+/// check its storage against a plain vector.
 fn batch_reference(case: &AdmissionCase) -> Outcome {
     check_entry_limit(case.entries.len(), case.limit)?;
     validate_entries(case.target, PROFILE, &case.entries, case.limit)?;
-    let mut entries = Vec::new();
-    entries
-        .try_reserve_exact(case.entries.len())
+    let mut entries = LayoutEntryBlockBuilder::new();
+    for entry in &case.entries {
+        entries
+            .push(*entry)
+            .map_err(|source| LayoutValidationError::Allocation { source })?;
+    }
+    let entries = entries
+        .finish()
         .map_err(|source| LayoutValidationError::Allocation { source })?;
-    entries.extend_from_slice(&case.entries);
-    Ok(AdmittedLayout::from_validated_entries(
+    Ok(AdmittedLayout::from_validated_blocks(
         case.target,
         PROFILE,
         entries,
