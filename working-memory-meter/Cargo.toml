@@ -1,0 +1,75 @@
+[package]
+name = "working-memory-meter"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+license = "Apache-2.0"
+publish = false
+description = "Dev-only survival-filtered working-memory meter for Keep's allocation laws"
+
+# No runtime dependencies: the meter is the standard library's `System`
+# allocator plus a fixed-capacity event log.
+
+[dev-dependencies]
+# The cross-check binary compares the meter's live high water with this
+# counter's `bytes_max` for one workload. Already admitted for `keep`.
+allocation-counter = { version = "=0.8.1", default-features = false }
+
+# Admitted unsafe boundary (rationale.md): the workspace forbids
+# `unsafe_code`, which a crate that inherits the workspace lints cannot
+# lower, so this crate copies every workspace lint except that one.
+# xtask/tests/unsafe_admission_contract.rs holds this copy equal to the
+# workspace tables.
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "deny"
+unused_must_use = "deny"
+unreachable_pub = "deny"
+unexpected_cfgs = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+rust_2024_compatibility = { level = "deny", priority = -1 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+exit = "deny"
+
+indexing_slicing = "deny"
+integer_division = "deny"
+arithmetic_side_effects = "deny"
+float_arithmetic = "deny"
+
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+as_conversions = "deny"
+
+mem_forget = "deny"
+large_stack_arrays = "deny"
+large_types_passed_by_value = "deny"
+needless_pass_by_value = "deny"
+needless_collect = "deny"
+implicit_clone = "deny"
+clone_on_ref_ptr = "deny"
+
+string_slice = "deny"
+str_to_string = "deny"
+inefficient_to_string = "deny"
+
+wildcard_imports = "deny"
+enum_glob_use = "deny"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "deny"
+missing_panics_doc = "deny"
