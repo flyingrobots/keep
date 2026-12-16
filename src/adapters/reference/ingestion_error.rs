@@ -17,7 +17,7 @@ pub enum IngestionAllocation {
     ChunkBuffer,
     /// One owned chunk admitted by the reference adapter.
     StagedChunk,
-    /// Ordered detector spans used to admit the layout.
+    /// Room for the next layout entry, admitted as each detector span is cut.
     LayoutSpans,
 }
 
