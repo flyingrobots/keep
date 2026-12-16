@@ -37,7 +37,7 @@ pub(super) fn run(
         .map_err(|source| DurabilityCrashMatrixError::io("remove crash-case directory", source))
 }
 
-fn listener(path: &Path) -> Result<UnixListener, DurabilityCrashMatrixError> {
+pub(super) fn listener(path: &Path) -> Result<UnixListener, DurabilityCrashMatrixError> {
     let listener = UnixListener::bind(path)
         .map_err(|source| DurabilityCrashMatrixError::io("bind readiness socket", source))?;
     listener
