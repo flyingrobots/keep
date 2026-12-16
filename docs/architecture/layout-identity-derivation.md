@@ -7,6 +7,16 @@ Every `path:line` below is at commit
 exists. It does not choose where the format layer lives (#286), move code
 (#287), or settle pull request #253 (#290).
 
+## Update for #445: the staging identity streams
+
+This section supersedes the materialization statements below for the staging path only; the rest of the page stands as written on 2026-12-05.
+
+- **One emitter owns the record's byte order.** `src/adapters/layout_record_emitter.rs` emits the 144-byte header and then each 44-byte entry into a `LayoutRecordSink`. It has two sinks: `Vec<u8>`, used by `encode_layout`, and `LayoutIdentitySink` in `src/adapters/layout_identity_hasher.rs`. All checked conversions (`u32` entry count, record length, checksum-covered length) run once, in `LayoutRecordPlan::of`, before any byte is emitted.
+- **The preimages are still defined once.** `layout_record_format.rs` now defines the checksum preimage as `checksum_state` (domain, format version, algorithm) plus `finish_checksum` (covered length), and the identity preimage as `layout_id_state` (domain, version, codec) plus `finish_layout_id` (record length). `record_checksum` and `calculate_layout_id` are those prefix, one `update` over the bytes, and that suffix, so the encoder and the decoder hash exactly what they hashed before.
+- **Streaming identity.** `layout_id_of` feeds each emitted piece to the checksum state and the identity state together. When the body ends it finishes the checksum, feeds its 32 bytes to the identity state, checks the emitted count against the plan (`LayoutEncodeError::InvariantLength` otherwise) and finishes the identity. BLAKE3's incremental update hashes the concatenation of its inputs, so the digest equals hashing the materialized record. It allocates nothing: two BLAKE3 states on the stack. `AdmittedLayout::canonical_layout_id` is the crate-private operation that calls it.
+- **Callers.** `ReferenceStore::stage_bounded` (and so `stage` and `stage_expected`) uses `canonical_layout_id`. The other identity-only callers listed under [Calls that encode only to obtain an identity](#calls-that-encode-only-to-obtain-an-identity) still call `encode_record().id()`; moving them is outside #445. `encode_record` is unchanged for every caller that needs the bytes.
+- **Evidence.** `src/adapters/layout_identity_hasher_tests.rs`: the differential law against `encode_record().id()` over specified edge counts and 64 fixed-seed generated layouts, the zero-allocation law at 1,048,576 entries, and a calibration law that a reversed-entry stream names a different identity. The golden layout fixtures (`tests/layout_record.rs`, the Worldline durable layout laws) pass unchanged. Unclear item 5 is answered for this path in the direction ADR-0013 recorded: materialization is a property of the encoder, not of the derivation.
+
 ## Answer
 
 - **One production implementation exists: yes, exactly one.**
