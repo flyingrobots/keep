@@ -2,12 +2,14 @@
 //! through `tool_install`, the tool-install jobs, and through
 //! `test_command_inventory`, the reviewed test commands every change runs,
 //! through `aggregate_gate`, the one `Keep CI` check that gates on every job,
-//! and through `pr_changelog`, the lightweight workflow a description edit runs.
+//! through `run_concurrency`, which runs a newer run may cancel, and through
+//! `pr_changelog`, the lightweight workflow a description edit runs.
 
 mod aggregate_gate;
 mod build_cache;
 mod pr_changelog;
 mod reviewed_step;
+mod run_concurrency;
 mod test_command_inventory;
 mod tool_install;
 
@@ -38,6 +40,7 @@ pub(super) fn check(
     tool_install::admit(workflow.as_str())?;
     test_command_inventory::admit(workflow.as_str())?;
     aggregate_gate::admit(workflow.as_str())?;
+    run_concurrency::admit(workflow.as_str())?;
     workflow.verify(repository_root)?;
     Ok(workflow)
 }
