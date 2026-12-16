@@ -27,14 +27,8 @@ pub(super) fn run(
         .map_err(|source| DurabilityCrashMatrixError::io("create crash-case directory", source))?;
     let socket_path = directory.path().join("ready.sock");
     let listener = listener(&socket_path)?;
-    let deadline = Instant::now()
-        .checked_add(DEADLINE)
-        .ok_or(DurabilityCrashMatrixError::Timeout { duration: DEADLINE })?;
-    let (mut child, group) = spawn(repository_root, directory.path(), &socket_path, case)?;
-    let readiness_stream = wait_for_ready(&listener, &mut child, deadline);
-    let termination = terminate(group, &mut child);
-    let _readiness_stream = readiness_stream?;
-    termination?;
+    let command = child_command(repository_root, directory.path(), &socket_path, case)?;
+    await_readiness(&listener, command)?;
     verify_marker(directory.path(), case)?;
     restart::verify(&directory.path().join("store"), case)?;
     drop(listener);
@@ -54,12 +48,12 @@ fn listener(path: &Path) -> Result<UnixListener, DurabilityCrashMatrixError> {
     Ok(listener)
 }
 
-fn spawn(
+fn child_command(
     repository_root: &Path,
     case_root: &Path,
     socket_path: &Path,
     case: DurabilityCrashCase,
-) -> Result<(Child, ProcessGroup), DurabilityCrashMatrixError> {
+) -> Result<Command, DurabilityCrashMatrixError> {
     let executable = std::env::current_exe()
         .map_err(|source| DurabilityCrashMatrixError::io("resolve xtask executable", source))?;
     let mut command = Command::new(executable);
@@ -72,7 +66,30 @@ fn spawn(
         command.arg(occurrence.get().to_string());
     }
     command.arg(case_root).arg(socket_path);
-    let mut child = crate::bounded_process::spawn_in_process_group(&mut command)
+    Ok(command)
+}
+
+/// Runs one crash child until it signals readiness, then kills its process group.
+///
+/// The readiness stream stays open until the group is terminated, so the
+/// child cannot observe the parent's departure before it dies. The whole wait
+/// is bounded by [`DEADLINE`].
+fn await_readiness(
+    listener: &UnixListener,
+    mut command: Command,
+) -> Result<(), DurabilityCrashMatrixError> {
+    let deadline = Instant::now()
+        .checked_add(DEADLINE)
+        .ok_or(DurabilityCrashMatrixError::Timeout { duration: DEADLINE })?;
+    let (mut child, group) = spawn(&mut command)?;
+    let readiness_stream = wait_for_ready(listener, &mut child, deadline);
+    let termination = terminate(group, &mut child);
+    let _readiness_stream = readiness_stream?;
+    termination
+}
+
+fn spawn(command: &mut Command) -> Result<(Child, ProcessGroup), DurabilityCrashMatrixError> {
+    let mut child = crate::bounded_process::spawn_in_process_group(command)
         .map_err(|source| DurabilityCrashMatrixError::io("spawn crash child", source))?;
     match ProcessGroup::for_child(&child) {
         Ok(group) => Ok((child, group)),
