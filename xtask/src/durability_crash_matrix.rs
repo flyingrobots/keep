@@ -1,9 +1,12 @@
 //! This module owns deterministic subprocess durability crash-matrix execution.
 
 mod child;
+mod child_diagnostic;
+mod child_exit;
 mod error;
 mod process;
 mod production_protocol;
+mod readiness;
 mod restart;
 
 use std::ffi::{OsStr, OsString};
