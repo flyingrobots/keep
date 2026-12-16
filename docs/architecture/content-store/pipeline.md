@@ -129,15 +129,20 @@ just under that. The law's bound is one and a half maximum chunks, 393,216
 bytes: half a chunk above the measurement, and below the 521,700 bytes of a
 pipeline that holds one more maximum chunk while staging. The bound is not
 independent of blob size. The destination also holds per-chunk bookkeeping
-only for the duration of the copy. At least the detector span list does
-this: the reference staging collects one `ChunkSpan` per chunk, and layout
-admission holds it until `AdmittedLayout::from_spans` converts it. That term
-grows with the chunk count, up to the caller's entry limit. A single release
+only for the duration of the copy. Until #447 the detector span list did
+this: the reference staging collected one `ChunkSpan` per chunk, and layout
+admission held it until `AdmittedLayout::from_spans` converted it. Staging now
+admits each span into the retained entry list as it is cut, so that list is
+gone; the entry list's own geometric growth is still a transient term that
+grows with the chunk count, up to the caller's entry limit, until #448 stores
+entries in fixed-size blocks. The figures below predate #447. A single release
 measurement on 2026-12-16 (Apple M1 Pro, `5f69f17a` with the law's sizes
 changed locally) found 257,976, 259,352, 249,800 and 251,080 bytes at 32, 64,
 128 and 256 MiB, then 628,136 bytes at 1 GiB, above the 393,216-byte
 ceiling. The ceiling therefore holds at the tested sizes (1, 4 and 16 MiB)
 and was observed through 256 MiB; it is not a size-independent bound.
+
+The figures above predate #449 and #459. Until then every commit, including the one at the end of a copy, moved each staged chunk into the destination's own map, allocating one new map entry per unique chunk while the staging map's nodes were still being freed: a second copy of the per-unique-chunk index (about 48 bytes per chunk in the staging map; the commit allocated 24,280, 91,224 and 356,472 bytes at 221, 893 and 3,561 unique chunks). Staging now builds its chunk set from individually boxed nodes of a balanced tree, and commit moves those nodes into the destination's chunk index without allocating ([rationale](../../../src/adapters/reference/rationale.md)); `tests/reference_commit_memory.rs` holds the commit to 1,808 bytes measured (4,096 allowed) at 221, 893 and 3,561 unique chunks. That law measures only `StagedBlob::commit` into the empty store that did the staging; it does not run `copy_layout` and does not commit into a populated store. The span list and layout terms above are unchanged; the copy transient has not been remeasured at 1 GiB since.
 
 **The retained bound.** The destination keeps every byte of the blob once,
 plus bookkeeping for each chunk and the layout: 0.51, 0.26 and 0.21 percent
