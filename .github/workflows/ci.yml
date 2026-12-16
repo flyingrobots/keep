@@ -72,7 +72,7 @@ jobs:
         run: cargo test --workspace --all-features --locked
 
       # Every feature but keep/large-input-lane, which the Large-input release
-      # lane job runs; xtask/tests/large_input_lane_contract.rs pins this list.
+      # lane job runs; xtask/tests/release_feature_list_contract.rs pins this list.
       - name: Test release profile
         run: cargo test --workspace --release --locked --features keep/adapter-conformance,keep/repository-tasks,keep-benchmark/transfer-sample-fuzz,xtask/architecture-witness-fuzz,xtask/benchmark-report-fuzz,xtask/golden-protocol-fuzz,xtask/repository-json-fuzz,xtask/repository-tasks
 

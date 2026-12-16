@@ -7,7 +7,7 @@
 
 ## Admitted use
 
-Keep admits the exactly pinned `toml` 1.2.3 (`1.2.3+spec-1.1.0`) only as a dev-dependency of the `xtask` crate. One test target uses it: `xtask/tests/dependency_policy_contract.rs`. That target parses `deny.toml`, `Cargo.lock` and `fuzz/Cargo.lock` into `toml::Table` values. It then checks `bans.multiple-versions`, `bans.skip`, `licenses.unused-license-exception`, every `licenses.exceptions` entry, and every exception's `crate@version` against the locked packages (#424).
+Keep admits the exactly pinned `toml` 1.2.3 (`1.2.3+spec-1.1.0`) only as a dev-dependency of the `xtask` crate. Two test targets use it. The first, `xtask/tests/dependency_policy_contract.rs`, parses `deny.toml`, `Cargo.lock` and `fuzz/Cargo.lock` into `toml::Table` values. It then checks `bans.multiple-versions`, `bans.skip`, `licenses.unused-license-exception`, every `licenses.exceptions` entry, and every exception's `crate@version` against the locked packages (#424). A second test target, `xtask/tests/release_feature_list_contract.rs`, parses the four workspace member manifests the same way to read `package.name`, `workspace.members` and the `[features]` keys, so that the CI release test steps' explicit feature lists cannot drift from the declared features; a line reader there missed `name=[]` written without spaces (#450).
 
 The dependency is absent from Keep's published library graph, the `xtask` binary, the fuzz workspace, public API, identity preimages, durable formats and production behavior. Its types never leave the test target.
 

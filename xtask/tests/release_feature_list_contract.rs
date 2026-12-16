@@ -4,7 +4,8 @@
 //! the `Large-input release lane` job runs.
 //!
 //! Static/API subject. The expected lists are derived from the committed
-//! manifests, so adding a feature without testing it, or letting the lane
+//! manifests, parsed as TOML so spacing, quoting and comments cannot hide a
+//! feature, so adding a feature without testing it, or letting the lane
 //! back into those steps, fails here.
 
 #![cfg(feature = "repository-tasks")]
@@ -12,41 +13,65 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
+use toml::{Table, Value};
 use yaml_rust2::YamlLoader;
 
 const CI_WORKFLOW: &str = include_str!("../../.github/workflows/ci.yml");
 const ROOT_MANIFEST: &str = include_str!("../../Cargo.toml");
-const MEMBER_MANIFESTS: [&str; 4] = [
-    ROOT_MANIFEST,
-    include_str!("../../benchmark/Cargo.toml"),
-    include_str!("../../repository-process-spawn/Cargo.toml"),
-    include_str!("../../xtask/Cargo.toml"),
+/// Each workspace member's path and committed manifest.
+const MEMBER_MANIFESTS: [(&str, &str); 4] = [
+    (".", ROOT_MANIFEST),
+    ("benchmark", include_str!("../../benchmark/Cargo.toml")),
+    (
+        "repository-process-spawn",
+        include_str!("../../repository-process-spawn/Cargo.toml"),
+    ),
+    ("xtask", include_str!("../../xtask/Cargo.toml")),
 ];
-const MEMBERS: &str = "members = [\".\", \"benchmark\", \"repository-process-spawn\", \"xtask\"]";
 const LANE_FEATURE: &str = "large-input-lane";
 const ROOT_PACKAGE: &str = "keep";
 
-/// The value of the first `name = "..."` line: the `[package]` name, which
-/// every member manifest declares first.
-fn package_name(manifest: &str) -> Result<&str, Box<dyn Error>> {
-    manifest
-        .lines()
-        .find_map(|line| line.strip_prefix("name = \""))
-        .and_then(|rest| rest.strip_suffix('"'))
+fn parse(manifest: &str) -> Result<Table, toml::de::Error> {
+    manifest.parse::<Table>()
+}
+
+fn package_name(manifest: &str) -> Result<String, Box<dyn Error>> {
+    parse(manifest)?
+        .get("package")
+        .and_then(|package| package.get("name"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
         .ok_or_else(|| "a member manifest has no package name".into())
 }
 
-/// The feature names declared at column zero inside `[features]`, without
-/// `default`, which cargo enables without being named.
-fn declared_features(manifest: &str) -> BTreeSet<&str> {
-    manifest
-        .lines()
-        .skip_while(|line| *line != "[features]")
-        .skip(1)
-        .take_while(|line| !line.starts_with('['))
-        .filter_map(|line| line.split_once(" = ").map(|(name, _)| name))
-        .filter(|name| !name.is_empty() && !name.starts_with([' ', '#', '"']))
-        .filter(|name| *name != "default")
+/// Every key of `[features]` except `default`, which cargo enables without
+/// being named.
+fn declared_features(manifest: &str) -> Result<BTreeSet<String>, Box<dyn Error>> {
+    let parsed = parse(manifest)?;
+    let Some(features) = parsed.get("features") else {
+        return Ok(BTreeSet::new());
+    };
+    let features = features.as_table().ok_or("`features` is not a table")?;
+    Ok(features
+        .keys()
+        .filter(|name| name.as_str() != "default")
+        .cloned()
+        .collect())
+}
+
+fn workspace_members() -> Result<Vec<String>, Box<dyn Error>> {
+    parse(ROOT_MANIFEST)?
+        .get("workspace")
+        .and_then(|workspace| workspace.get("members"))
+        .and_then(Value::as_array)
+        .ok_or("the root manifest names no workspace members")?
+        .iter()
+        .map(|member| {
+            member
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "a workspace member is not a path".into())
+        })
         .collect()
 }
 
@@ -75,14 +100,16 @@ fn release_features(job: &str, step: &str) -> Result<BTreeSet<String>, Box<dyn E
 #[test]
 fn the_quality_release_step_tests_every_workspace_feature_but_the_lane()
 -> Result<(), Box<dyn Error>> {
-    assert!(
-        ROOT_MANIFEST.contains(MEMBERS),
+    let paths: Vec<&str> = MEMBER_MANIFESTS.iter().map(|(path, _)| *path).collect();
+    assert_eq!(
+        workspace_members()?,
+        paths,
         "the workspace members changed: add their manifests here"
     );
     let mut expected = BTreeSet::new();
-    for manifest in MEMBER_MANIFESTS {
+    for (_, manifest) in MEMBER_MANIFESTS {
         let package = package_name(manifest)?;
-        for feature in declared_features(manifest) {
+        for feature in declared_features(manifest)? {
             if !(package == ROOT_PACKAGE && feature == LANE_FEATURE) {
                 expected.insert(format!("{package}/{feature}"));
             }
@@ -97,11 +124,8 @@ fn the_quality_release_step_tests_every_workspace_feature_but_the_lane()
 
 #[test]
 fn the_macos_release_step_tests_every_keep_feature_but_the_lane() -> Result<(), Box<dyn Error>> {
-    let expected = declared_features(ROOT_MANIFEST)
-        .into_iter()
-        .filter(|feature| *feature != LANE_FEATURE)
-        .map(str::to_owned)
-        .collect::<BTreeSet<_>>();
+    let mut expected = declared_features(ROOT_MANIFEST)?;
+    expected.remove(LANE_FEATURE);
     assert_eq!(
         release_features("macos", "Test release profile on default APFS")?,
         expected
@@ -110,8 +134,24 @@ fn the_macos_release_step_tests_every_keep_feature_but_the_lane() -> Result<(), 
 }
 
 #[test]
-fn the_manifest_feature_reader_reads_inline_and_multiline_features_only() {
+fn the_manifest_feature_reader_reads_inline_and_multiline_features_only()
+-> Result<(), Box<dyn Error>> {
     let manifest = "[package]\nname = \"p\"\n\n[features]\ndefault = [\"b\"]\n# a = []\na = []\n\
                     b = [\n    \"dep:c\",\n    \"a\",\n]\n\n[dependencies]\nc = \"1\"\n";
-    assert_eq!(declared_features(manifest), BTreeSet::from(["a", "b"]));
+    assert_eq!(
+        declared_features(manifest)?,
+        BTreeSet::from(["a".to_owned(), "b".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn the_manifest_feature_reader_reads_features_however_they_are_spaced() -> Result<(), Box<dyn Error>>
+{
+    let manifest = "[package]\nname = \"p\"\n\n[features]\na=[]\n\"b\"   =   []\nc = [] # d = []\n";
+    assert_eq!(
+        declared_features(manifest)?,
+        BTreeSet::from(["a".to_owned(), "b".to_owned(), "c".to_owned()])
+    );
+    Ok(())
 }
