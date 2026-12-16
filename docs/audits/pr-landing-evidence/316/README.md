@@ -32,7 +32,11 @@ To recompute the summary from the committed samples:
 
 ```sh
 cargo run --locked -p keep-benchmark --bin keep-transfer-pipeline-samples -- summarize \
-  docs/audits/pr-landing-evidence/316/run-{1,2,3,4,5}/samples.tsv \
+  docs/audits/pr-landing-evidence/316/run-1/samples.tsv \
+  docs/audits/pr-landing-evidence/316/run-2/samples.tsv \
+  docs/audits/pr-landing-evidence/316/run-3/samples.tsv \
+  docs/audits/pr-landing-evidence/316/run-4/samples.tsv \
+  docs/audits/pr-landing-evidence/316/run-5/samples.tsv \
   | cmp - docs/audits/pr-landing-evidence/316/summary-all.tsv
 ```
 
@@ -68,7 +72,7 @@ The harness reports the quarter worsening as a regression at every percentile an
 
 ## Calibration of the new tests
 
-The [assertion calibration ledger](assertion-calibration.md) holds every new load-bearing assertion in this pull request with its source commit, mutation, command, profile, observed failure and restored GREEN: 54 recorded, 5 incidental and 2 uncalibratable with reasons. The calibration above covers the timing harness itself. The ledger covers the tests.
+The [assertion calibration ledger](assertion-calibration.md) holds every new load-bearing assertion in this pull request with its source commit, mutation, command, profile, observed failure and restored GREEN: 56 recorded, 5 incidental and 2 uncalibratable with reasons. The calibration above covers the timing harness itself. The ledger covers the tests.
 
 ## The September copy-loop figure
 
