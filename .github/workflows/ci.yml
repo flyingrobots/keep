@@ -484,3 +484,35 @@ jobs:
       - name: Run the large-input lane
         timeout-minutes: 5
         run: /usr/bin/time --verbose cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1
+
+  # The one check the main ruleset requires (#465). It runs even when a job it
+  # needs failed, was cancelled or was skipped, and passes only when every job
+  # above reported success, because GitHub counts a skipped check as passing.
+  # The aggregate-gate contract in xtask/src/documentation_integrity/
+  # workflow_contract/aggregate_gate.rs refuses a workflow in which another job
+  # is missing from `needs`, `always()` is dropped or this check is changed.
+  keep-ci:
+    name: Keep CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ always() }}
+    needs:
+      - quality
+      - debug-tests
+      - release-tests
+      - macos
+      - macos-release
+      - macos-case-sensitive
+      - macos-case-sensitive-recovery
+      - documentation
+      - fuzz-smoke
+      - dependency-policy
+      - large-input-lane
+    steps:
+      - name: Require every needed job to have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq --exit-status 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS"
