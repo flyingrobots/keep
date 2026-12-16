@@ -17,3 +17,7 @@ workspace = true
 [[bin]]
 name = "keep-benchmark-baseline"
 path = "src/main.rs"
+
+[[bin]]
+name = "keep-transfer-pipeline-samples"
+path = "src/bin/transfer_pipeline_samples.rs"

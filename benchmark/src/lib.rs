@@ -126,6 +126,24 @@ mod scenario_ranges;
     reason = "the sibling prepared-state dispatcher owns scenario execution"
 )]
 mod scenario_read;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the sample schedule runs the workloads this module owns"
+)]
+mod transfer_comparison;
+mod transfer_coordinate;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the sample record delegates percentile summaries here"
+)]
+mod transfer_distribution;
+mod transfer_record;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the sample record delegates scheduling and clocks here"
+)]
+mod transfer_sample;
+mod transfer_sample_error;
 
 pub use corpus::BenchmarkCorpus;
 pub use corpus_error::CorpusError;
@@ -138,3 +156,7 @@ pub use report_environment::{BaselineEnvironment, HostDescription, SourceTreeSta
 pub use report_error::ReportError;
 pub use scenario::{PreparedScenario, Scenario, ScenarioObservation, VerificationPosture};
 pub use scenario_error::ScenarioError;
+pub use transfer_coordinate::{TransferOperation, TransferPath, TransferRunOrder};
+pub use transfer_record::TransferSampleRecord;
+pub use transfer_sample::TransferSampleSettings;
+pub use transfer_sample_error::TransferSampleError;
