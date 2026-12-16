@@ -2,14 +2,14 @@
 
 ## Purpose
 
-Keep uses four development-only tools to enforce deterministic documentation,
+Keep uses four development-only tools and one adapter to enforce deterministic documentation,
 schema and GitHub Actions facts:
 
 - `markdownlint-cli2` 0.24.2 validates Markdown structure;
 - `lychee` 0.21.0 validates local links and fragments with network access
   disabled;
 - `actionlint` 1.7.12 validates GitHub Actions syntax and expressions;
-- `@jirutka/ajv-cli` 6.0.0, running `ajv` 8.20.0, validates the Architecture Witness fixtures against the record's JSON Schema, Draft 2020-12, in strict mode.
+- `ajv` 8.20.0, through the adapter `scripts/documentation-tools/keep-witness-schema.mjs`, validates the Architecture Witness fixtures against the record's JSON Schema, Draft 2020-12, in strict mode.
 
 These tools execute only in contributor environments and the unprivileged,
 read-only `documentation` CI job. They do not enter the Rust dependency graph,
@@ -23,7 +23,15 @@ transitive archive and Subresource Integrity digest. The installer uses
 `npm ci` with lifecycle scripts disabled and refuses lockfile drift.
 `markdownlint-cli2` 0.24.2 admits `js-yaml` 5.5.0, `smol-toml` 1.9.1 and `markdown-it` 15.0.3. The production documentation command supplies explicit Git-selected paths with `--no-globs`; its bounded runner reports tool failure rather than admitting failed validation.
 
-`@jirutka/ajv-cli` 6.0.0 and `ajv` 8.20.0 are pinned exactly as direct dependencies in `scripts/documentation-tools/package.json`. The Rust boundary requires both versions in the manifest and the lock, and refuses a lock that nests a second `ajv` under the command line, so the command line always runs the pinned validator. The command line is used rather than a script of Keep's own because the repository holds no JavaScript; it is a maintained fork of the unmaintained `ajv-cli` 5.0.0, whose lock graph would add `fast-json-patch` 2.x ([GHSA-8gh8-hqwg-xf34](https://github.com/advisories/GHSA-8gh8-hqwg-xf34), high), `glob` 7 and a second `js-yaml`. The fork adds 15 packages, all under MIT, ISC, BSD-2-Clause, BSD-3-Clause or Apache-2.0 licences, and no `npm audit` report. The check runs `ajv validate --spec draft2020 --strict true --all-errors --errors jsonpath -s docs/formats/architecture-witness/keep.architecture.witness.schema.json --` from the repository snapshot: once over the fixtures that must validate, which must each print `<path> valid`, and once per fixture that must not, which must exit with code 1 and print `<path> invalid`. A schema that does not compile also exits with code 1 but prints no `invalid` line, so it is refused, not counted as a rejection. The fixture lists are in `xtask/src/documentation_integrity/execution/witness_schema.rs`; a test requires them to equal the committed fixture files.
+`ajv` 8.20.0 is pinned exactly as a direct dependency in `scripts/documentation-tools/package.json`. The Rust boundary requires that version in the manifest and the lock, and refuses a lock that holds any second `ajv`, nested anywhere, so Node always resolves the pinned validator. `ajv` and its four dependencies (`fast-deep-equal`, `fast-uri`, `json-schema-traverse` and `require-from-string`) add five packages, all under MIT or BSD-3-Clause licences; the lock holds 93 packages.
+
+### The witness schema adapter
+
+Keep is a pure Rust project, with one narrow exception that [AGENTS.md](../../AGENTS.md) states: JavaScript is permitted solely as documentation-tooling glue under `scripts/documentation-tools/`, wiring a pinned tool to files, with no application logic, no policy implementation and no custom schema validation. `scripts/documentation-tools/keep-witness-schema.mjs` is the only such file. It compiles the schema once with Ajv's Draft 2020-12 class in strict mode, with `coerceTypes`, `useDefaults` and `removeAdditional` off so Ajv never changes the data, validates each fixture it is given, and prints one line per fixture, `{"path":"<fixture>","valid":true}` or `false`, in order, with Ajv's errors on stderr. Its exit code is 0 when every fixture is valid, 1 when at least one is invalid, 2 when the schema does not compile, and 3 for any other failure: bad arguments, an unreadable file, bytes that are not UTF-8, text that is not JSON, or an installed copy that differs from the repository's. `--version` prints `keep-witness-schema 1 (ajv <version>)`, the `ajv` version read from the installed package, and the Rust boundary admits only `keep-witness-schema 1 (ajv 8.20.0)`.
+
+`scripts/install_documentation_tools.sh` installs the adapter into the npm prefix, next to the `node_modules` it resolves `ajv` from, and links it into the tool `bin` directory as `keep-witness-schema`. The adapter compares its own bytes with the repository snapshot's copy before validating and refuses with exit code 3 if they differ, so a stale installation cannot run. The check runs `keep-witness-schema docs/formats/architecture-witness/keep.architecture.witness.schema.json <fixture>...` once, from the repository snapshot, over every listed fixture. Rust judges the answer: exit code 2 is a compilation failure and exit code 3, any other code or a signal is an infrastructure failure, so neither can count as a rejection; under exit code 0 or 1 the report must name every listed fixture once, in order, byte for byte, and agree with the exit code, and each fixture's verdict must be the listed one. The fixture lists are in `xtask/src/documentation_integrity/execution/witness_schema.rs`; a test requires them to equal the committed fixture files.
+
+The adapter replaced `@jirutka/ajv-cli` 6.0.0, a command-line wrapper over the same `ajv`, so that no third-party code sits between Keep and the validator and the exit codes separate a rejection from a schema that does not compile (the wrapper exits with code 1 for both). `ajv-cli` 5.0.0, which the fork replaced, is unmaintained and its lock graph would add `fast-json-patch` 2.x ([GHSA-8gh8-hqwg-xf34](https://github.com/advisories/GHSA-8gh8-hqwg-xf34), high).
 
 `scripts/install_documentation_tools.sh` verifies the native release archives
 before extraction:
@@ -157,7 +165,8 @@ depend on a libtest substring filter or accept a zero-test run.
 
 Repeat this admission review when any of these changes:
 
-- Node.js, `markdownlint-cli2`, `lychee`, or `actionlint` version;
+- Node.js, `markdownlint-cli2`, `lychee`, `actionlint`, or `ajv` version;
+- the witness schema adapter or its exit-code and report contract;
 - archive URL, checksum, or npm lock graph;
 - npm dependency override;
 - Markdown or workflow input boundary;

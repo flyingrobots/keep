@@ -162,7 +162,7 @@ line differences/duplicate-member "$(changed clean 's/"checker_version":"0.0.0",
 line differences/noncanonical-whitespace "$(changed clean 's/"checker_version":"0.0.0"/"checker_version": "0.0.0"/')"
 ```
 
-`$(...)` drops no byte of a witness, which ends in `}` and has no final newline, and `printf '%s%s}'` adds none. The 128 copies of U+00E9 are 256 bytes written with the octal escapes `\303\251`; U+0085 is the two bytes `\302\205`, written raw. Afterwards each line's prefix and suffix were checked by eye and by the law `each_accepted_fixture_carries_its_golden_witness_unchanged`, and each file was validated with `@jirutka/ajv-cli` 6.0.0 over `ajv` 8.20.0 as `cargo xtask documentation-integrity-check` runs it. The expected outcomes are in the [README](README.md#schema-validation-fixtures).
+`$(...)` drops no byte of a witness, which ends in `}` and has no final newline, and `printf '%s%s}'` adds none. The 128 copies of U+00E9 are 256 bytes written with the octal escapes `\303\251`; U+0085 is the two bytes `\302\205`, written raw. Afterwards each line's prefix and suffix were checked by eye and by the law `each_accepted_fixture_carries_its_golden_witness_unchanged`, and each file was validated against the schema with `ajv` 8.20.0 as `cargo xtask documentation-integrity-check` runs it (first through `@jirutka/ajv-cli` 6.0.0, then, unchanged, through the `keep-witness-schema` adapter that replaced it). The expected outcomes are in the [README](README.md#schema-validation-fixtures).
 
 ## Review controls
 

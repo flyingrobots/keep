@@ -343,7 +343,7 @@ Out:
   decide a verdict.
 - **The adapter name set of the name-set law.** That mechanism does not exist
   on `main`. It takes a mechanism identifier of its own, and the preimage for
-  that identifier adds the name set.
+  that identifier adds the name set. Acceptance criterion 2 of #282, that changing any policy input changes the digest, applies to the effective policy inputs of the mechanism being evaluated, and the adapter name set is not an input of `keep.import-direction.resolver`, so no law here mutates it and none claims to. The obligation to show that the name set moves the digest transfers to [#288](https://github.com/flyingrobots/keep/issues/288), which implements the name-set law.
 - **The order in which a caller lists governed modules.** The preimage sorts
   them.
 - **The limits outside the resolver.** The decision record byte limit (1 MiB, `DECISION_RECORD_BYTE_LIMIT` in `xtask/src/source_structure/decision_record.rs`) and the Git path stream limit (16 MiB, `GIT_PATH_STREAM_LIMIT_BYTES` in `xtask/src/git_inventory/path_stream.rs`) can refuse a run, but they refuse the whole check before any verdict exists, rather than turning a pass into a violation. #282 scopes the policy's bounds to the source bound and the resolver's budgets.
@@ -416,11 +416,18 @@ The schema is open, as Parley-vous schemas are: it does not set
 `additionalProperties`. The Keep decoder is closed and admits exactly version
 `1.0.0`.
 
+Of the line around the witness, the schema constrains only `event`, which must be `result`, and `_schema`, whose `id` and `version` must be `keep.architecture.witness` and `1.0.0`. It declares `t`, `seq` and `run` and requires them, because every line carries them and Ajv's strict mode refuses a required member the schema does not declare, but it constrains none of them. These Parley-vous constraints on the line stay outside this schema, for a Parley-vous reader to enforce:
+
+- the type, form and meaning of `t`, `seq` and `run`, including the integer maximum of 9,007,199,254,740,991 for `seq` and anything the specification says about their order or consistency across the lines of a run;
+- the members a line may carry beyond those named here, among them `inv`, `session`, `tool` and `v`, which the open schema admits without describing;
+- the framing and serialization of a line, which Parley-vous does not make canonical and a schema cannot state;
+- the 65,536-byte limit past which a record may move to a sidecar.
+
 ### The check that the golden witnesses are valid
 
 The schema describes a whole result line, so the golden witnesses are validated inside result lines. Two checks show it.
 
-1. **JSON Schema validation.** `cargo xtask documentation-integrity-check`, which the `documentation` CI job runs, validates the fixtures under [`conformance/architecture-witness/v1/schema/`](../../../conformance/architecture-witness/v1/README.md#schema-validation-fixtures) with `@jirutka/ajv-cli` 6.0.0 over `ajv` 8.20.0, JSON Schema Draft 2020-12 in strict mode (`ajv validate --spec draft2020 --strict true`). The four golden witnesses, each the `value` of a representative result line under `accepted/`, must be reported valid. The fixtures under `rejected/`, which each break one constraint (an uppercase policy digest, no governed modules, a rule version over `4294967295`, an unknown tree word), and the four bare golden witnesses, which are not result lines, must each be reported invalid. The fixture lists and their admission are in `xtask/src/documentation_integrity/execution/witness_schema.rs`; the [toolchain page](../../dependencies/documentation-toolchain.md) records the pin.
+1. **JSON Schema validation.** `cargo xtask documentation-integrity-check`, which the `documentation` CI job runs, validates the fixtures under [`conformance/architecture-witness/v1/schema/`](../../../conformance/architecture-witness/v1/README.md#schema-validation-fixtures) with `ajv` 8.20.0, JSON Schema Draft 2020-12 in strict mode, through the adapter `scripts/documentation-tools/keep-witness-schema.mjs`, which reports each fixture valid or invalid and exits with a separate code when the schema does not compile or a fixture cannot be read, so neither counts as a rejection. The four golden witnesses, each the `value` of a representative result line under `accepted/`, must be reported valid. The fixtures under `rejected/`, which each break one constraint (an uppercase policy digest, no governed modules, a rule version over `4294967295`, an unknown tree word), and the four bare golden witnesses, which are not result lines, must each be reported invalid. The fixture lists and their admission are in `xtask/src/documentation_integrity/execution/witness_schema.rs`; the [toolchain page](../../dependencies/documentation-toolchain.md#the-witness-schema-adapter) records the pin and the adapter's contract.
 2. **Schema agreement with the decoder.** The laws in `xtask/src/architecture_witness/tests/schema_agreement.rs` hold each object's members and the vocabularies to the decoder, and `every_schema_constraint_equals_the_decoder_constant_it_states` in `schema_constraints.rs` holds every other keyword the schema uses (`type`, `const`, `enum`, `pattern`, `minLength`, `maxLength`, `minItems`, `minimum`, `maximum`) to the decoder's constants. Any keyword that law does not compare, such as `additionalProperties`, `uniqueItems` or `format`, fails it until it is compared. `each_accepted_fixture_carries_its_golden_witness_unchanged` requires each accepted line to carry its golden witness byte for byte.
 
 ### Where schema validation and the decoder differ
@@ -469,7 +476,7 @@ cargo xtask documentation-integrity-check
 | Encode, decode, encode is stable | `every_generated_witness_survives_encode_decode_encode_unchanged` |
 | No single-byte change is admitted as a second spelling | `no_single_byte_change_to_a_fixture_is_admitted_as_another_spelling` |
 | The size bound is exact | `a_witness_exactly_at_the_size_bound_is_admitted_and_decodes` and `a_witness_one_byte_over_the_size_bound_is_refused_at_construction` |
-| The golden witnesses are valid against the schema inside result lines, and the rejected fixtures and bare witnesses are not | `cargo xtask documentation-integrity-check` (Ajv, Draft 2020-12, strict) |
+| The golden witnesses are valid against the schema inside result lines, and the rejected fixtures and bare witnesses are not | `cargo xtask documentation-integrity-check` (Ajv through `keep-witness-schema`, Draft 2020-12, strict) |
 | Every schema keyword equals the decoder constant it states, and an uncompared keyword is refused | `every_schema_constraint_equals_the_decoder_constant_it_states` and the calibration laws beside it |
 | Each intentional difference is accepted by the schema and refused by the decoder | the laws in `tests/schema_fixtures.rs`, with the Ajv run |
 
@@ -487,4 +494,4 @@ seeded with the four golden witnesses.
 - Byte equality with an RFC 8785 implementation is not tested.
 - The schema's identifier pattern for governed modules is held to the decoder's hand-written identifier rule by a hand-stated table of samples, not by running the pattern.
 - The result-line members `t`, `seq` and `run` are declared and required but not constrained; they belong to Parley-vous.
-- The Ajv run needs the pinned Node tools on `PATH`; without them `cargo xtask documentation-integrity-check` refuses with the tool unavailable, as it does for the other documentation tools.
+- The Ajv run needs the pinned Node tools and the `keep-witness-schema` adapter on `PATH`; without them `cargo xtask documentation-integrity-check` refuses with the tool unavailable, as it does for the other documentation tools.

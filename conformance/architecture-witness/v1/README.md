@@ -80,7 +80,7 @@ escapes are checked by one law over a bare string, not by a fixture.
 
 ## Schema-validation fixtures
 
-The schema [`keep.architecture.witness.schema.json`](../../../docs/formats/architecture-witness/keep.architecture.witness.schema.json) describes a whole Parley-vous result line with the witness as its `value`, so a bare witness is not valid against it. The files under `schema/` are result lines: a fixed prefix (`_schema`, `event` `result`, `run`, `seq`, `t`), a witness as `value`, and `}`. `cargo xtask documentation-integrity-check` validates them with `@jirutka/ajv-cli` 6.0.0 over `ajv` 8.20.0, JSON Schema Draft 2020-12 in strict mode, and the laws in `xtask/src/architecture_witness/tests/schema_fixtures.rs` decode each `value`.
+The schema [`keep.architecture.witness.schema.json`](../../../docs/formats/architecture-witness/keep.architecture.witness.schema.json) describes a whole Parley-vous result line with the witness as its `value`, so a bare witness is not valid against it. The files under `schema/` are result lines: a fixed prefix (`_schema`, `event` `result`, `run`, `seq`, `t`), a witness as `value`, and `}`. `cargo xtask documentation-integrity-check` validates them with `ajv` 8.20.0, JSON Schema Draft 2020-12 in strict mode, through the adapter `scripts/documentation-tools/keep-witness-schema.mjs`, and the laws in `xtask/src/architecture_witness/tests/schema_fixtures.rs` decode each `value`.
 
 | Fixture | Schema | Decoder |
 | --- | --- | --- |

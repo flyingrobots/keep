@@ -382,8 +382,8 @@ and the bound makes its stack use constant.
 - **Wait for the Parley-vous dependency decision.** The record is expressible
   without the dependency, and the dependency decision does not change it.
 - **A JSON Schema validator in the Rust dependency graph.** A new crate for a check the decoder already makes more strictly. The validator runs instead as a pinned development tool in documentation CI, beside `markdownlint-cli2`, where it cannot affect the record or any Keep binary. The first round of this record ran no validator at all; review asked that the schema be shown to validate the golden witnesses, as #282 requires.
-- **`ajv-cli` 5.0.0.** It is unmaintained and its lock graph carries a high-severity advisory through `fast-json-patch` 2.x; `@jirutka/ajv-cli` 6.0.0, a maintained fork over the same `ajv`, carries none.
-- **A JavaScript script that calls `ajv` directly.** The repository holds no JavaScript, and a command line keeps the admitted surface to a version string, arguments and an exit code.
+- **`ajv-cli` 5.0.0.** It is unmaintained and its lock graph carries a high-severity advisory through `fast-json-patch` 2.x.
+- **`@jirutka/ajv-cli` 6.0.0, a maintained fork over the same `ajv`.** The previous round of this record used it. It puts third-party code between Keep and the validator, and it exits with code 1 both for a fixture the schema rejects and for a schema that does not compile, so Rust could tell the two apart only by parsing its diagnostics. Keep instead runs `ajv` through `scripts/documentation-tools/keep-witness-schema.mjs`, a small adapter permitted by the documentation-tooling exception in `AGENTS.md`: it wires Ajv to files, judges nothing, reports one line per fixture, and gives rejection, compilation failure and infrastructure failure separate exit codes that Rust types.
 - **Put the commit in the policy digest.** The digest would never repeat.
 - **Hash the witness's `governed_modules` and `exceptions_used` JSON as the
   digest.** It would cover only what was used, not the rules, and would hash
