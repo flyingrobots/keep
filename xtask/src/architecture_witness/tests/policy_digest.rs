@@ -5,7 +5,7 @@ use std::error::Error;
 
 use crate::protocol_admission::{EmptyHex, decode_lower_hex};
 
-use super::super::{ArchitecturePolicy, PolicyError, PolicyParts, WitnessError};
+use super::super::{ArchitecturePolicy, PolicyError, PolicyParts, ResolverBounds, WitnessError};
 use super::{Law, exception_parts, main_parts};
 
 const MAIN_PREIMAGE: &str =
@@ -108,5 +108,37 @@ fn a_register_above_its_ceiling_is_refused() -> Law {
             observed: 1
         })
     );
+    Ok(())
+}
+
+/// The use-tree group depth refuses a `use` item nested past it, so it is a
+/// policy input on its own.
+#[test]
+fn raising_only_the_use_tree_group_depth_bound_changes_the_digest() -> Law {
+    let base = main_parts();
+    let raised = ArchitecturePolicy::new(PolicyParts {
+        bounds: ResolverBounds {
+            use_group_depth: base.bounds.use_group_depth.saturating_add(1),
+            ..base.bounds
+        },
+        ..main_parts()
+    })?;
+    assert_ne!(raised.digest(), ArchitecturePolicy::new(base)?.digest());
+    Ok(())
+}
+
+/// The inline module depth refuses a file nested past it, so it is a policy
+/// input on its own.
+#[test]
+fn raising_only_the_inline_module_depth_bound_changes_the_digest() -> Law {
+    let base = main_parts();
+    let raised = ArchitecturePolicy::new(PolicyParts {
+        bounds: ResolverBounds {
+            inline_module_depth: base.bounds.inline_module_depth.saturating_add(1),
+            ..base.bounds
+        },
+        ..main_parts()
+    })?;
+    assert_ne!(raised.digest(), ArchitecturePolicy::new(base)?.digest());
     Ok(())
 }

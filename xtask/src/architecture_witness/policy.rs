@@ -32,6 +32,10 @@ pub struct ResolverBounds {
     pub resolution_lookups: u64,
     /// The most path segments one `use` tree may expand to.
     pub expanded_segments: u64,
+    /// The deepest nesting of brace groups one `use` tree may have.
+    pub use_group_depth: u64,
+    /// The deepest nesting of inline `mod` blocks one source file may have.
+    pub inline_module_depth: u64,
 }
 
 /// The inputs of a policy, before validation.
@@ -192,6 +196,8 @@ impl Preimage {
             resolution_depth,
             resolution_lookups,
             expanded_segments,
+            use_group_depth: _,
+            inline_module_depth: _,
         } = bounds;
         for bound in [
             source_bytes,

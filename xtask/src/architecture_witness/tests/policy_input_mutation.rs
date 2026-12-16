@@ -154,57 +154,51 @@ fn register_mutations() -> Result<Mutations, WitnessError> {
     ])
 }
 
-/// Each bound raised by one. The bounds are destructured without `..`.
+/// Each bound raised by one.
+///
+/// The bounds are destructured without `..`, so a new bound does not compile
+/// until it is named here and given a mutation.
 fn bound_mutations() -> Mutations {
     let bounds = main_parts().bounds;
     let ResolverBounds {
-        source_bytes,
-        module_loads,
-        resolution_depth,
-        resolution_lookups,
-        expanded_segments,
+        source_bytes: _,
+        module_loads: _,
+        resolution_depth: _,
+        resolution_lookups: _,
+        expanded_segments: _,
+        use_group_depth: _,
+        inline_module_depth: _,
     } = bounds;
-    let bounded = |changed| PolicyParts {
-        bounds: changed,
-        ..main_parts()
+    let raised = |input, bound: fn(&mut ResolverBounds) -> &mut u64| {
+        let mut changed = bounds;
+        let field = bound(&mut changed);
+        *field = field.saturating_add(1);
+        (
+            input,
+            PolicyParts {
+                bounds: changed,
+                ..main_parts()
+            },
+        )
     };
-    let raised = |bound: u64| bound.saturating_add(1);
     vec![
-        (
-            "source byte bound",
-            bounded(ResolverBounds {
-                source_bytes: raised(source_bytes),
-                ..bounds
-            }),
-        ),
-        (
-            "module load bound",
-            bounded(ResolverBounds {
-                module_loads: raised(module_loads),
-                ..bounds
-            }),
-        ),
-        (
-            "resolution depth bound",
-            bounded(ResolverBounds {
-                resolution_depth: raised(resolution_depth),
-                ..bounds
-            }),
-        ),
-        (
-            "resolution lookup bound",
-            bounded(ResolverBounds {
-                resolution_lookups: raised(resolution_lookups),
-                ..bounds
-            }),
-        ),
-        (
-            "expanded segment bound",
-            bounded(ResolverBounds {
-                expanded_segments: raised(expanded_segments),
-                ..bounds
-            }),
-        ),
+        raised("source byte bound", |changed| &mut changed.source_bytes),
+        raised("module load bound", |changed| &mut changed.module_loads),
+        raised("resolution depth bound", |changed| {
+            &mut changed.resolution_depth
+        }),
+        raised("resolution lookup bound", |changed| {
+            &mut changed.resolution_lookups
+        }),
+        raised("expanded segment bound", |changed| {
+            &mut changed.expanded_segments
+        }),
+        raised("use-tree group depth bound", |changed| {
+            &mut changed.use_group_depth
+        }),
+        raised("inline module depth bound", |changed| {
+            &mut changed.inline_module_depth
+        }),
     ]
 }
 
@@ -223,6 +217,6 @@ fn changing_any_one_policy_input_changes_the_digest() -> Law {
             "changing the {input} left the digest equal to another policy's"
         );
     }
-    assert_eq!(digests.len(), 21, "20 single-input mutations and the base");
+    assert_eq!(digests.len(), 23, "22 single-input mutations and the base");
     Ok(())
 }

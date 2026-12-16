@@ -58,6 +58,8 @@ const fn main_parts() -> PolicyParts<'static> {
             resolution_depth: 16,
             resolution_lookups: 1_000,
             expanded_segments: 4_096,
+            use_group_depth: 16,
+            inline_module_depth: 16,
         },
     }
 }

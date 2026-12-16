@@ -12,7 +12,7 @@ use super::use_tree::{Import, ImportBinding, UseTreeError, imports};
 use super::written_path::{PathAnchor, WrittenPath};
 
 /// Inline modules nested deeper than this are refused instead of recursed into.
-const INLINE_MODULE_DEPTH_LIMIT: u8 = 16;
+pub(super) const INLINE_MODULE_DEPTH_LIMIT: u8 = 16;
 
 /// The declarations and names of one module body.
 #[derive(Debug, Default, Eq, PartialEq)]

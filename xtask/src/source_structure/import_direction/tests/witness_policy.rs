@@ -22,8 +22,9 @@ use xtask::architecture_witness::{
 };
 
 use super::super::crate_modules::MODULE_LOAD_BUDGET;
+use super::super::module_source::INLINE_MODULE_DEPTH_LIMIT;
 use super::super::name_resolution::{RESOLUTION_DEPTH_LIMIT, RESOLUTION_LOOKUP_BUDGET};
-use super::super::use_tree::EXPANDED_SEGMENT_LIMIT;
+use super::super::use_tree::{EXPANDED_SEGMENT_LIMIT, GROUP_DEPTH_LIMIT};
 use super::super::{
     ADAPTER_MODULE, CRATE_ROOT_FILE, CRATE_SOURCE_PREFIX, GOVERNED_MODULES, SOURCE_BYTE_LIMIT,
 };
@@ -83,6 +84,8 @@ fn resolver_policy(register: AdmittedRegister<'_>) -> Result<ArchitecturePolicy,
             resolution_depth: u64::try_from(RESOLUTION_DEPTH_LIMIT)?,
             resolution_lookups: u64::try_from(RESOLUTION_LOOKUP_BUDGET)?,
             expanded_segments: u64::try_from(EXPANDED_SEGMENT_LIMIT)?,
+            use_group_depth: u64::from(GROUP_DEPTH_LIMIT),
+            inline_module_depth: u64::from(INLINE_MODULE_DEPTH_LIMIT),
         },
     })?)
 }
