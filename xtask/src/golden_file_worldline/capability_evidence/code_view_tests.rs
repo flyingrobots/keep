@@ -75,3 +75,51 @@ fn a_block_commented_test_is_not_evidence() -> Result<(), GoldenError> {
     );
     Ok(())
 }
+
+const NO_LAW: &str =
+    "keep.example.required/v1: tests/example_laws.rs defines no #[test] fn an_existing_law";
+
+#[test]
+fn a_test_inside_a_raw_string_fixture_is_not_evidence() -> Result<(), GoldenError> {
+    let tree = Tree::new("evidence-test-in-raw-string", ROOT_ROW)?;
+    tree.write(
+        "tests/example_laws.rs",
+        "//! Example laws.\n\nconst FIXTURE: &str = r#\"\n#[test]\nfn an_existing_law() {}\n\"#;\n",
+    )?;
+    assert_eq!(violation(tree.check()), Some(String::from(NO_LAW)));
+    Ok(())
+}
+
+#[test]
+fn a_test_inside_an_ordinary_string_fixture_is_not_evidence() -> Result<(), GoldenError> {
+    let tree = Tree::new("evidence-test-in-string", ROOT_ROW)?;
+    tree.write(
+        "tests/example_laws.rs",
+        "//! Example laws.\n\nconst FIXTURE: &str = \"\n#[test]\nfn an_existing_law() {}\n\";\n",
+    )?;
+    assert_eq!(violation(tree.check()), Some(String::from(NO_LAW)));
+    Ok(())
+}
+
+#[test]
+fn a_module_declaration_inside_a_string_fixture_is_refused() -> Result<(), GoldenError> {
+    let tree = nested_tree(
+        "evidence-module-in-string",
+        "const FIXTURE: &str = \"\n#[path = \\\"nested_laws.rs\\\"]\nmod nested_laws;\n\";\nmod other;\n",
+    )?;
+    assert_eq!(violation(tree.check()), Some(String::from(UNREGISTERED)));
+    Ok(())
+}
+
+#[test]
+fn a_path_attribute_after_a_closed_block_comment_still_registers() -> Result<(), GoldenError> {
+    let tree = nested_tree(
+        "evidence-path-after-block-comment",
+        "/* nested laws */ #[path = \"nested_laws.rs\"]\nmod nested_laws;\n",
+    )?;
+    assert!(
+        tree.check().is_ok(),
+        "a #[path] value must be read from the source, not the blanked view"
+    );
+    Ok(())
+}

@@ -1,17 +1,22 @@
-//! This module owns the comment-free view of a scanned Rust source file.
+//! This module owns the code-only view of a scanned Rust source file.
 //!
 //! The capability-evidence scanners read `#[test]`, `#[path]` and `mod`
-//! declarations line by line. Text inside `/* ... */` is never compiled, so
-//! the scanners read this view instead. Every block-comment character becomes
-//! a space and every newline is kept, so line numbers and line structure do not
-//! change. Block comments nest, as they do in Rust.
+//! declarations line by line. Text inside `/* ... */` is never compiled, and
+//! text inside a string or character literal is data, not a declaration: a
+//! test fixture holding `#[test]\nfn law()` defines no test. So the scanners
+//! read this view, where block-comment characters and literal contents each
+//! become one space. Delimiters, `//` line comments and every newline are
+//! kept, so the view has the same lines, and the same characters per line, as
+//! the source. A caller that needs a literal's value, such as a `#[path]`
+//! attribute, finds it in the view and reads the same characters from the
+//! source. Block comments nest, as they do in Rust.
 //!
 //! A `/*` opens nothing inside a `//` line comment, a string literal (ordinary,
 //! or raw `r"…"`/`br#"…"#`/`cr##"…"##` with any number of `#`) or a character
-//! literal, so those are copied through unchanged. An unterminated block
-//! comment blanks the rest of the file; that can only hide a declaration, so
-//! it refuses evidence rather than admitting it. The view is lexical, not a
-//! parser: it does not evaluate macros or `#[cfg]`.
+//! literal. An unterminated block comment or literal blanks the rest of the
+//! file; that can only hide a declaration, so it refuses evidence rather than
+//! admitting it. The view is lexical, not a parser: it does not evaluate
+//! macros or `#[cfg]`.
 
 use std::iter::Peekable;
 use std::str::Chars;
@@ -19,8 +24,8 @@ use std::str::Chars;
 /// The longest character-literal escape: `\u{10FFFF}` is ten characters.
 const MAX_CHAR_ESCAPE: usize = 10;
 
-/// `text` with every block comment replaced by spaces, newlines kept.
-pub(super) fn without_block_comments(text: &str) -> String {
+/// `text` with block comments and literal contents replaced by spaces, newlines kept.
+pub(super) fn code_view(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     let mut depth: usize = 0;
@@ -87,16 +92,29 @@ fn copy_line(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
     }
 }
 
-/// Copies an ordinary string literal after its opening quote.
+/// Blanks an ordinary string literal's contents after its opening quote and
+/// copies its closing quote.
 fn copy_string(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
     while let Some(next) = chars.next() {
-        output.push(next);
         match next {
-            '\\' => output.extend(chars.next()),
-            '"' => return,
-            _ => {}
+            '\\' => {
+                blank(next, output);
+                if let Some(escaped) = chars.next() {
+                    blank(escaped, output);
+                }
+            }
+            '"' => {
+                output.push(next);
+                return;
+            }
+            _ => blank(next, output),
         }
     }
+}
+
+/// Pushes a newline as itself and any other literal character as a space.
+fn blank(character: char, output: &mut String) {
+    output.push(if character == '\n' { '\n' } else { ' ' });
 }
 
 /// True when an `r` pushed after `output` begins a literal prefix: it follows
@@ -116,8 +134,8 @@ fn is_identifier(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
 }
 
-/// Copies a raw string after its `r`: `#`*N, `"`, body, `"`, `#`*N. Copies
-/// nothing when no `"` follows the hashes, as in an identifier `r#name`.
+/// Copies a raw string after its `r`: `#`*N, `"`, blanked body, `"`, `#`*N.
+/// Copies nothing when no `"` follows the hashes, as in an identifier `r#name`.
 fn copy_raw_string(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
     let mut look = chars.clone();
     let mut hashes: usize = 0;
@@ -131,13 +149,14 @@ fn copy_raw_string(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
         output.extend(chars.next());
     }
     while let Some(next) = chars.next() {
-        output.push(next);
         if next == '"' && closes_raw_string(chars, hashes) {
+            output.push(next);
             for _ in 0..hashes {
                 output.extend(chars.next());
             }
             return;
         }
+        blank(next, output);
     }
 }
 
@@ -151,7 +170,8 @@ fn closes_raw_string(chars: &Peekable<Chars<'_>>, hashes: usize) -> bool {
     closing == hashes
 }
 
-/// Copies a character literal after its opening quote; a lifetime copies nothing.
+/// Blanks a character literal's contents after its opening quote and copies
+/// its closing quote; a lifetime copies nothing.
 fn copy_char_literal(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
     let mut look = chars.clone().take(MAX_CHAR_ESCAPE.saturating_add(1));
     let length = match look.next() {
@@ -165,33 +185,41 @@ fn copy_char_literal(chars: &mut Peekable<Chars<'_>>, output: &mut String) {
         Some(_) if look.next() == Some('\'') => Some(2),
         _ => None,
     };
-    for _ in 0..length.unwrap_or(0) {
+    // `length` counts the closing quote, which stays; the contents before it
+    // become spaces.
+    let contents = length
+        .and_then(|counted| counted.checked_sub(1))
+        .unwrap_or(0);
+    for next in chars.by_ref().take(contents) {
+        blank(next, output);
+    }
+    if length.is_some() {
         output.extend(chars.next());
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::without_block_comments;
+    use super::code_view;
 
     #[test]
     fn block_comments_become_spaces_and_keep_their_newlines() {
-        assert_eq!(
-            without_block_comments("a/* b\nc */d"),
-            String::from("a    \n    d")
-        );
+        assert_eq!(code_view("a/* b\nc */d"), String::from("a    \n    d"));
     }
 
     #[test]
     fn comment_openers_inside_literals_and_line_comments_open_nothing() {
         let source = "let s = \"/*\"; let c = '\"'; // /* note\nmod law;\n";
-        assert_eq!(without_block_comments(source), String::from(source));
+        assert_eq!(
+            code_view(source),
+            String::from("let s = \"  \"; let c = ' '; // /* note\nmod law;\n")
+        );
     }
 
     const COMMENTED_LAW: &str = "/*\nmod law;\n*/\n";
 
     fn hides_commented_law(prefix: &str) -> bool {
-        !without_block_comments(&format!("{prefix}{COMMENTED_LAW}")).contains("mod law")
+        !code_view(&format!("{prefix}{COMMENTED_LAW}")).contains("mod law")
     }
 
     #[test]
@@ -207,14 +235,16 @@ mod tests {
 
     #[test]
     fn a_comment_opener_inside_a_raw_string_opens_nothing() {
-        let source = "let s = r#\"/*\"#;\nmod law;\n";
-        assert_eq!(without_block_comments(source), String::from(source));
+        assert_eq!(
+            code_view("let s = r#\"/*\"#;\nmod law;\n"),
+            String::from("let s = r#\"  \"#;\nmod law;\n")
+        );
     }
 
     #[test]
     fn an_unterminated_comment_blanks_the_rest_of_the_file() {
         assert_eq!(
-            without_block_comments("mod a;\n/* open\nmod law;\n"),
+            code_view("mod a;\n/* open\nmod law;\n"),
             String::from("mod a;\n       \n        \n")
         );
     }
@@ -227,5 +257,25 @@ mod tests {
         assert!(hides_commented_law("let q = b'\"';\n"));
         assert!(hides_commented_law("let q = ['\\'','\"'];\n"));
         assert!(hides_commented_law("let q = ['\\\\', '\"'];\n"));
+    }
+
+    #[test]
+    fn literal_contents_become_spaces_and_keep_their_newlines() {
+        assert_eq!(
+            code_view("const F: &str = \"\n#[test]\nfn law() {}\n\";\n"),
+            String::from("const F: &str = \"\n       \n           \n\";\n")
+        );
+        assert_eq!(
+            code_view("let r = br#\"mod law;\"#; let e = \"\\\"mod\";"),
+            String::from("let r = br#\"        \"#; let e = \"     \";")
+        );
+    }
+
+    #[test]
+    fn the_view_keeps_every_line_at_its_source_width() {
+        let source = "/* é */ #[path = \"dé.rs\"]\nlet c = 'é'; // ünïcode\n";
+        let widths =
+            |text: &str| -> Vec<usize> { text.lines().map(|line| line.chars().count()).collect() };
+        assert_eq!(widths(&code_view(source)), widths(source));
     }
 }

@@ -268,5 +268,5 @@ fn a_law_file_without_its_test_crate_root_is_refused() -> Result<(), GoldenError
     Ok(())
 }
 
-#[path = "block_comment_tests.rs"]
-mod block_comment_tests;
+#[path = "code_view_tests.rs"]
+mod code_view_tests;

@@ -141,10 +141,10 @@ fn check_registration(
 }
 
 /// True when a line `fn <law>(`, after indentation, follows a `#[test]` line
-/// outside every block comment.
+/// in code: not inside a comment or a string or character literal.
 fn defines_test(text: &str, law: &str) -> bool {
     let signature = format!("fn {law}(");
-    let code = block_comments::without_block_comments(text);
+    let code = code_view::code_view(text);
     let mut previous = "";
     for line in code.lines().map(str::trim) {
         if line.starts_with(&signature) && previous == "#[test]" {
@@ -167,8 +167,8 @@ fn is_snake_case_identifier(value: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-#[path = "capability_evidence/block_comments.rs"]
-mod block_comments;
+#[path = "capability_evidence/code_view.rs"]
+mod code_view;
 
 #[path = "capability_evidence/law_registration.rs"]
 mod law_registration;

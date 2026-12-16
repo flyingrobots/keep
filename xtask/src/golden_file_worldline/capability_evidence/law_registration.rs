@@ -8,8 +8,9 @@
 //!
 //! The walk reads declarations as text. It follows `#[path = "..."]` and plain
 //! `mod name;` declarations with Rust's file-resolution rules, ignores inline
-//! `mod name { ... }` blocks, `//` commented-out lines and text inside block
-//! comments, and does not evaluate
+//! `mod name { ... }` blocks, `//` commented-out lines, text inside block
+//! comments and text inside string literals, such as a fixture that holds a
+//! `mod` line, and does not evaluate
 //! `#[cfg(...)]`: a module gated off on every platform still counts as
 //! registered. It reads at most [`MAX_VISITED_FILES`] files of at most
 //! [`MAX_SOURCE_BYTES`] each, through the corpus's no-follow opens.
@@ -19,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::super::corpus_protocol::MAX_SOURCE_BYTES;
 use super::super::{Corpus, GoldenError};
-use super::block_comments::without_block_comments;
+use super::code_view::code_view;
 
 const MAX_VISITED_FILES: usize = 1024;
 
@@ -70,8 +71,8 @@ pub(super) fn is_registered(
         let Some(text) = read_module(repository, &file)? else {
             continue;
         };
-        let code = without_block_comments(&text);
-        pending.extend(children(&file, ownership, &code));
+        let code = code_view(&text);
+        pending.extend(children(&file, ownership, &code, &text));
     }
     Ok(false)
 }
@@ -92,12 +93,21 @@ fn read_module(repository: &Corpus, file: &Path) -> Result<Option<String>, Golde
         })
 }
 
-fn children(file: &Path, ownership: Ownership, text: &str) -> Vec<(PathBuf, Ownership)> {
+/// The modules that `file` declares. `code` is the code view of `source`, with
+/// the same lines and the same characters per line, so declarations are found
+/// in `code` and a `#[path]` value is read from the same characters of `source`.
+fn children(
+    file: &Path,
+    ownership: Ownership,
+    code: &str,
+    source: &str,
+) -> Vec<(PathBuf, Ownership)> {
     let directory = file.parent().unwrap_or_else(|| Path::new(""));
     let mut found = Vec::new();
-    let mut path_attribute: Option<&str> = None;
-    for line in text.lines().map(str::trim) {
-        if let Some(value) = path_value(line) {
+    let mut path_attribute: Option<String> = None;
+    for (view, original) in code.lines().zip(source.lines()) {
+        let line = view.trim();
+        if let Some(value) = path_value(view, original) {
             path_attribute = Some(value);
         } else if let Some(name) = declared_module(line) {
             match path_attribute.take() {
@@ -129,11 +139,22 @@ fn plain_candidates(
     ]
 }
 
-/// The value of a `#[path = "..."]` attribute line.
-fn path_value(line: &str) -> Option<&str> {
-    let inner = line.strip_prefix("#[path")?.trim_start();
+/// The value of a `#[path = "..."]` attribute line. `view` is the line in the
+/// code view, where the value is blanked, so its first and last quotes are the
+/// attribute's; the value is the characters between them in `original`.
+fn path_value(view: &str, original: &str) -> Option<String> {
+    let inner = view.trim().strip_prefix("#[path")?.trim_start();
     let quoted = inner.strip_prefix('=')?.trim().strip_suffix(']')?.trim();
-    quoted.strip_prefix('"')?.strip_suffix('"')
+    quoted.strip_prefix('"')?.strip_suffix('"')?;
+    let start = view.chars().position(|next| next == '"')?.checked_add(1)?;
+    let after_closing = view.chars().rev().position(|next| next == '"')?;
+    let closing = view
+        .chars()
+        .count()
+        .checked_sub(after_closing)?
+        .checked_sub(1)?;
+    let length = closing.checked_sub(start)?;
+    Some(original.chars().skip(start).take(length).collect())
 }
 
 /// The module name of an out-of-line `mod name;` declaration, any visibility.
