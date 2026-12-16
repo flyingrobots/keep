@@ -12,9 +12,9 @@ use crate::layout::{AdmittedLayout, LayoutRecordLength};
 pub(super) fn encode_layout(
     layout: &AdmittedLayout,
 ) -> Result<CanonicalLayoutRecord, LayoutEncodeError> {
-    let entry_count = u32::try_from(layout.entries().len()).map_err(|source| {
+    let entry_count = u32::try_from(layout.entry_view().len()).map_err(|source| {
         LayoutEncodeError::EntryCountOutOfRange {
-            observed: layout.entries().len(),
+            observed: layout.entry_view().len(),
             source,
         }
     })?;
@@ -71,7 +71,7 @@ fn append_header(
 }
 
 fn append_entries(bytes: &mut Vec<u8>, layout: &AdmittedLayout) {
-    for entry in layout.entries() {
+    for entry in layout.entry_view() {
         bytes.extend_from_slice(&entry.offset().get().to_be_bytes());
         bytes.extend_from_slice(&entry.chunk_id().length().get().to_be_bytes());
         bytes.extend_from_slice(entry.chunk_id().digest());

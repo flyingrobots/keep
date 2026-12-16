@@ -1,6 +1,6 @@
 //! One verified streaming ingestion operation and its exact counters.
 
-use keep::{LayoutEntry, LayoutEntryLimit, ReferenceStore};
+use keep::{LayoutEntries, LayoutEntryLimit, ReferenceStore};
 
 use crate::metered_reader::MeteredReader;
 use crate::scenario_observation::WorkCounters;
@@ -24,7 +24,7 @@ pub(super) fn ingest(
             scenario,
             source: Box::new(source),
         })?;
-    let unique_chunks = unique_chunks(staged.layout().entries())?;
+    let unique_chunks = unique_chunks(staged.layout().entry_view())?;
     let pending_chunks = to_u64(staged.pending_chunk_count(), "pending-chunk-count")?;
     let pending_materialized_bytes = staged.pending_materialized_bytes();
     let reused_unique_chunks =
@@ -46,7 +46,7 @@ pub(super) fn ingest(
             pending_materialized_bytes,
             "materialized-bytes-written",
         )?,
-        chunk_instances: to_u64(staged.layout().entries().len(), "chunk-instances")?,
+        chunk_instances: to_u64(staged.layout().entry_view().len(), "chunk-instances")?,
         reused_unique_chunks,
         operation_count: 1,
         ..WorkCounters::default()
@@ -74,7 +74,7 @@ fn compared_chunk_bytes(logical: usize, pending: usize) -> Result<u64, ScenarioE
         })
 }
 
-fn unique_chunks(entries: &[LayoutEntry]) -> Result<u64, ScenarioError> {
+fn unique_chunks(entries: LayoutEntries<'_>) -> Result<u64, ScenarioError> {
     entries
         .iter()
         .enumerate()

@@ -53,10 +53,10 @@ impl<'view, S: ChunkSource + ?Sized> ChunkReader<'view, S> {
         if let Some(refusal) = self.refusal {
             return Err(refused(refusal));
         }
-        let Some(entry) = self.layout.entries().get(self.next_entry) else {
+        let Some(entry) = self.layout.entry_view().get(self.next_entry) else {
             return Ok(false);
         };
-        match verified_chunk(self.source, self.layout_id, self.next_entry, *entry) {
+        match verified_chunk(self.source, self.layout_id, self.next_entry, entry) {
             Ok(bytes) => {
                 self.current = Some((bytes, 0));
                 self.next_entry = self.next_entry.saturating_add(1);
@@ -224,7 +224,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let bytes = content();
         let (layout, mut chunks) = layout_and_chunks(&bytes)?;
-        let second = layout.entries().get(1).ok_or("second entry")?.chunk_id();
+        let second = layout.entry_view().get(1).ok_or("second entry")?.chunk_id();
         if let Some(stored) = chunks.0.get_mut(&second)
             && let Some(first) = stored.first_mut()
         {
@@ -244,7 +244,7 @@ mod tests {
         ));
         let first_length = usize::try_from(
             layout
-                .entries()
+                .entry_view()
                 .get(1)
                 .ok_or("second entry")?
                 .offset()

@@ -93,8 +93,8 @@ fn range_accounting_counts_complete_selected_chunks_once() -> Result<(), Box<dyn
     let observation = crate::scenario_read::run_ranges(scenario, &store, target, &ranges)?;
     let first_chunk_length = u64::from(
         layout
-            .entries()
-            .first()
+            .entry_view()
+            .get(0)
             .ok_or("first chunk missing")?
             .chunk_id()
             .length()
