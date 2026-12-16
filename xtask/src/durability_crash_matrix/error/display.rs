@@ -22,9 +22,11 @@ impl fmt::Display for DurabilityCrashMatrixError {
             | Self::RepeatedInventoryPath { .. }
             | Self::SnapshotGenerationMismatch { .. }
             | Self::UnexpectedArtifactKind { .. } => format_state(self, formatter),
-            Self::ChildExitedEarly { .. }
+            Self::ChildExitedEarly
+            | Self::ChildNotReady { .. }
             | Self::ChildSurvivedTermination { .. }
             | Self::InvalidReadinessSignal { .. }
+            | Self::StderrCaptureNotStarted { .. }
             | Self::Timeout { .. } => format_process(self, formatter),
             Self::Fixture { .. }
             | Self::FixtureLength { .. }
@@ -138,9 +140,26 @@ fn format_process(
     formatter: &mut fmt::Formatter<'_>,
 ) -> fmt::Result {
     match error {
-        DurabilityCrashMatrixError::ChildExitedEarly { code } => write!(
+        DurabilityCrashMatrixError::ChildExitedEarly => {
+            formatter.write_str("the child exited without signalling readiness")
+        }
+        DurabilityCrashMatrixError::ChildNotReady {
+            readiness,
+            exit,
+            diagnostic,
+        } => {
+            write!(
+                formatter,
+                "crash child did not signal readiness: {readiness}; {exit}; "
+            )?;
+            match diagnostic {
+                Ok(diagnostic) => write!(formatter, "{diagnostic}"),
+                Err(source) => write!(formatter, "its standard error is unavailable: {source}"),
+            }
+        }
+        DurabilityCrashMatrixError::StderrCaptureNotStarted { source, exit } => write!(
             formatter,
-            "crash child exited before readiness with code {code:?}"
+            "cannot capture crash-child standard error: {source}; {exit}"
         ),
         DurabilityCrashMatrixError::ChildSurvivedTermination { code } => write!(
             formatter,
