@@ -1,15 +1,15 @@
 //! In-memory implementation of the semantic chunk-staging port.
 
-use std::collections::BTreeMap;
-
 use crate::{ChunkId, ReferenceStore};
 
 use super::IngestionError;
+use super::chunk_index::StagedChunks;
 use super::ingestion_error::IngestionAllocation;
+use super::ordered_node_tree::TreeNode;
 
 pub(super) struct ReferenceChunkStaging<'a> {
     store: &'a ReferenceStore,
-    chunks: BTreeMap<ChunkId, Box<[u8]>>,
+    chunks: StagedChunks,
     pending_bytes: usize,
 }
 
@@ -17,12 +17,12 @@ impl<'a> ReferenceChunkStaging<'a> {
     pub(super) const fn new(store: &'a ReferenceStore) -> Self {
         Self {
             store,
-            chunks: BTreeMap::new(),
+            chunks: StagedChunks::new(),
             pending_bytes: 0,
         }
     }
 
-    pub(super) fn into_parts(self) -> (BTreeMap<ChunkId, Box<[u8]>>, usize) {
+    pub(super) fn into_parts(self) -> (StagedChunks, usize) {
         (self.chunks, self.pending_bytes)
     }
 
@@ -43,7 +43,10 @@ impl<'a> ReferenceChunkStaging<'a> {
             .pending_bytes
             .checked_add(owned.len())
             .ok_or_else(|| capacity_error(self.store))?;
-        self.chunks.insert(identity, owned.into_boxed_slice());
+        drop(
+            self.chunks
+                .insert_node(TreeNode::boxed(identity, owned.into_boxed_slice())),
+        );
         Ok(())
     }
 }
@@ -129,10 +132,7 @@ mod tests {
                 identity: observed
             } if observed == identity
         ));
-        assert_eq!(
-            store.chunks.get(&identity).map(Box::as_ref),
-            Some(conflicting.as_slice())
-        );
+        assert_eq!(store.chunks.get(&identity), Some(conflicting.as_slice()));
         Ok(())
     }
 }

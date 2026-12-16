@@ -1,8 +1,10 @@
 //! This module owns the CI workflow contract: the documentation job's execution,
 //! through `tool_install`, the tool-install jobs, and through
-//! `test_command_inventory`, the reviewed test commands every change runs, and
-//! through `pr_changelog`, the lightweight workflow a description edit runs.
+//! `test_command_inventory`, the reviewed test commands every change runs,
+//! through `aggregate_gate`, the one `Keep CI` check that gates on every job,
+//! and through `pr_changelog`, the lightweight workflow a description edit runs.
 
+mod aggregate_gate;
 mod build_cache;
 mod pr_changelog;
 mod reviewed_step;
@@ -35,6 +37,7 @@ pub(super) fn check(
     admit(workflow.as_str())?;
     tool_install::admit(workflow.as_str())?;
     test_command_inventory::admit(workflow.as_str())?;
+    aggregate_gate::admit(workflow.as_str())?;
     workflow.verify(repository_root)?;
     Ok(workflow)
 }

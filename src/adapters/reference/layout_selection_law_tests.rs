@@ -16,7 +16,6 @@
 //! Delete when the reference store is removed or a public path can commit two
 //! layouts for one blob.
 
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::Cursor;
 
@@ -26,6 +25,8 @@ use crate::{
 };
 
 use super::StagedBlob;
+use super::chunk_index::StagedChunks;
+use super::ordered_node_tree::TreeNode;
 
 /// 262,145 zero bytes: the profile cuts at 262,144 then 1.
 const BLOB_LENGTH: usize = 262_145;
@@ -52,10 +53,9 @@ fn alternative_layout(source: &[u8]) -> TestResult<StagedBlob> {
         LayoutEntryLimit::MAXIMUM,
     )?;
     let layout_id = layout.encode_record()?.id();
-    let chunks = BTreeMap::from([
-        (head_id, Box::<[u8]>::from(head)),
-        (tail_id, Box::<[u8]>::from(tail)),
-    ]);
+    let mut chunks = StagedChunks::new();
+    drop(chunks.insert_node(TreeNode::boxed(head_id, Box::from(head))));
+    drop(chunks.insert_node(TreeNode::boxed(tail_id, Box::from(tail))));
     Ok(StagedBlob::new(layout, layout_id, chunks, source.len()))
 }
 
