@@ -71,8 +71,10 @@ jobs:
       - name: Test debug profile
         run: cargo test --workspace --all-features --locked
 
+      # Every feature but keep/large-input-lane, which the Large-input release
+      # lane job runs; xtask/tests/release_feature_list_contract.rs pins this list.
       - name: Test release profile
-        run: cargo test --workspace --all-features --release --locked
+        run: cargo test --workspace --release --locked --features keep/adapter-conformance,keep/repository-tasks,keep-benchmark/transfer-sample-fuzz,xtask/architecture-witness-fuzz,xtask/benchmark-report-fuzz,xtask/golden-protocol-fuzz,xtask/repository-json-fuzz,xtask/repository-tasks
 
       - name: Test documentation
         run: cargo test --workspace --doc --locked
@@ -127,8 +129,10 @@ jobs:
       - name: Test debug profile on default APFS
         run: cargo test --all-features --locked
 
+      # Every keep feature but large-input-lane: the lane is a hosted-Linux
+      # release lane, and its laws use memory only, not APFS.
       - name: Test release profile on default APFS
-        run: cargo test --all-features --release --locked
+        run: cargo test --release --locked --features adapter-conformance,repository-tasks
 
       - name: Mount case-sensitive APFS
         run: |
@@ -258,3 +262,28 @@ jobs:
 
       - name: Check fuzz security advisories
         run: cargo audit --file fuzz/Cargo.lock
+
+  # The large-input lane: the allocation laws at sizes too large for the
+  # default suite (tests/large_input_lane.rs). Its budget and owner are in
+  # docs/testing/enforcement.md, "Large-input release lane".
+  large-input-lane:
+    name: Large-input release lane
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Build the large-input lane
+        run: cargo test --release --locked --features large-input-lane --test large_input_lane --no-run
+
+      # One test thread keeps peak memory to one law's working set; GNU time
+      # reports the wall time and peak resident set the budget row records.
+      - name: Run the large-input lane
+        timeout-minutes: 5
+        run: /usr/bin/time --verbose cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1
