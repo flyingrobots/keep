@@ -180,6 +180,43 @@ rule out the earlier pattern, and the positive control is caught only
 because its buffer is held during staging. The stronger measurement
 obligation transfers to #422.
 
+## The large-input lane
+
+The large-input lane runs the allocation laws at sizes too large for the default suite. It is the `Large-input release lane` job in [CI](../../../.github/workflows/ci.yml), on every pull request and every push to `main`, and its budget, owner and enforcement are in the [enforcement profile](../../testing/enforcement.md#large-input-release-lane). One switch selects it, the `large-input-lane` cargo feature:
+
+```text
+cargo test --release --locked --features large-input-lane --test large_input_lane
+```
+
+Without the feature the target `tests/large_input_lane.rs` does not exist: named explicitly, cargo refuses with the feature it requires, and an unfiltered `cargo test` does not build it, so it never reports as zero passing tests. In a debug build every lane law is ignored with that command as its reason, so `cargo test --all-features` in debug lists them as ignored.
+
+The lane calls the same law bodies as the default targets, from `tests/support/transfer_allocation_laws.rs` and `tests/support/detector_allocation_law.rs`, so the bounds and oracles above apply unchanged:
+
+| Law body | Default target sizes | Lane sizes |
+| --- | --- | --- |
+| Read-to-write allocates nothing | 1, 4 and 16 MiB | 64 and 256 MiB |
+| Copy-to-write transient under 393,216 bytes | 1, 4 and 16 MiB | 64 and 256 MiB |
+| Copy-to-write retains only the blob and its bookkeeping | 1, 4 and 16 MiB | 64 and 256 MiB |
+| Caller-owned copy loop holds the whole blob (positive control) | 1, 4 and 16 MiB | 64 and 256 MiB |
+| Detector allocates nothing, pseudo-random input | 16 KiB, 1 MiB and 4 MiB, one feed | 256 MiB and 1 GiB, 1 MiB feeds |
+| Detector allocates nothing, high-chunk-count family | none | 1 GiB: 62,987 repetitions of a 17,047-byte block, each one chunk |
+
+At the lane sizes on 2026-12-16 (release, Apple M1 Pro), copy-to-write's transient measured 259,352 bytes at 64 MiB and 251,080 bytes at 256 MiB, and it retained 134,088 and 527,400 bytes beyond the blob against slacks of 266,240 and 1,052,672. The copy transient law does not run at 1 GiB, where it measured 628,136 bytes, above its bound: #422 retires that law rather than the lane carrying it as a known failure.
+
+The inputs come from `tests/support/large_input_sources.rs`. `XorshiftReader` streams the pseudo-random bytes the default laws use without allocating, and `RepeatingPatternReader` repeats a borrowed block. The high-chunk-count family repeats the first FastCDC chunk of the xorshift stream from a committed seed. A first chunk repeats as one chunk only when the block's first byte satisfies the detector's mask where the original next byte did, so the seed was chosen for that property, and the builder refuses if the detector's first cut no longer matches the committed length. Chunk count then grows with the repetitions while the unique content stays one block.
+
+### Adding a law to the lane
+
+Issues #422 (copy-to-write working memory) and #423 (production ingest working memory) add their laws as part of their own acceptance:
+
+1. Put the law body in `tests/support/`, parameterized by size, and call it from a default target at sizes that keep the default suite fast.
+2. In `tests/large_input_lane.rs`, declare the support module with `#[path]` and add one line: `lane_law!(<law name> => <body>(&<lane sizes>));`. The macro makes it a release test that is ignored in debug.
+3. Run the lane command in release, and record the law's wall time and peak memory against the budget in the [enforcement profile](../../testing/enforcement.md#large-input-release-lane). A law that would push the lane past its budget changes the budget there, with measurements, in the same pull request.
+
+The CI job's commands do not change when a law joins: they run the whole target.
+
+**Limitation.** Protocol-maximum chunk counts through the detector need at least 16 GiB of input and are out of reach of a hosted runner; #445 and #448 own synthetic largest-layout laws.
+
 ## The CPU criterion: measured, no improvement claimed
 
 The task's acceptance asked for a benchmark showing lower CPU and lower allocation than a caller-owned copy loop. The [owner's ruling on #72](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936) supersedes the CPU half of the [earlier amendment](https://github.com/flyingrobots/keep/issues/72#issuecomment-7440963966) and states the closure criteria:
