@@ -10,7 +10,7 @@ use crate::survival_analysis::analyse;
 use crate::{EventCapacity, MeterRefusal, PhaseLabel, PhaseMarker, WorkingMemoryReport};
 
 /// Serializes measurements across threads: the log is process-wide.
-static SESSION: Mutex<()> = Mutex::new(());
+pub(super) static SESSION: Mutex<()> = Mutex::new(());
 
 thread_local! {
     static MEASURING: Cell<bool> = const { Cell::new(false) };

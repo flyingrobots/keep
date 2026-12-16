@@ -51,8 +51,12 @@ resolver = "3"
 [lints]
 workspace = true
 
+# `forbid`, not `deny`: no `allow`, `expect` or `cfg_attr` in source can
+# lower it. The two admitted unsafe crates (docs/Rust Standards.md) carry
+# their own copy of these tables instead of inheriting them;
+# xtask/tests/unsafe_admission_contract.rs holds the copies equal.
 [workspace.lints.rust]
-unsafe_code = "deny"
+unsafe_code = "forbid"
 missing_docs = "deny"
 unused_must_use = "deny"
 unreachable_pub = "deny"

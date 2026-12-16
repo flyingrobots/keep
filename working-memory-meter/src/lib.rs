@@ -59,6 +59,10 @@ mod event_log;
     reason = "analysis replays block lifetimes through this module"
 )]
 mod live_blocks;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the log's unwind law holds the measurement session lock"
+)]
 mod measurement;
 mod meter_refusal;
 mod metered_allocator;

@@ -215,16 +215,28 @@ fn an_unrecognized_lint_spelling_is_refused() {
 /// `package -> kind`. Names come from metadata, so renames and manifest
 /// spelling cannot hide an edge.
 fn non_dev_meter_edges(metadata: &Value) -> Result<Vec<String>, Box<dyn Error>> {
-    let packages = metadata["packages"].as_array().ok_or("no packages array")?;
+    let packages = metadata
+        .get("packages")
+        .and_then(Value::as_array)
+        .ok_or("no packages array")?;
     let mut edges = Vec::new();
     for package in packages {
-        let name = package["name"].as_str().ok_or("package without a name")?;
-        let dependencies = package["dependencies"]
-            .as_array()
+        let name = package
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or("package without a name")?;
+        let dependencies = package
+            .get("dependencies")
+            .and_then(Value::as_array)
             .ok_or("no dependencies")?;
         for dependency in dependencies {
-            let kind = dependency["kind"].as_str().unwrap_or("normal");
-            if dependency["name"].as_str() == Some(METER) && kind != "dev" {
+            // A missing or null kind is a normal dependency: fail closed.
+            let kind = dependency
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("normal");
+            let named = dependency.get("name").and_then(Value::as_str);
+            if named == Some(METER) && kind != "dev" {
                 edges.push(format!("{name} -> {kind}"));
             }
         }
@@ -257,7 +269,10 @@ fn no_package_depends_on_the_meter_outside_dev_dependencies() -> Outcome {
     let workspace = metadata(&root.join("Cargo.toml"))?;
     let fuzz = metadata(&root.join("fuzz/Cargo.toml"))?;
 
-    let workspace_packages = workspace["packages"].as_array().map_or(0, Vec::len);
+    let workspace_packages = workspace
+        .get("packages")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     assert!(
         workspace_packages > ADMITTED.len(),
         "{workspace_packages} packages"

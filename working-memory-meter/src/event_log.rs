@@ -134,15 +134,19 @@ impl Drop for Publication<'_> {
 mod tests {
     use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    use std::sync::PoisonError;
     use std::sync::atomic::Ordering;
 
     use super::{BASE, Publication, RECORDING, Slot};
+    use crate::measurement::SESSION;
 
     /// Oracle: `README.md`, invariant 3 (class 1). After an operation
     /// unwinds out of a publication, this thread no longer records and the
     /// log is unpublished, so nothing can write into the freed slots.
     #[test]
     fn an_unwinding_operation_stops_recording_and_unpublishes_the_log() {
+        // Hold the session lock like `measure` does: the log is process-wide.
+        let _session = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
         let slots = [Slot::empty(), Slot::empty(), Slot::empty(), Slot::empty()];
 
         let unwound = catch_unwind(AssertUnwindSafe(|| {

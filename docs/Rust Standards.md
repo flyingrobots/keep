@@ -136,13 +136,13 @@ The formatter wins.
 
 ### **3.1 Workspace lint inheritance**
 
-All crates MUST inherit workspace lints.
+All crates MUST inherit workspace lints, except the admitted unsafe-boundary crates listed in §4.2. Each of those carries its own copy of the workspace lint tables with `unsafe_code = "allow"` as the only difference, because a crate that inherits a forbidden lint cannot lower it. `xtask/tests/unsafe_admission_contract.rs` checks both rules.
 
 ```toml
 # Cargo.toml
 
 [workspace.lints.rust]
-unsafe_code = "deny"
+unsafe_code = "forbid"
 missing_docs = "deny"
 unused_must_use = "deny"
 unreachable_pub = "deny"
@@ -204,9 +204,7 @@ Each crate:
 #![warn(clippy::cargo)]
 ```
 
-Ordinary crates strengthen the workspace's `unsafe_code = "deny"` to
-`forbid`. A dedicated unsafe-boundary crate MAY carry a crate-level,
-reason-bearing allowance only after satisfying §4.2.
+The workspace forbids `unsafe_code`. No `allow`, `expect` or `cfg_attr` in source can lower a forbidden lint, so the compiler refuses unsafe code in every crate that inherits the workspace lints. A dedicated unsafe-boundary crate MAY leave the workspace lints only after satisfying §4.2. It then copies every other workspace lint, sets `unsafe_code = "allow"` in its own manifest, and keeps a crate-level, reason-bearing allowance as documentation.
 
 Clippy’s `pedantic` group is explicitly aggressive and can produce false
 positives; that is acceptable here. Exceptions must be local and justified
