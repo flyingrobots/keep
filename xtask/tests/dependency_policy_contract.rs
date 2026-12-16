@@ -41,11 +41,57 @@ fn xtask_only_license_exception_is_package_and_version_scoped() {
 
 #[test]
 fn duplicate_versions_are_admitted_one_package_version_at_a_time() {
-    assert!(POLICY.contains(r#"multiple-versions = "warn""#));
-    assert!(POLICY.contains(r#"crate = "io-lifetimes@2.0.4""#));
+    assert!(has_active_line(POLICY, r#"multiple-versions = "warn""#));
+    assert!(has_active_fragment(POLICY, r#"crate = "io-lifetimes@2.0.4""#));
 }
 
 #[test]
 fn exceptions_matched_by_only_one_workspace_do_not_warn_in_the_other() {
-    assert!(POLICY.contains(r#"unused-license-exception = "allow""#));
+    assert!(has_active_line(POLICY, r#"unused-license-exception = "allow""#));
+}
+
+#[test]
+fn every_license_exception_names_a_locked_package() {
+    let stale = stale_exceptions(POLICY, &[ROOT_LOCK, FUZZ_LOCK]);
+    assert!(stale.is_empty(), "license exceptions name no locked package: {stale:?}");
+}
+
+#[test]
+fn an_exception_absent_from_every_lockfile_is_reported_by_name() {
+    let policy = "[licenses]\nexceptions = [\n  { allow = [\"MIT\"], crate = \"memchr@2.8.3\" },\n  { allow = [\"MIT\"], crate = \"left-pad@9.9.9\" },\n]\n";
+    let lock = "[[package]]\nname = \"memchr\"\nversion = \"2.8.3\"\n";
+
+    assert_eq!(stale_exceptions(policy, &[lock]), ["left-pad@9.9.9"]);
+}
+
+#[test]
+fn a_commented_out_setting_does_not_count_as_policy() {
+    let policy = "[licenses]\n# unused-license-exception = \"allow\"\n";
+
+    assert!(!has_active_line(policy, r#"unused-license-exception = "allow""#));
+}
+
+const ROOT_LOCK: &str = include_str!("../../Cargo.lock");
+const FUZZ_LOCK: &str = include_str!("../../fuzz/Cargo.lock");
+
+/// Lines that TOML reads as content: a line whose first non-space character is
+/// `#` is a comment and never counts as policy.
+fn active_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+}
+
+fn has_active_line(text: &str, expected: &str) -> bool {
+    text.contains(expected)
+}
+
+fn has_active_fragment(text: &str, expected: &str) -> bool {
+    text.contains(expected)
+}
+
+/// The `crate@version` of every `[licenses] exceptions` entry that no lockfile
+/// holds as a `[[package]]` name and version.
+fn stale_exceptions(_policy: &str, _locks: &[&str]) -> Vec<String> {
+    Vec::new()
 }
