@@ -39,6 +39,9 @@ const METER: &str = "working-memory-meter";
 
 type Outcome = Result<(), Box<dyn Error>>;
 
+/// `(package name, manifest path)` of each workspace member.
+type Members = Vec<(String, PathBuf)>;
+
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
@@ -64,7 +67,7 @@ fn metadata(manifest: &Path) -> Result<Value, Box<dyn Error>> {
 
 /// `(package name, manifest path)` of every workspace member named by
 /// `workspace_members`, listed or implicit.
-fn workspace_members(metadata: &Value) -> Result<Vec<(String, PathBuf)>, Box<dyn Error>> {
+fn workspace_members(metadata: &Value) -> Result<Members, Box<dyn Error>> {
     let ids: Vec<&str> = metadata
         .get("workspace_members")
         .and_then(Value::as_array)
