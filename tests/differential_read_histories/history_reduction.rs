@@ -8,9 +8,9 @@
 //! the caller's predicate still reports a divergence, so the result always
 //! reproduces. It is a budget-bounded reduction, not a minimum, for two
 //! reasons: a deletion that failed is not retried after a later deletion or
-//! simplification succeeds, and once the reducer has replayed
-//! [`REPLAY_BUDGET`] operations it rejects every further candidate untried. A
-//! step whose deletion would still reproduce can therefore remain. The
+//! simplification succeeds, and the reducer replays at most [`REPLAY_BUDGET`]
+//! operations in total, rejecting untried any candidate longer than the budget
+//! left. A step whose deletion would still reproduce can therefore remain. The
 //! reducer draws no random value.
 
 use keep::{ByteLength, ByteOffset, ByteRange};

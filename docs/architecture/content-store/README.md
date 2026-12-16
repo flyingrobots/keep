@@ -203,8 +203,8 @@ shared classes) is reported at the first step the fault affects and reduced
 to one step. The reduction starts from the first divergent step when that
 step diverges alone; it is a budget-bounded reduction, not a minimum (a
 failed deletion is not retried after later deletions or simplifications, and
-the reducer stops trying candidates once its replay budget is spent), and can
-show a different divergence when two faults are present.
+the reducer rejects untried any candidate longer than its remaining replay
+budget), and can show a different divergence when two faults are present.
 
 ## Provenance
 
