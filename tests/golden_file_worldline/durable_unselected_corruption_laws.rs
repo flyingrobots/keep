@@ -2,6 +2,12 @@
 //!
 //! Size: medium; production initialization and publication in an owned
 //! filesystem namespace, then byte rewrites of the sealed segment file.
+//! Ceilings: admitted resources are one process, no spawned threads, the
+//! owned filesystem namespace and no network. No per-test time or memory cap
+//! is enforced and none is proposed: `cargo test` is the runner, no sandbox
+//! confines these laws, and no measurement on an execution profile exists to
+//! set a number from. The suite has no latency budget. Each of these is a gap
+//! for these five laws, recorded under flyingrobots/keep#238.
 //! Oracle: the normative v1 record framing, an independently assembled record
 //! checksum preimage, and `ChunkId::hash_bytes` over the altered payload.
 //! Source implies: pinning decodes every record of every catalog-named segment
