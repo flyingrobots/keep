@@ -52,7 +52,7 @@ Keep keeps its durable truth in a small set of known places.
 | `docs/formats/` | Durable format specifications: magic bytes, versioning, canonical encoding, bounds, and golden fixtures. |
 | `docs/threat-model/` | What Keep defends against, and what it explicitly does not. |
 | `docs/recovery/` | The crash-point catalog, the publication protocol, and the documented lawful state recovery must reach. |
-| `docs/adr/` | Slugged ADRs for decisions that cut across subsystems or predate a colocated home. See §3.10. |
+| `docs/adr/` | ADRs for decisions that cut across subsystems or predate a colocated home. A new ADR takes a number and a descriptive slug; the accepted records that predate that rule keep their unnumbered names and remain in force. See §3.10. |
 | `docs/<category>/<concept>/rationale.md` | Colocated decision record for a decision scoped to one concept: the decision, alternatives rejected, and why. See §3.10. |
 | `docs/dependencies/` | Dependency and development-tool admission records: scope, selected features, resolved graph, risks, and review triggers. |
 | `CONTRIBUTING.md` | Contributor-facing operational contract: what to read, required local checks, and PR expectations. |
@@ -276,7 +276,7 @@ For a meaningful behavior change:
    format, durability, recovery, GC, encryption, concurrency, public API
    compatibility, or the threat model (`docs/Rust Standards.md` §16.5): the
    affected concept's `rationale.md` if it is scoped to one page, or a
-   slugged ADR under `docs/adr/` if it cuts across subsystems.
+   numbered ADR with a descriptive slug under `docs/adr/` if it cuts across subsystems.
 2. Update the relevant `docs/invariants/` or `docs/formats/` page, and its
    requirement ledger, before implementation. Tests are the spec: a failing
    test or fixture should exist before the behavior does.
@@ -619,7 +619,7 @@ Before calling a documentation change done, check:
   to reference coverage.
 - A governed decision (identity, format, durability, recovery, GC,
   encryption, concurrency, public API, threat model) has a rationale note
-  colocated with the concept it affects, or a slugged ADR under `docs/adr/`
+  colocated with the concept it affects, or a numbered ADR with a descriptive slug under `docs/adr/`
   if it genuinely cuts across subsystems.
 - Release-visible changes update `CHANGELOG.md`.
 - Markdown and diff checks pass.

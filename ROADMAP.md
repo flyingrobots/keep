@@ -108,11 +108,11 @@ names; use those in code, tests, and commits.
 
 - [x] [F-15 Retention roots, release, and GC liveness model](#f-15-retention-roots-release-and-gc-liveness-model) — Done (ADR-0009)
 - [ ] [F-16 Version-2 format records and codecs](#f-16-version-2-format-records-and-codecs) — Partial (T-16.5: selected-field mutation laws via #194; the complete matrix remains open in #212)
-- [x] [F-17 One-way migration from version 1 to version 2](#f-17-one-way-migration-from-version-1-to-version-2) — Done (#97 via #137; recovery and the `KEEP-CRASH-053`–`073` matrix via #138; restart and compatibility evidence via #161 and #162)
+- [x] [F-17 One-way migration from version 1 to version 2 (retired)](#f-17-one-way-migration-from-version-1-to-version-2-retired) — Retired (ADR-0010, #198); history only
 - [ ] [F-18 Retention publication](#f-18-retention-publication) — Partial (bounded recovery and the `KEEP-CRASH-036`–`052` matrix via #99; orphan disposition, T-22.5, is not on `main`; incomplete-stage disposition deferred to #155)
 - [x] [F-19 Reader fence and immutable version-2 snapshots](#f-19-reader-fence-and-immutable-version-2-snapshots) — Done (#99; process-death evidence via #160 and #175)
 - [x] [F-20 Model-based retention transition evidence](#f-20-model-based-retention-transition-evidence) — Done (#99; release and restore model via #159)
-- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; corruption ledgers, T-21.2, and durable receipts, T-21.3, are not on `main`)
+- [ ] [F-21 Precise verification reports and corruption refusal](#f-21-precise-verification-reports-and-corruption-refusal) — Partial (#20; report types and `KEEP-VERIFY-006` durable depths via #165; the Worldline `keep.verification.precise-refusal/v1` capability is `required` via #361 for its four refusal classes; per-field corruption ledgers, T-21.2 (#115), and durable receipts, T-21.3, are not on `main`)
 - [ ] [F-22 Garbage collection, compaction, and recovery dispositions](#f-22-garbage-collection-compaction-and-recovery-dispositions) — Planned (#21; codecs, planner, disposition, retirement, and compaction exist only on the archived #107 branch)
 - [ ] [F-23 Durable authenticated reads and refusal receipts](#f-23-durable-authenticated-reads-and-refusal-receipts) — Partial (#109; `DurableStore` reads via #164; durable refusal receipts, T-21.3, are not on `main`)
 - [ ] [F-24 Bounded production ingestion through the durable store](#f-24-bounded-production-ingestion-through-the-durable-store) — Planned (#82, #72; the T-24.3 transfer pipeline is on `main`; durable ingestion is not)
@@ -147,7 +147,7 @@ names; use those in code, tests, and commits.
 
 - [ ] [F-39 Compression representation codec](#f-39-compression-representation-codec) — Proposed
 - [ ] [F-40 Additional chunking profiles and hierarchical layouts](#f-40-additional-chunking-profiles-and-hierarchical-layouts) — Proposed
-- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted, its ledger row owed
+- [ ] [F-41 Platform adapters beyond Linux ext4](#f-41-platform-adapters-beyond-linux-ext4) — In progress; macOS APFS admitted
 - [ ] [F-42 Operator surfaces](#f-42-operator-surfaces) — Proposed (CLI and MCP adapters)
 - [ ] [F-43 Public release and API stability](#f-43-public-release-and-api-stability) — Proposed
 - [ ] [F-44 Multi-writer, replication, and remote tiers](#f-44-multi-writer-replication-and-remote-tiers) — Out of scope
@@ -224,7 +224,7 @@ application policy.
   workspace-wide.
   Typed-source audit corrections (#110), not on `main`: ADR-0010,
   `tests/typed_refusal_source_contract.rs`, and the chunk-reader,
-  selected-root, reader-fence, predecessor, migration-stage, and GC-residue
+  selected-root, reader-fence, predecessor, version-1 conversion-stage, and GC-residue
   regressions exist only on the archived #107 branch
   (`feature/roadmap-m4-tasks` at `57b6c37`); salvage is tracked in the #107 salvage ledger.
   The task remains open until the corrected implementation is integrated.
@@ -241,8 +241,8 @@ application policy.
 (`KEEP:BLOB:DATA`, version, algorithm, the bytes, and a trailing `u64`
 length) with a strict 59-byte binary form and a strict text form
 `keep:blob:v1:blake3-256:<length>:<digest>`. It never moves under
-rechunking, repacking, compression, encryption, key rotation, migration,
-compaction, or catalog rebuild.
+rechunking, repacking, compression, encryption, key rotation, conversion
+to another format, compaction, or catalog rebuild.
 
 - [x] T-02.1 Decide the identity contract — ADR-0001.
 - [x] T-02.2 Implement `BlobId`, `BlobHasher`, `BlobLength`, and both codecs
@@ -443,7 +443,7 @@ complete-object receipt.
 Language-neutral, checked-in corpora with independent oracles: the Golden
 File Worldline (eight semantic laws over states A and B), CDC profile v1,
 ChunkId v1, layout v1, segment store v1 (with the `KEEP-CRASH-001` to
-`-035` transition table), and segment store v2. Every checker is Rust,
+`-030` transition table), and segment store v2. Every checker is Rust,
 lives in `xtask`, and imports no production code. The external `b3sum`
 witness runs under a bounded, deadline-guarded process boundary.
 
@@ -531,15 +531,15 @@ with environment and commit identity. Two baselines exist:
 
 The domain core owns laws, validated types, and policy-free orchestration.
 Outbound ports name required capabilities (`RetentionPublicationStorage`
-names seventeen). Adapters implement ports. Codecs live only at boundaries.
+names eighteen). Adapters implement ports. Codecs live only at boundaries.
 Core and ports import no adapter and no dependency wire type.
 
 - [x] T-10.1 Decide the architecture — ADR-0004.
 - [x] T-10.2 Enforce it structurally — `cargo xtask source-structure-check`
   (module size, forbidden filenames, no Python), `unreachable_pub = "deny"`.
 - [x] T-10.3 Every durable protocol has a storage port and a fault-injecting
-  fake — `tests/*_storage.rs` across catalog, recovery, retention, and
-  migration.
+  fake — `tests/*_storage.rs` across catalog, recovery, and retention
+  (the conversion storage ports were retired with the version-1 conversion, #198).
 
 ### F-11 Immutable segment format and verified I/O
 
@@ -587,7 +587,7 @@ explicit and planned against storage ports: inventory, name classification,
 stage fingerprint and assessment, then discard, completion, next-head
 finalization, or segment resume. `cargo xtask durability-crash-matrix`
 kills real writer processes before, during, and after `KEEP-CRASH-001` to
-`-035` (105 cases) and asserts the store lands in exactly one documented
+`-030` (90 cases) and asserts the store lands in exactly one documented
 lawful state.
 
 - [x] T-13.1 Ordered, idempotent, writer-locked initialization —
@@ -613,7 +613,7 @@ Before #136, `docs/formats/segment-store-v1/README.md` and
 `publication.md` said initialization, platform admission, and explicit
 recovery were future work owned by #17, and that #16 "does not implement
 admission/recovery". Both issues are complete on `main`. The v1 pages
-understated shipped guarantees and handed version-2 migration a stale
+understated shipped guarantees and handed the since-retired version-1 conversion a stale
 source boundary.
 
 - [x] T-14.1 Reconcile every v1 page with `main` — #136 (README,
@@ -676,8 +676,7 @@ raise the 4,096 namespace ceiling or reclaim tombstones.
 landed via #194. The `KEEP-RETENTION-003` ledger row owns what remains, tracked
 in #212.
 
-`keep.segment-store/v2` adds a 96-byte `FORMAT` marker, 256-byte migration
-intent and receipt, root-generation records (192-byte header, 119-byte
+`keep.segment-store/v2` adds a 96-byte `FORMAT` marker, root-generation records (192-byte header, 119-byte
 anchors, digest, checksum), a global manifest (160-byte header, 72-byte
 entries), a 144-byte `retention/HEAD`, and reserved grammars for GC intent,
 GC receipt, and recovery disposition receipts. Every record has a
@@ -692,8 +691,9 @@ decoder that refuses every structural fault before admission.
   `RetentionNamespace`, `RootGeneration`, `LivenessGeneration`,
   `RetentionAnchor`, `CanonicalRetentionRoot`, `CanonicalRetentionManifest`,
   `CanonicalRetentionHead`.
-- [x] T-16.3 Marker, intent, and receipt codecs — `KEEP-MIGRATION-002`;
-  `fuzz/fuzz_targets/migration_format.rs`.
+- [x] T-16.3 Marker codec — `KEEP-FORMAT-001`; `fuzz/fuzz_targets/format_marker.rs`. The
+  conversion intent and receipt codecs it once shipped with were retired
+  with the version-1 conversion (ADR-0010, #198; see the retirement ledger).
 - [x] T-16.4 Seeded `retention_format` fuzz target.
 - [ ] T-16.5 Complete the corruption matrix (`KEEP-RETENTION-003`) —
   Partial on `main`. The mutation modules
@@ -726,158 +726,34 @@ decoder that refuses every structural fault before admission.
   - **Documentation:** ledger row.
   - **Dependencies:** none.
 
-### F-17 One-way migration from version 1 to version 2
+### F-17 One-way migration from version 1 to version 2 (retired)
 
-**Status:** Done. The fresh forward path landed in PR #78 (issue #19); the
-restart-stable root coordinate (#97) in #137; partial-prefix recovery and
-the `KEEP-CRASH-053` to `-073` process-death matrix in #138 (#108;
-`KEEP-MIGRATION-004`, `-006`, `-007` Implemented in #108); restart
-ambiguity evidence in #161 (#111); and compatibility fuzzing in #162
-(#112). The `main` ledger marks `KEEP-MIGRATION-001`, `-002`, `-003`, and
-`-008` Implemented. `KEEP-MIGRATION-005` reads "Evidence delivered in
-merged PR #161" rather than Implemented: its coverage is bounded by the
-restart matrix, which records separate diagnostic obligations.
+**Status:** Retired. ADR-0010 ([one storage format](docs/adr/0010-one-storage-format.md))
+replaced the version-1 to version-2 migration with direct initialization, and
+issue #198 deleted the migration in the same change. Nothing had been
+released and no store with data of value existed, so no conversion replaces it. Every
+requirement and crash identifier it owned is recorded in the
+[retirement ledger](docs/formats/store/retired-identifiers.md): the
+`KEEP-MIGRATION-001` to `-008` requirements and the `KEEP-CRASH-053` to
+`-073` rows. The current obligations are `KEEP-INITIALIZATION-001` to `-006`
+and the `KEEP-CRASH-081` to `-091` initialization matrix (`docs/formats/store/initialization.md`).
 
-A complete version-2 store is entered only by migrating a version-1 store:
-admit and recover v1, revalidate head, catalog, pools, root identity, and
-writer authority, then execute twenty-one ordered phases that publish
-`migration.intent`, create `reader.lock` and the retention, GC, and
-recovery directories, publish `FORMAT`, reopen and verify the complete v2
-view, and publish `migration.receipt`. Every version-1 byte is preserved.
-Direct version-2 initialization is undefined. There is no downgrade.
+This section is history. It states nothing about `main` beyond the
+retirement: no migration code, `migration.intent`, `migration.receipt`,
+`cargo xtask durability-crash-matrix --sequence migration`, or version-1
+admission exists. The tasks below shipped (#78, #137, #138, #161, #162) and
+were then retired with their subject; their original task text is in Git
+history before #198.
 
-- [x] T-17.0 Forward migration under writer authority —
-  `KEEP-MIGRATION-002`, `-003`; `execute_store_migration`,
-  `StoreMigrationPhase::ALL`, `FilesystemStoreMigrationAuthority`,
-  `FilesystemStoreMigrationInventoryReader`;
-  `FilesystemVersionTwoAdmission::reopen`.
+- [x] T-17.0 Forward migration under writer authority — retired (#198).
 - [x] T-17.1 Restart-stable root identity coordinate (#97, via #137) —
-  decided as the `(device, file)` pair with the mount id as same-process
-  evidence; bytes unchanged; `recovery.md` "Root identity across restart",
-  `rationale.md`, and the remount law in
-  `filesystem_version_two_admission_tests`. Original task fields:
-  - **Requirements:** the migration intent stops depending on
-    `statx.stx_mnt_id`, which changes across unmount, remount, and reboot;
-    either the intent format drops the mount coordinate (a format revision
-    with a new golden record) or a restart-stable coordinate is defined
-    (device plus inode of the root and of `FORMAT`, or filesystem UUID) with
-    a specified remount re-admission rule. The `RootIdentityChanged`
-    refusal and both comparison sites (`verify_root_identity` before
-    mutation, `reopen` on reopen) stay.
-  - **Acceptance criteria:** a decision recorded in
-    `docs/formats/segment-store-v2/recovery.md` and `requirements.md`; a
-    law that reopens a migrated store after a simulated remount (different
-    mount id, same device and inode) and observes the decided behaviour;
-    `KEEP-MIGRATION-004` evidence no longer depends on a transient
-    coordinate; the v2 corpus updated if bytes change.
-  - **Scope:** in — intent codec, root identity types
-    (`StoreRootMountIdentity`, `StoreRootIdentityCoordinate`), reopen
-    admission, corpus. Out — partial-prefix recovery itself (T-17.2);
-    non-Linux identity.
-  - **User stories:** Human — an operator reboots the host and the store
-    reopens without refusing as "root identity changed". API user —
-    `FilesystemVersionTwoAdmission::reopen` succeeds after remount and still
-    refuses a store copied to another device. MCP user — a "reopen store"
-    tool distinguishes "moved" from "rebooted". Agent — an agent that
-    migrates a store and later resumes on a fresh boot is not locked out.
-  - **Interface:** none new; `FilesystemPlatformAdmissionError::RootIdentityChanged`
-    keeps its shape or gains a documented variant.
-  - **Contract schema:** `CanonicalStoreMigrationIntent` bytes 0..256 per
-    `definition.tsv`; a revision bumps the record version and adds a new
-    `migration-intent.hex`.
-  - **Test plan:** golden — new or unchanged intent fixture; edges — same
-    inode different device, same device different inode, `FORMAT` replaced
-    by a byte-identical file at a new inode; known failures — every current
-    `RootIdentityChanged` law; fuzz — `migration_format` reseeded; soak —
-    none.
-  - **Definition of done:** #97 closed; rationale note explains the
-    rejected alternative.
-  - **Complexity:** M (S if the coordinate is simply dropped).
-  - **Documentation:** `recovery.md`, `requirements.md`, `migration-crash.md`,
-    v2 corpus README, CHANGELOG.
-  - **Dependencies:** blocks T-17.2 and T-17.3.
-- [x] T-17.2 Partial-prefix migration recovery (`KEEP-MIGRATION-004`, via
-  #138) — planner, residue observer, resuming storage, and
-  `FilesystemStoreMigrationAuthority::reopen_for_recovery`, proven
-  in-process for every prefix; the process-death matrix is T-17.3 (#108).
-  Restart ambiguity laws for `KEEP-MIGRATION-005` landed in #161 with
-  bounded coverage; see the F-17 status.
-  Original task fields:
-  - **Requirements:** the seven-row recovery table in
-    `migration-recovery.md` becomes executable: no artifact admits v1;
-    intent stage only finalizes or discards the pre-effect stage; durable
-    intent continues; intent plus a canonical prefix of v2 names verifies
-    each and continues; complete v2 shape without marker writes the marker;
-    marker without receipt reopens and publishes the receipt; exact receipt
-    cleans any receipt stage and admits. Every ambiguity row (missing
-    predecessor, changed v1 coordinate, out-of-order name, wrong kind or
-    bytes, conflicting receipt, unknown entry, changed root identity)
-    refuses before mutation with a typed value. Continuation is idempotent.
-  - **Acceptance criteria:** a storage-independent planner over the golden
-    records with one law per table row; a filesystem adapter that reopens
-    each stage by device and inode identity; every prefix 0 through 21 and
-    each mid-write truncation recovers in-process to the documented state;
-    `KEEP-MIGRATION-001`, `-004`, `-005`, `-006` rows move to Implemented.
-  - **Scope:** in — `src/adapters/store_migration/` recovery planner,
-    executor, storage port, filesystem adapter. Out — process-death
-    evidence (T-17.3); GC artifacts (F-22).
-  - **User stories:** Human — an operator whose migration was interrupted
-    reruns it and it finishes instead of waiting for a human. API user —
-    `FilesystemStoreMigrationAuthority::recover` returns a receipt naming
-    which prefix it found and what it did. MCP user — a "migrate store"
-    tool is safe to retry. Agent — an agent can drive migration to
-    completion without reading logs.
-  - **Interface:** `recover_store_migration(...)`, trait
-    `StoreMigrationRecoveryStorage`, `StoreMigrationRecoveryReceipt`,
-    `StoreMigrationRecoveryError`; filesystem
-    `FilesystemStoreMigrationAuthority::recover`.
-  - **Contract schema:** no new durable bytes; receipt is in-memory and
-    binds the observed prefix, the intent digest, and every phase executed.
-  - **Test plan:** golden — each table row from the v2 corpus; edges —
-    prefix boundaries at each of the 21 phases, truncated `intent.next`,
-    `FORMAT.next` complete but unlinked, receipt stage with wrong intent
-    digest; known failures — every ambiguity row; fuzz — recovery planner
-    over mutated inventories; stress — a store with 2,097,152 inventory
-    entries recovers within the inventory ceiling.
-  - **Definition of done:** ledger rows Implemented; README gap table row
-    for migration recovery removed.
-  - **Complexity:** L.
-  - **Documentation:** `migration-recovery.md` Status, `recovery.md`,
-    `requirements.md`, CHANGELOG.
-  - **Dependencies:** needs T-17.1. Blocks T-17.3, F-43.
+  retired (#198); the persisted root-identity binding is superseded by the
+  live `KEEP-PORTABILITY-003` checks.
+- [x] T-17.2 Partial-prefix migration recovery (`KEEP-MIGRATION-004`, `-005`)
+  — retired (#198); prefix continuation moved to `KEEP-INITIALIZATION-002`.
 - [x] T-17.3 Migration crash matrix `KEEP-CRASH-053` to `-073`
-  (`KEEP-MIGRATION-007`, via #138) — `cargo xtask durability-crash-matrix
-  --sequence migration` runs 68 killed-writer cases against an independent
-  expected-state model and the predicted recovery plan;
-  `conformance/segment-store/v2/transitions.tsv` is the ledger. Original
-  task fields:
-  - **Requirements:** real writer processes killed before, during, and
-    after each of the 21 boundaries (`KEEP-CRASH-060` needs one case per
-    admitted directory-prefix length); restart runs T-17.2 and the forward
-    retry reports the predicted outcome; the matrix runs in debug and
-    optimized xtask profiles; no sleeps, wall-clock, or scheduler luck.
-  - **Acceptance criteria:** `cargo xtask durability-crash-matrix` covers
-    001 to 073 plus retention (T-18.2); every case asserts catalog
-    visibility, `FORMAT` presence, intent and receipt state, directory
-    set, and recovery report; `KEEP-MIGRATION-007` and `-008` Implemented.
-  - **Scope:** in — `xtask/src/durability_crash_matrix/`, fault-injecting
-    port decorators behind `repository-tasks`. Out — power loss.
-  - **User stories:** Human — CI proves migration survives being killed at
-    every step. API user — none directly. MCP user — none. Agent — an agent
-    can trust the migration retry rule because it is machine-verified.
-  - **Interface:** `cargo xtask durability-crash-matrix --sequence migration`.
-  - **Contract schema:** `conformance/segment-store/v2/transitions.tsv`
-    listing 053 to 073 with pre-state, interrupted class, post-state,
-    recovery posture (mirrors the v1 table).
-  - **Test plan:** golden — transitions table; edges — kill during
-    directory sync, kill between link and stage removal; known failures —
-    none expected; stress — the full matrix under CI's ten-second deadline.
-  - **Definition of done:** CI green on the extended matrix; #19 residue
-    closed.
-  - **Complexity:** L.
-  - **Documentation:** `migration-crash.md` "does not yet claim crash
-    recovery" removed; README "Proven restart recovery" bullet updated.
-  - **Dependencies:** needs T-17.2.
+  (`KEEP-MIGRATION-007`) — retired (#198); the process-death obligation moved
+  to `KEEP-INITIALIZATION-004` and `KEEP-CRASH-081` to `-091`.
 
 ### F-18 Retention publication
 
@@ -948,15 +824,16 @@ and every namespace or capacity violation before writing anything.
   retention` and the `retention-recovery.md` crash-point table landed in
   #99, but the `KEEP-RETENTION-006` ledger row still reads "crash injection
   remains" (In progress in #19), and
-  `conformance/segment-store/v2/transitions.tsv` lists only rows 053 to
-  073.
+  `conformance/segment-store/v2/transitions.tsv` lists only the
+  initialization rows 081 to 091.
   - **Requirements:** real process death before, during, and after each
     of the 17 phases (51 coordinates); restart recovers and the forward
     retry reports the predicted outcome; full matrix green in debug and
     release.
-  - **Acceptance criteria:** 156-case combined matrix green in CI;
+  - **Acceptance criteria:** the combined matrix green in CI (194 cases on `main`
+    across seven sequences, of which retention is 51);
     `KEEP-RETENTION-006` crash-injection remainder closed.
-  - **Scope:** in — `xtask/src/durability_crash_matrix/`. Out — migration
+  - **Scope:** in — `xtask/src/durability_crash_matrix/`. Out — the retired conversion
     coordinates (T-17.3).
   - **User stories:** as T-17.3, for retention.
   - **Interface:** `cargo xtask durability-crash-matrix`.
@@ -1045,7 +922,7 @@ waits on readers because it deletes nothing.
     `recovery.md`.
   - **Test plan:** golden — none; edges — publication between the two
     collections, `reader.lock` missing (refuse; it is created by
-    migration), `reader.lock` replaced by a directory or symlink; known
+    initialization), `reader.lock` replaced by a directory or symlink; known
     failures — retry exhaustion; concurrency — two readers and one writer
     under `cfg(target_os = "linux")`; stress — a reader held across a full
     crash-matrix run.
@@ -1096,7 +973,10 @@ clocks, paths, environment, and caller identity out of the core.
 
 **Status:** Partial (#20, P1, M4). The report types and durable
 subject-specific depths (T-21.1; `KEEP-VERIFY-006`) are on `main`
-through #165 (#114). The permanent corruption ledgers (T-21.2) and durable
+through #165 (#114). The Worldline capability `keep.verification.precise-refusal/v1` is
+`required` on `main` through #361 for the four refusal classes (`Corrupt`,
+`Missing`, `Unsupported`, `Ambiguous`) over the Worldline store. The
+per-field corruption ledgers (T-21.2, #115) and durable
 receipts (T-21.3; `KEEP-VERIFY-007`) exist only on the archived #107
 branch. `SnapshotBinding` refuses as unsupported until its separate
 protocol exists. The most-cited open blocker: F-22,
@@ -1137,7 +1017,7 @@ quarantines, or rewrites physical state.
     `verify(store, policy)` returns a typed report with a subject list.
     MCP user — a "verify store" tool with a depth parameter returns a
     structured report the client can render. Agent — an agent decides
-    whether to retain, migrate, or escalate from the report's typed
+    whether to retain, recover, or escalate from the report's typed
     refusals, without parsing prose.
   - **Interface:** `verify_blob(view, BlobId, VerificationDepth)`,
     `verify_catalog(view, VerificationDepth)`,
@@ -1161,16 +1041,17 @@ quarantines, or rewrites physical state.
   - **Dependencies:** none for the reference store; F-19 for
     snapshot-bound depths.
 - [ ] T-21.2 Permanent corruption matrix over every durable structural
-  field — Planned on `main`, where the Worldline capability
-  `keep.verification.precise-refusal/v1` is still `declared-future`. The
-  following exists only on the archived #107 branch
+  field — Planned on `main`. The Worldline capability
+  `keep.verification.precise-refusal/v1` is `required` from #361 for its
+  four refusal classes over the Worldline store; this box stays open until
+  the per-field ledgers are asserted through reports (#115). The
+  per-field ledgers exist only on the archived #107 branch
   (`feature/roadmap-m4-tasks` at `57b6c37`; salvage tracked in the #107 salvage ledger):
   `conformance/segment-store/v1/mutations.tsv` (105 rows) and
   `v2/mutations.tsv` (150 rows) with exact first refusal, verification
   stage, and requirement per row; `tests/segment_store_mutations.rs`
   reproduces every row through the public decoders; `cargo xtask
-  conformance-check` admits the ledgers' shape; the Worldline capability
-  `keep.verification.precise-refusal/v1` is `required`. Depth is asserted
+  conformance-check` admits the ledgers' shape. Depth is asserted
   as the ledger stage (`framing`/`checksum` are `VerificationDepth::Framing`
   and `::Checksum`; `identity` and `binding` are content identity and
   cross-record contradiction) because no durable `VerificationReport`
@@ -1286,8 +1167,8 @@ disposition receipt exists. `BlobId`, `ChunkId`, and `LayoutId` never move.
   - **Requirements:** `gc.md` says the artifact kind, decision, and
     classification fields are "registered" enumerations but names no
     values; freezing them means adding rows to `definition.tsv`, which
-    changes the format-definition digest, the `FORMAT` marker bytes, the
-    migration receipt, and every version-2 fixture. Decide the values
+    changes the format-definition digest, the `FORMAT` marker bytes, and
+    every version-2 fixture. Decide the values
     (kinds: segment, catalog, root, manifest, head stage; decisions:
     finalize, retire; classifications: the recovery classes of
     `recovery.md`), regenerate the corpus through the oracle, and add the
@@ -1522,7 +1403,7 @@ and no hidden whole-blob allocation.
   `KEEP-RECONSTRUCT-009` and `-010` Implemented. The Worldline reopen and
   range assertions run against the durable backend in
   `tests/golden_file_worldline/durable_*.rs`, which publish the corpus
-  through production version-1 authority, migrate, and retain it; a durable
+  through direct initialization, and retain it; a durable
   writer (T-24.2) is not involved. The branch's
   `docs/architecture/durable-store/` page and `src/adapters/durable/tests.rs`
   are not on `main`. A `keep cat` adapter remains owed (F-42), and the
@@ -1802,7 +1683,7 @@ malformed sub-manifest topology, conflicting digest and OID pairs; one-way
 only; provenance and weaker-evidence posture.
 
 - [ ] T-27.1 ADR: import now, import later, or never.
-  - **Requirements:** the decision names concrete migration evidence;
+  - **Requirements:** the decision names concrete import evidence;
     native formats stay independent of Git OIDs, trees, refs, and process
     execution; imported bytes verify against both source evidence and the
     Keep destination identity; weak legacy evidence is represented
@@ -1814,7 +1695,7 @@ only; provenance and weaker-evidence posture.
     chosen), bidirectional sync, treating git-cas handles as Keep identity.
   - **User stories:** Human — a git-cas user learns whether their store can
     move to Keep and what evidence they lose. API user — none until the
-    importer exists. MCP user — none. Agent — an agent migrating a
+    importer exists. MCP user — none. Agent — an agent moving a
     workspace knows whether to plan an import or a re-ingest.
   - **Interface:** none.
   - **Contract schema:** none.
@@ -2201,7 +2082,7 @@ scratch segment, runs its tests against the projected view, and either
 commits to a successor generation with one atomic head replacement or
 discards the stage without touching the published store.
 
-A write-capable projection for copy and migration workflows that preserves
+A write-capable projection for copy and conversion workflows that preserves
 authenticated source identity, records mutation intents as first-class
 causal events, and replays safely on reopen: writes are append-only at the
 projection boundary unless an explicit transaction boundary is proven; no
@@ -2261,12 +2142,15 @@ check; a coverage threshold; a forbidden-terms check.
 
 **Status:** Partial. T-38.1 and T-38.2 are satisfied on `main` by #163
 (#130); #108 and #109 were opened for the gaps the README rows needed and
-have since been delivered by #138 and #164. T-38.3 is open: on `main`,
-`migration-inventory.md` still says verification-first migration storage
-"remains in progress" while `KEEP-MIGRATION-003` reads Implemented.
+were delivered by #138 and #164 (#138's recovery work was later retired by #198). T-38.3 is
+open for its retention half only; the other half cited a page that no longer
+exists. The task fields under the "Historical" heading below are quoted from
+done tasks.
 
 Several living pages lag `main`. None changes behaviour; each misleads a
 reader about ownership.
+
+#### Historical: completed tasks T-38.1 and T-38.2 (quoted original fields)
 
 - [x] T-38.1 Fix the README gap table (via #163). Original task fields:
   - **Requirements:** the rows "Restart recovery for retention publication
@@ -2296,12 +2180,13 @@ reader about ownership.
   - **Scope, stories, interface, schema:** as T-38.1.
   - **Test plan:** `cargo test --doc`. **Definition of done:** merged.
   - **Complexity:** S. **Documentation:** rustdoc. **Dependencies:** none.
+
+#### Open: T-38.3
+
 - [ ] T-38.3 Reconcile v2 pages with each other. Open on `main`: see the
   F-38 status; the retained-closure paragraph of `retention-publication.md`
   is now named as a gap in #125. Original task fields:
-  - **Requirements:** `migration-inventory.md` says verification-first
-    storage "remains in progress" while `KEEP-MIGRATION-003` says
-    Implemented; `retention-publication.md` describes v2 catalog
+  - **Requirements:** `retention-publication.md` describes v2 catalog
     publication proving retained closures but the ledger has no
     requirement row or evidence for it. Add the row and its test, or mark
     the paragraph as a gap.
@@ -2412,20 +2297,15 @@ plan or needs bounded plan streaming.
 ### F-41 Platform adapters beyond Linux ext4
 
 **Status:** In progress. `recovery.md` defers Windows "until an adapter and
-crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1,
-whose ledger row is still owed); the crash matrix does not simulate power loss.
+crash harness prove equivalent semantics"; macOS APFS is admitted (T-41.1); the crash matrix does not simulate power loss.
 
-- [ ] T-41.1 macOS APFS production admission — admission shipped in #216,
+- [x] T-41.1 macOS APFS production admission — admission shipped in #216,
   and the single-format store paths (#198) run on it: default and
   case-sensitive APFS admit, with evidence in the
   [platform adapter evidence record](docs/testing-evidence/filesystem-platform-adapters.md)
   and the `Native macOS storage` CI job, which runs the complete
-  process-death crash matrix natively. Still owed: no requirement ledger
-  names macOS. The original criterion asked for a macOS row under
-  `KEEP-RECOVERY-003`, which #198 retired; the
-  [retirement ledger](docs/formats/store/retired-identifiers.md) moves that
-  profile obligation to single-format admission, where no live row cites
-  macOS evidence yet.
+  process-death crash matrix natively. The ledger row is [`KEEP-PLATFORM-001`](docs/formats/store/requirements.md#platform-admission), which carries the platform obligation of `KEEP-RECOVERY-003` (retired by #198; see the
+  [retirement ledger](docs/formats/store/retired-identifiers.md)) and states what hosted macOS does not run.
   - **Requirements:** a platform profile that probes APFS for the same
     capabilities (atomic no-clobber link, atomic same-filesystem
     replacement, durable `fsync` semantics including `F_FULLFSYNC`,
@@ -2533,7 +2413,7 @@ nothing back.
     out to nothing; it links the crate. Agent — an agent uses the machine
     form.
   - **Interface:** `keep init`, `keep put`, `keep cat`, `keep verify`,
-    `keep retain`, `keep release`, `keep migrate`, `keep recover`,
+    `keep retain`, `keep release`, `keep recover`,
     `keep gc plan|execute`, `keep compact`, `keep dispose`, `keep mount`.
   - **Contract schema:** the canonical JSON output profile.
   - **Test plan:** golden transcripts; edges — every refusal variant has
@@ -2581,8 +2461,9 @@ are established".
 - [ ] T-43.1 Format compatibility policy.
   - **Requirements:** a written policy stating which formats are frozen
     (`keep.flat-chunks/v1`, `keep.segment-store/v1`, `/v2`, the profile
-    record), how a successor is introduced (new coordinate, one-way
-    migration, no downgrade), and what a reader of version N promises for
+    record), how a successor is introduced (new coordinate; a conversion
+    from an older version is a separate decision, as ADR-0010 retired the
+    version-1 conversion; no downgrade), and what a reader of version N promises for
     version N minus one.
   - **Acceptance criteria:** a cross-version compatibility test that opens
     every committed golden store with the current reader.
@@ -2592,7 +2473,7 @@ are established".
   - **Interface:** none. **Contract schema:** none.
   - **Test plan:** the compatibility test. **Definition of done:** merged.
   - **Complexity:** S. **Documentation:** `docs/formats/README.md` policy
-    section. **Dependencies:** F-17 complete.
+    section. **Dependencies:** none (F-17 is retired).
 - [ ] T-43.2 Public API surface review and `0.1.0`.
   - **Requirements:** the flat re-export list in `src/lib.rs` (over two
     hundred names) is reviewed for what a caller needs versus what the
@@ -2612,7 +2493,7 @@ are established".
   - **Interface:** none. **Contract schema:** none.
   - **Test plan:** API diff gate; doc tests. **Definition of done:** tag.
   - **Complexity:** M. **Documentation:** README, CHANGELOG, rustdoc.
-  - **Dependencies:** F-17, F-18, F-19, F-21, F-22, F-23, F-24 (a
+  - **Dependencies:** F-18, F-19, F-21, F-22, F-23, F-24 (a
     `0.1.0` without a durable write path is not worth promising).
 
 ### F-44 Multi-writer, replication, and remote tiers
@@ -2641,16 +2522,16 @@ tests, model-based tests against a boring reference, golden corpora,
 fuzzing, and process-death injection. None of it is a proof over all
 interleavings.
 
-The publication, migration, retention, reader-fence, and GC protocols are
+The publication, initialization, retention, reader-fence, and GC protocols are
 each a small state machine with explicit phases, named crash points, and a
 recovery classifier. That is exactly the shape a model checker handles.
 The Rust codecs and planners are pure functions over bounded byte arrays,
 which is the shape a bounded model checker handles.
 
-- [ ] T-45.1 TLA+ model of publication, migration, and retention.
+- [ ] T-45.1 TLA+ model of publication, initialization, and retention.
   - **Requirements:** one PlusCal or TLA+ specification per protocol
-    (catalog publication `KEEP-CRASH-001` to `-035`, migration `-053` to
-    `-073`, retention publication `-036` to `-052`, then GC once F-22
+    (catalog publication `KEEP-CRASH-001` to `-030`, initialization `-081` to
+    `-091`, retention publication `-036` to `-052`, then GC once F-22
     lands) with a crash action enabled at every phase boundary and a
     recovery action that models the classifier; safety properties: one
     verified head always selects one complete catalog; no live segment is
@@ -2661,7 +2542,7 @@ which is the shape a bounded model checker handles.
     phases, writers (one), readers (at least two), and crash points.
   - **Acceptance criteria:** TLC reports no counterexample for each
     property; the phase order in the spec is generated from or checked
-    against `CatalogPublicationPhase::ALL`, `StoreMigrationPhase::ALL`, and
+    against `CatalogPublicationPhase::ALL`, `StoreInitializationPhase::ALL`, and
     `RetentionPublicationPhase::ALL` so the model cannot drift from the
     code; a deliberately reordered phase produces a counterexample.
   - **Scope:** in — `formal/` directory, an xtask command that runs TLC in
@@ -2884,7 +2765,7 @@ manifest entry, and the head.
     anchor each refuse with a typed value; the closure verifier still
     admits the new root bytes.
   - **Scope:** in — the successor specification, the new anchor-set digest,
-    proof record, verifier, migration from the flat digest. Out — proving
+    proof record, verifier, conversion from the flat digest. Out — proving
     anything about application meaning; proving bytes exist on disk (the
     proof says "retained under this generation", exactly what the head
     says).

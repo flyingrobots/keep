@@ -4,36 +4,41 @@ use super::super::tool_install::admit;
 use super::super::{CI_PATH, DocumentationError};
 
 mod action_pins_and_tool_inputs;
+mod b3sum_release_install;
 mod install_steps;
 mod job_shape;
 mod reviewed_job_keys;
 
 const COMMITTED_WORKFLOW: &str = include_str!("../../../../.github/workflows/ci.yml");
 const CHECKOUT_ACTION: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-const INSTALL_ACTION: &str = "taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e";
+const INSTALL_ACTION: &str = "taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f";
 const DRIFTED_INSTALL_ACTION: &str =
     "taiki-e/install-action@0123456789abcdef0123456789abcdef01234567";
-const VECTOR_TOOL: &str = "          tool: b3sum@1.8.5\n";
+const B3SUM_URL: &str =
+    "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin";
+const B3SUM_DIGEST: &str = "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4";
 const POLICY_TOOLS: &str = "          tool: cargo-deny@0.18.9,cargo-audit@0.22.0\n";
 const RUNNER: &str = "    runs-on: ubuntu-latest\n";
 const STRACE_STEP_NAME: &str = "      - name: Install Linux syscall observation tool\n";
 const POLICY_INSTALL_STEP: &str = concat!(
     "      - name: Install dependency policy tools\n",
-    "        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10\n",
+    "        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18\n",
     "        with:\n",
     "          tool: cargo-deny@0.18.9,cargo-audit@0.22.0\n",
 );
 const QUALITY_INSTALL_STEP: &str = concat!(
     "      - name: Install independent vector tool\n",
-    "        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10\n",
-    "        with:\n",
-    "          tool: b3sum@1.8.5\n",
+    "        run: |\n",
+    "          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output \"$RUNNER_TEMP/b3sum\" \"https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin\"\n",
+    "          echo \"f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum\" | sha256sum --check --strict\n",
+    "          sudo install --mode 0755 \"$RUNNER_TEMP/b3sum\" /usr/local/bin/b3sum\n",
+    "          b3sum --version\n",
 );
 
 // Oracle: the fixture restates the reviewed install steps of the committed CI
 // workflow; `committed_workflow_satisfies_the_tool_install_contract` binds the
 // contract to the committed file itself.
-const WORKFLOW: &str = r"name: CI
+const WORKFLOW: &str = r#"name: CI
 jobs:
   quality:
     name: Rust quality gates
@@ -51,9 +56,11 @@ jobs:
           sudo apt-get install --yes strace
           strace --version
       - name: Install independent vector tool
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
-        with:
-          tool: b3sum@1.8.5
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/b3sum" "https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.5/b3sum_linux_x64_bin"
+          echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
+          sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
+          b3sum --version
       - name: Test debug profile
         run: cargo test --workspace --all-features --locked
   dependency-policy:
@@ -67,12 +74,12 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Install dependency policy tools
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-deny@0.18.9,cargo-audit@0.22.0
       - name: Check dependency policy
-        run: cargo deny check
-";
+        run: cargo deny --workspace check
+"#;
 
 /// Splits the fixture into its quality and dependency-policy sections.
 fn job_sections() -> (&'static str, &'static str) {

@@ -65,6 +65,16 @@ case is not evidence.
 
 <!-- markdownlint-enable MD013 -->
 
+## Platform admission
+
+<!-- markdownlint-disable MD013 -->
+
+| ID | Requirement | Evidence | Status |
+| --- | --- | --- | --- |
+| `KEEP-PLATFORM-001` | On macOS, the filesystem adapter admits a root only on default or case-sensitive APFS, accepts a protocol name only by its exact stored spelling, and refuses another filesystem or a read-only volume; the process-death crash matrix reaches documented states on both APFS variants | Hosted job `Native macOS storage` (`macos` in `.github/workflows/ci.yml`, `macos-15`). Admission and spelling: `cargo test --all-features --locked` on default APFS (debug, and again with `--release`) and, with `KEEP_TEST_EXPECT_APFS_VARIANT=case-sensitive`, on a case-sensitive APFS image (debug only). The laws are the `darwin_filesystem_tests` laws `a_foreign_spelling_never_answers_for_a_protocol_name`, `a_non_ascii_fold_never_answers_for_a_protocol_name`, `mutation_through_a_foreign_spelling_leaves_the_entry_unchanged`, `the_format_marker_lookup_never_accepts_a_foreign_spelling`, `a_protocol_directory_lookup_never_accepts_a_foreign_spelling`, `filesystems_other_than_apfs_are_refused` and `read_only_apfs_volumes_are_refused`; the public `initialization_refuses_devfs_at_platform_admission` in `tests/single_format`; `tests/darwin_store_spelling.rs`; `tests/darwin_fifo_refusal.rs`; and `a_respelled_format_marker_refuses_with_the_exact_name_it_expected` in `tests/refusal_payload/entry_spelling_laws.rs` (run by the `refusal_payload` test target). Volume reattachment: `a_reattached_volume_reopens_its_store` in `tests/darwin_volume_reattach.rs`, run by its own step on the case-sensitive image only. Crash matrix: `cargo run --package xtask -- durability-crash-matrix` (the full matrix) on default APFS in debug and optimized builds and on case-sensitive APFS in a debug build. Evidence record: [platform adapter evidence](../../testing-evidence/filesystem-platform-adapters.md) | Implemented (#216, #198); process death only. Not run on hosted macOS: `xtask` tests ([#339](https://github.com/flyingrobots/keep/issues/339)), release-profile tests on case-sensitive APFS, the reattachment law on default APFS, and any power-loss experiment. Linux only: tmpfs refusal, non-UTF-8 names, FIFOs beyond `HEAD`. Not measured: `F_FULLFSYNC` reaching hardware, network volumes, a read-only APFS volume at the public boundary. Carries the platform obligation of retired `KEEP-RECOVERY-003` ([retirement ledger](retired-identifiers.md)) |
+
+<!-- markdownlint-enable MD013 -->
+
 ## Retired identifiers
 
 The `KEEP-MIGRATION-001` to `-008` requirements and the `KEEP-CRASH-053` to

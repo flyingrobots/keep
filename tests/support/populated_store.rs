@@ -186,6 +186,21 @@ pub(super) fn publish_first(
     publish_first_catalog(root, publisher, records)
 }
 
+/// Initializes a store at `root` whose first catalog holds exactly `records`.
+///
+/// The records are appended in the given order and need not describe complete
+/// or truthful blobs; laws use this to build correctly framed contradictions.
+/// Writer authority is released before this returns.
+pub(super) fn create_from_records(
+    root: &Path,
+    admission: StoreAdmission,
+    records: Vec<AdmittedSegmentRecord<'_>>,
+) -> TestResult<CreatedStore> {
+    let mut publisher = FilesystemCatalogPublisher::open((admission.initialize)(root)?, policy()?)?;
+    let catalog = publish_first_catalog(root, &mut publisher, records)?;
+    Ok(CreatedStore { catalog })
+}
+
 /// Every selected chunk record, deduplicated across blobs, then each new layout.
 pub(super) fn select_records<'content>(
     blobs: impl IntoIterator<Item = (&'content [u8], &'content Identified)>,
