@@ -43,17 +43,26 @@ pub(super) fn wait_for_ready(
     child: &mut Child,
     deadline: Instant,
 ) -> Result<UnixStream, DurabilityCrashMatrixError> {
+    wait_for_ready_with(listener, child, || idle_until(deadline))
+}
+
+/// Runs the handshake, calling `idle` whenever the next attempt would block.
+///
+/// `idle` returns an error to end the wait; [`wait_for_ready`] passes one
+/// that admits the deadline and yields.
+fn wait_for_ready_with(
+    listener: &UnixListener,
+    child: &mut Child,
+    mut idle: impl FnMut() -> Result<(), DurabilityCrashMatrixError>,
+) -> Result<UnixStream, DurabilityCrashMatrixError> {
     loop {
         let exited = child_exited(child)?;
         match listener.accept() {
-            Ok((stream, _address)) => return read_ready(stream, child, deadline),
+            Ok((stream, _address)) => return read_ready(stream, child, idle),
             Err(source) if source.kind() == io::ErrorKind::WouldBlock && exited => {
                 return Err(DurabilityCrashMatrixError::ChildExitedEarly);
             }
-            Err(source) if source.kind() == io::ErrorKind::WouldBlock => {
-                admit_deadline(deadline)?;
-                std::thread::yield_now();
-            }
+            Err(source) if source.kind() == io::ErrorKind::WouldBlock => idle()?,
             Err(source) => {
                 return Err(DurabilityCrashMatrixError::io(
                     "accept crash-child readiness",
@@ -67,7 +76,7 @@ pub(super) fn wait_for_ready(
 fn read_ready(
     mut stream: UnixStream,
     child: &mut Child,
-    deadline: Instant,
+    mut idle: impl FnMut() -> Result<(), DurabilityCrashMatrixError>,
 ) -> Result<UnixStream, DurabilityCrashMatrixError> {
     stream
         .set_nonblocking(true)
@@ -85,10 +94,7 @@ fn read_ready(
             Err(source) if source.kind() == io::ErrorKind::WouldBlock && exited => {
                 return Err(DurabilityCrashMatrixError::ChildExitedEarly);
             }
-            Err(source) if source.kind() == io::ErrorKind::WouldBlock => {
-                admit_deadline(deadline)?;
-                std::thread::yield_now();
-            }
+            Err(source) if source.kind() == io::ErrorKind::WouldBlock => idle()?,
             Err(source) => {
                 return Err(DurabilityCrashMatrixError::io(
                     "read crash-child readiness",
@@ -119,10 +125,16 @@ fn child_exited(child: &mut Child) -> Result<bool, DurabilityCrashMatrixError> {
         .map_err(|source| DurabilityCrashMatrixError::io("poll crash child", source))
 }
 
-fn admit_deadline(deadline: Instant) -> Result<(), DurabilityCrashMatrixError> {
+/// Refuses at the deadline; otherwise yields before the next attempt.
+fn idle_until(deadline: Instant) -> Result<(), DurabilityCrashMatrixError> {
     if Instant::now() >= deadline {
         Err(DurabilityCrashMatrixError::Timeout { duration: DEADLINE })
     } else {
+        std::thread::yield_now();
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "readiness/tests.rs"]
+mod tests;
