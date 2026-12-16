@@ -165,13 +165,15 @@ One test thread is deliberate. With the default parallel harness, four laws each
 
 Locally, at `42856989` on 2026-12-16, on an Apple M1 Pro (macOS 26.7.3, `rustc 1.96.0`, release, one test thread), three consecutive runs of the lane command took 38.80, 35.07 and 34.95 s wall time, with a maximum resident set of 1,407,549,440, 1,489,387,520 and 1,347,944,448 bytes (`/usr/bin/time -l`).
 
-The first three hosted runs, at `42856989` on `ubuntu-latest`:
+The first three hosted runs on `ubuntu-latest`, from the job logs (GNU `time` for the lane step; step and job timestamps from the Actions API):
 
-| Run | Lane step wall time | CPU time (user + system) | Maximum resident set | Release build step | Whole job |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| [49842524842](https://github.com/flyingrobots/keep/actions/runs/49842524842/job/153579703999) | 24.77 s | 22.97 + 1.77 s | 790,612 KiB | 16 s | 52 s |
-| RUN2 | | | | | |
-| RUN3 | | | | | |
+| Run | Commit | Lane step wall time | CPU time (user + system) | Maximum resident set | Release build step | Whole job |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [49842524842](https://github.com/flyingrobots/keep/actions/runs/49842524842/job/153579703999) | `42856989` | 24.77 s | 22.97 + 1.77 s | 790,612 KiB | 16 s | 52 s |
+| [49849904453](https://github.com/flyingrobots/keep/actions/runs/49849904453/job/153606016559) | `da145fe3` | 21.71 s | 20.15 + 1.51 s | 790,560 KiB | 12 s | 47 s |
+| [49849904453, attempt 2](https://github.com/flyingrobots/keep/actions/runs/49849904453/job/153622457510) | `da145fe3` | 22.11 s | 20.50 + 1.57 s | 790,692 KiB | 15 s | 50 s |
+
+Across the three runs the lane step took 21.71 to 24.77 s and peaked at 790,560 to 790,692 KiB (about 772 MiB); the whole job took 47 to 52 s. The peak barely moves because one thread runs the laws in a fixed order on fixed inputs. In the same runs, adding the lane's release execution to the `Rust quality gates` job's all-features release step did not lengthen that job beyond its run-to-run variation (9 min 43 s on this branch, 13 min 6 s on the `main` run just before it).
 
 **Headroom.** The lane step deadline is more than ten times the slowest hosted run, and the job deadline is more than twenty times the slowest whole job, so either one stops a hang, not a slow runner. The 2 GiB memory limit is about two and a half times the hosted peak and leaves the 16 GB hosted runner with ample room. When a law joins the lane, its pull request records the lane's new wall time and peak in this table; a figure past a limit changes the limit here, with the measurement, in the same pull request.
 
