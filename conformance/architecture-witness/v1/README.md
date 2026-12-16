@@ -46,8 +46,8 @@ one LF.
 
 | Policy | Preimage bytes | Digest |
 | --- | --- | --- |
-| `main-policy` | 195 | `8d3346da7302e2bd936e4107727b9605a1b1f860bc85adae813ec5a6ab35267f` |
-| `exception-policy` | 343 | `40751a50143d65bd7c29a85d10f1307e4bc1eb055412f9b7bf165030fbb56c58` |
+| `main-policy` | 211 | `95bc7e866cf89b8ead3a9828893b913d454ff8f6b205c37a144cea80b154d4ec` |
+| `exception-policy` | 359 | `e3826e43149adf6450fa4a0d1770c97d216d687531c219021a280c416148da24` |
 
 ## What the witnesses share
 

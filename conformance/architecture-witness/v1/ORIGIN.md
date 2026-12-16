@@ -18,8 +18,7 @@
 
 ## Revisions
 
-The corpus was built three times on 2026-12-05, before any witness was
-emitted.
+The corpus was built three times on 2026-12-05 and a fourth time on 2026-12-15, before any witness was emitted.
 
 1. The first build had a policy preimage without the crate root file and
    register entries of three fields (file, name and an issue number as
@@ -33,7 +32,9 @@ emitted.
 3. The preimage's integers were little-endian in the first two builds. They
    were made big-endian, as Keep's other identity preimages are. Both
    preimages and digests and the four witnesses, which carry a digest, were
-   rebuilt by the procedure below. The digests are those in the README.
+   rebuilt by the procedure below. Its digests were `8d3346da…` and
+   `40751a50…`.
+4. On 2026-12-15, review found that the preimage left out two limits that refuse input: the use-tree group depth (`GROUP_DEPTH_LIMIT`, 16, in `import_direction/use_tree.rs`) and the inline module depth (`INLINE_MODULE_DEPTH_LIMIT`, 16, in `import_direction/module_source.rs`). They were added as fields 15 and 16. Both preimages were rebuilt by the procedure below, now 211 and 359 bytes; the first 195 and 343 bytes of each are byte-for-byte the third build's files, which the shell procedure reproduced before the two new fields were appended. The digests became `95bc7e86…` for `main` and `e3826e43…` for the exception policy, and the four witnesses were brought to them as described under [Witnesses](#witnesses).
 
 Each time the fixtures were committed before the code that must reproduce
 them, and the laws that compare the two failed first.
@@ -59,9 +60,38 @@ of the specification's preimage table:
    `store`, which is ascending byte order, after a count of three;
 6. the ceiling and the register count, then for the exception policy the one
    entry's file, name, owner, retirement issue and decision record;
-7. the five bounds: 1048576, 2000, 16, 1000 and 4096.
+7. the seven bounds, each a `u64`: source bytes 1048576, module loads 2000, resolution depth 16, resolution lookups 1000, expanded segments 4096, use-tree group depth 16 and inline module depth 16.
 
-The main preimage is 195 bytes and the exception preimage 343.
+The main preimage is 211 bytes and the exception preimage 359.
+
+The fourth build ran exactly this procedure, saved as a throwaway POSIX `sh` script outside the repository and run as `sh preimage.sh main > main-policy.preimage.hex` and `sh preimage.sh exception > exception-policy.preimage.hex`:
+
+```sh
+set -eu
+text() { printf '%08x' "$(printf '%s' "$1" | wc -c)"; printf '%s' "$1" | xxd -p | tr -d '\n'; }
+u32() { printf '%08x' "$1"; }
+u64() { printf '%016x' "$1"; }
+{
+  printf 'keep.architecture.policy/v1' | xxd -p | tr -d '\n'; printf '00'
+  text 'keep.import-direction.resolver'
+  u32 1
+  text 'src/'
+  text 'src/lib.rs'
+  text 'adapters'
+  u32 3; text 'authenticated_read'; text 'pipeline'; text 'store'
+  if [ "$1" = exception ]; then
+    u32 1; u32 1
+    text 'src/store/reference_port_tests.rs'; text 'ReferenceStore'; text 'flyingrobots'
+    text 'flyingrobots/keep#255'; text 'docs/adr/0004-hexagonal-boundary-architecture.md'
+  else
+    u32 0; u32 0
+  fi
+  u64 1048576; u64 2000; u64 16; u64 1000; u64 4096; u64 16; u64 16
+  printf '\n'
+}
+```
+
+Before committing, each new file's first 390 and 686 hexadecimal digits were compared with `diff` against the third build's committed files and were identical.
 
 ### Policy digests
 
@@ -98,6 +128,8 @@ passes through unchanged: the checker version is the 19 characters
 The two names U+FF5E and U+1F600 were typed as characters and placed in
 UTF-8 byte order by hand, U+FF5E (`EF BD 9E`) before U+1F600
 (`F0 9F 98 80`).
+
+In the fourth build only the `policy_digest` value changed, so the witnesses were not retyped. In each committed witness the third build's 64-digit digest was replaced with the fourth build's `b3sum` output by `LC_ALL=C sed "s/<old>/<new>/"`, and the result was cut back to the file's original length with `head -c` so that no final newline was added. Each file kept its length (2,759, 2,864, 2,960 and 592 bytes), held the new digest exactly once, and was still reproduced byte for byte by `jq -cjS .`.
 
 ## Review controls
 
