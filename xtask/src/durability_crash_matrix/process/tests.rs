@@ -12,11 +12,17 @@ use std::process::{Command, Stdio};
 
 use rustix::process::Signal;
 
-use super::{await_readiness, listener, spawn, start_capture};
+use super::{await_readiness, collection_failure, listener, spawn, start_capture};
 use crate::durability_crash_matrix::DurabilityCrashMatrixError;
 use crate::durability_crash_matrix::child_diagnostic::{ChildDiagnostic, RETAINED_BYTES};
 use crate::durability_crash_matrix::child_exit::ChildExit;
 use crate::test_directory::TestDirectory;
+
+/// A short, fixed parent for the readiness socket.
+///
+/// A Unix socket path is limited to about 104 bytes, so the socket is not
+/// placed under `TMPDIR`, whose length the host chooses.
+const SOCKET_ROOT: &str = "/tmp";
 
 /// More than any platform's pipe capacity, so an undrained pipe would block.
 const FLOOD_BYTES: &str = "1048576";
@@ -37,7 +43,7 @@ fn shell(script: &str) -> Command {
 fn readiness_refusal(
     command_for: impl FnOnce(&Path) -> Result<Command, io::Error>,
 ) -> Result<DurabilityCrashMatrixError, Box<dyn Error>> {
-    let directory = TestDirectory::create("crash-readiness-law")?;
+    let directory = TestDirectory::create_in(Path::new(SOCKET_ROOT), "crash-readiness-law")?;
     let socket = directory.path().join("ready.sock");
     let listener = listener(&socket)?;
     let command = command_for(&socket)?;
@@ -214,12 +220,14 @@ fn an_oversized_stderr_is_drained_while_the_child_runs_and_retained_only_as_a_bo
 }
 
 /// A capture that cannot start still terminates and reaps the child, and the
-/// refusal keeps both the capture error and the child's observed exit.
+/// refusal keeps both the capture error and the child's observed exit. The
+/// child blocks on standard input that the parent's `Child` holds, so only
+/// the parent's kill ends it.
 #[test]
 fn a_capture_that_cannot_start_reports_its_error_and_the_reaped_child() -> Result<(), Box<dyn Error>>
 {
-    let mut command = shell("exit 0");
-    command.stderr(Stdio::null());
+    let mut command = shell("read -r line");
+    command.stderr(Stdio::null()).stdin(Stdio::piped());
     let (mut child, group) = spawn(command)?;
     let error = start_capture(group, &mut child)
         .err()
@@ -231,8 +239,43 @@ fn a_capture_that_cannot_start_reports_its_error_and_the_reaped_child() -> Resul
         "{rendered}"
     );
     assert!(
-        rendered.contains("the child exited with code 0"),
+        rendered.contains("the child was terminated by signal 9"),
         "{rendered}"
     );
+    assert!(
+        matches!(
+            &error,
+            DurabilityCrashMatrixError::StderrCaptureNotStarted {
+                exit: ChildExit::Signaled { signal },
+                ..
+            } if *signal == Signal::KILL.as_raw()
+        ),
+        "{error}"
+    );
+    let capture_failure = error
+        .source()
+        .and_then(|source| source.downcast_ref::<io::Error>());
+    assert!(
+        matches!(capture_failure, Some(source)
+            if source.to_string() == "crash-child standard error was not piped"),
+        "{error}"
+    );
     Ok(())
+}
+
+#[test]
+fn a_standard_error_collection_failure_stays_in_the_source_chain() {
+    let failure = collection_failure(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "synthetic reader failure",
+    ));
+
+    let root: &dyn Error = &failure;
+    let reader_failure = std::iter::successors(Some(root), |&error| error.source())
+        .find_map(|error| error.downcast_ref::<io::Error>());
+    assert!(
+        matches!(reader_failure, Some(source) if source.kind() == io::ErrorKind::TimedOut
+            && source.to_string() == "synthetic reader failure"),
+        "{failure}"
+    );
 }

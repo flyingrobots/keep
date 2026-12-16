@@ -39,7 +39,7 @@ pub(crate) enum DurabilityCrashMatrixError {
     ChildNotReady {
         readiness: Box<Self>,
         exit: ChildExit,
-        diagnostic: Result<ChildDiagnostic, io::Error>,
+        diagnostic: Result<ChildDiagnostic, Box<Self>>,
     },
     ChildSurvivedTermination {
         code: Option<i32>,
@@ -99,6 +99,10 @@ pub(crate) enum DurabilityCrashMatrixError {
         expected: u64,
         observed: u64,
     },
+    StderrCaptureNotStarted {
+        source: io::Error,
+        exit: ChildExit,
+    },
     Timeout {
         duration: Duration,
     },
@@ -156,7 +160,7 @@ impl Error for DurabilityCrashMatrixError {
             Self::ChildNotReady { readiness, .. } => Some(readiness.as_ref()),
             Self::Fixture { source, .. } => Some(source),
             Self::InvalidCase(error) => Some(error),
-            Self::Io { source, .. } => Some(source),
+            Self::Io { source, .. } | Self::StderrCaptureNotStarted { source, .. } => Some(source),
             Self::Verification { source, .. } => Some(source.as_ref()),
             Self::ArtifactBytesMismatch { .. }
             | Self::ArtifactClassificationMismatch { .. }

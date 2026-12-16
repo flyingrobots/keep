@@ -26,6 +26,7 @@ impl fmt::Display for DurabilityCrashMatrixError {
             | Self::ChildNotReady { .. }
             | Self::ChildSurvivedTermination { .. }
             | Self::InvalidReadinessSignal { .. }
+            | Self::StderrCaptureNotStarted { .. }
             | Self::Timeout { .. } => format_process(self, formatter),
             Self::Fixture { .. }
             | Self::FixtureLength { .. }
@@ -156,6 +157,10 @@ fn format_process(
                 Err(source) => write!(formatter, "its standard error is unavailable: {source}"),
             }
         }
+        DurabilityCrashMatrixError::StderrCaptureNotStarted { source, exit } => write!(
+            formatter,
+            "cannot capture crash-child standard error: {source}; {exit}"
+        ),
         DurabilityCrashMatrixError::ChildSurvivedTermination { code } => write!(
             formatter,
             "crash child survived termination with code {code:?}"

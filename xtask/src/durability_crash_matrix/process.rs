@@ -76,6 +76,10 @@ fn child_command(
 /// the deadline, and the refusal carries the readiness error, the child's exit
 /// status or signal, and the bounded tail of that stream. A child that becomes
 /// ready and is killed reports nothing.
+///
+/// Collection waits at most the capture's grace period for the pipe to close.
+/// A process outside the group that still holds the child's standard error
+/// therefore fails even a ready run, rather than leaving its output unread.
 fn await_readiness(
     listener: &UnixListener,
     mut command: Command,
@@ -90,13 +94,13 @@ fn await_readiness(
     }
     let status = terminate(group, &mut child);
     // Every member of the group is dead, so the pipe's write ends are closed.
-    let diagnostic = capture.collect();
+    let diagnostic = capture
+        .collect()
+        .map_err(|source| Box::new(collection_failure(source)));
     match readiness {
         Ok(_readiness_stream) => {
             admit_killed(status?)?;
-            diagnostic.map(drop).map_err(|source| {
-                DurabilityCrashMatrixError::io("collect crash-child standard error", source)
-            })
+            diagnostic.map(drop).map_err(|source| *source)
         }
         Err(readiness) => Err(DurabilityCrashMatrixError::ChildNotReady {
             readiness: Box::new(readiness),
@@ -106,6 +110,15 @@ fn await_readiness(
     }
 }
 
+/// Wraps a standard-error collection failure, keeping it as the error source.
+const fn collection_failure(source: std::io::Error) -> DurabilityCrashMatrixError {
+    DurabilityCrashMatrixError::io("collect crash-child standard error", source)
+}
+
+/// Starts the standard-error capture, or terminates and reaps the child.
+///
+/// A refusal keeps the capture error as its source and the child's observed
+/// exit, or the termination failure inside [`ChildExit::Unobserved`].
 fn start_capture(
     group: ProcessGroup,
     child: &mut Child,
@@ -115,11 +128,12 @@ fn start_capture(
         .take()
         .ok_or_else(|| std::io::Error::other("crash-child standard error was not piped"))
         .and_then(StderrCapture::start);
-    started.or_else(|source| {
-        let refusal = DurabilityCrashMatrixError::io("capture crash-child standard error", source);
-        terminate(group, child)?;
-        Err(refusal)
-    })
+    started.map_err(
+        |source| DurabilityCrashMatrixError::StderrCaptureNotStarted {
+            source,
+            exit: ChildExit::from_wait(terminate(group, child)),
+        },
+    )
 }
 
 /// Spawns the child, then drops the command.
