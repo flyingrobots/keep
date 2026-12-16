@@ -8,6 +8,8 @@ after its public API and format compatibility policies are established.
 
 ## [Unreleased]
 
+- Read capability evidence outside block comments. The capability-evidence check accepted a law whose `mod` or `#[path]` declaration, or whose `#[test]` function, sat inside a `/* ... */` comment, so a required capability kept evidence after its law stopped compiling. Both scanners now read a view of the file with block comments blanked: comments nest, newlines are kept, and `/*` inside a `//` comment, a string or a character literal opens nothing (#361, review of #418).
+
 - Say "numbered ADR with a descriptive slug" wherever the contribution guide, the pull request template and the documentation standards said "slugged ADR". The filename rule in `docs/adr/README.md` already required `NNNN-descriptive-slug.md`; the older wording could be read as permitting a slug with no number. Wording only.
 
 - Move `blake3` from 1.8.7 to 1.8.9 in both the workspace and `fuzz` lockfiles (#387). Identity output is unchanged: the committed vectors and the independent `b3sum` cross-check are the evidence. The move brings in `constant_time_eq` 0.6.2, which compares `blake3::Hash` values with its own inline assembly on x86, x86_64 and aarch64, and adds `rustversion` 1.0.23 as a build dependency. The renamed [BLAKE3 1.8.9 dependency admission](docs/dependencies/blake3-1.8.9.md) reviews both.

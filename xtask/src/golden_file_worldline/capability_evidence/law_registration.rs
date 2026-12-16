@@ -8,7 +8,8 @@
 //!
 //! The walk reads declarations as text. It follows `#[path = "..."]` and plain
 //! `mod name;` declarations with Rust's file-resolution rules, ignores inline
-//! `mod name { ... }` blocks and commented-out lines, and does not evaluate
+//! `mod name { ... }` blocks, `//` commented-out lines and text inside block
+//! comments, and does not evaluate
 //! `#[cfg(...)]`: a module gated off on every platform still counts as
 //! registered. It reads at most [`MAX_VISITED_FILES`] files of at most
 //! [`MAX_SOURCE_BYTES`] each, through the corpus's no-follow opens.
@@ -18,6 +19,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::super::corpus_protocol::MAX_SOURCE_BYTES;
 use super::super::{Corpus, GoldenError};
+use super::block_comments::without_block_comments;
 
 const MAX_VISITED_FILES: usize = 1024;
 
@@ -68,7 +70,8 @@ pub(super) fn is_registered(
         let Some(text) = read_module(repository, &file)? else {
             continue;
         };
-        pending.extend(children(&file, ownership, &text));
+        let code = without_block_comments(&text);
+        pending.extend(children(&file, ownership, &code));
     }
     Ok(false)
 }
