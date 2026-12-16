@@ -316,6 +316,10 @@ Two facts about the core side:
 
 Each item below could not be assigned to exactly one row.
 
+Assigned after this investigation:
+[ADR-0013](../adr/0013-canonical-layout-format-layer.md#the-format-layer-is-a-private-submodule-of-the-core-layout-module)
+assigns all five. The items below stand as written on 2026-12-05.
+
 1. **The decoder.** `layout_header_decoder.rs`, `layout_record_framing.rs`,
    `layout_record_decoder.rs` and `layout_decode_error.rs` with its display
    module read canonical bytes back into an `AdmittedLayout`. They do no I/O,
@@ -518,7 +522,7 @@ Each finding names the card that owns it.
 | The four record entry points decode, re-encode and hash the caller's bytes | #287 |
 | The derivation needs the whole encoder and `BlobId::encode_binary` | #286 |
 | Unclear item 1: the decoder's row | #286 |
-| Unclear item 2: `FORMAT_VERSION` hashed as the envelope version | #300 |
+| Unclear item 2: `FORMAT_VERSION` hashed as the envelope version (see [the finding](layout-identity-preimage-version.md)) | #300 |
 | Unclear item 3: whether the implementation returns the record | #286 |
 | Unclear item 4: the coordinate codecs' row | #286 |
 | Unclear item 5: whole-record materialization and its failure type | #286, #290 |

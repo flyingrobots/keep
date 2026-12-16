@@ -3,8 +3,9 @@
 //! The content-store port, the pipeline and the shared read core must not
 //! name an adapter-owned item: neither a `crate::adapters` path nor any other
 //! name that resolves into that module, such as a crate-root re-export, a
-//! rename, a glob or a `super::` path. The reference store in `src/reference`
-//! is an adapter and is not governed.
+//! rename, a glob or a `super::` path. The reference store is one of those
+//! adapters: it lives in `src/adapters/reference`, so a governed module that
+//! names one of its items is refused like any other.
 //!
 //! The law is a tripwire, not a proof. I land it to catch an inward
 //! dependency that a contributor writes by accident: a plain, renamed,

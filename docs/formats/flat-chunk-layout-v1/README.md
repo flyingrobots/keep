@@ -64,6 +64,16 @@ The first integer is the layout identity-envelope version. The second is the
 layout codec. This is the envelope accepted by ADR-0002. The plan length is
 checked before hashing and cannot exceed `MAX_LAYOUT_RECORD_LENGTH`.
 
+The identity-envelope version is the `identity_version` field of the binary
+coordinate and the `v1` token of the text coordinate; it is not the record's
+`format_version`. It changes only when the preimage construction or the
+identity hash changes. The record's `format_version` reaches the digest only
+through `P`: the header field at offset 16 and the record checksum preimage.
+Codec `1` fixes `format_version` at `1`, so a different record format
+requires a new layout codec and new `LayoutId` values by migration.
+[ADR-0013](../../adr/0013-canonical-layout-format-layer.md) records the
+decision.
+
 Identity-envelope version 1 fixes BLAKE3-256. The `blake3-256` text token is
 an exact coordinate component, not algorithm negotiation. A different layout
 identity hash requires a new identity-envelope version.

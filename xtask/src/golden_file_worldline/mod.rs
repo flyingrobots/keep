@@ -3,6 +3,7 @@
 mod b3sum_oracle;
 mod canonical_value;
 mod capability_contract;
+mod capability_evidence;
 mod corpus_protocol;
 mod digest_port;
 mod error;
@@ -27,5 +28,6 @@ pub(super) fn check(repository_root: &Path) -> Result<(), GoldenError> {
     mutation_oracle::check(&corpus, &fixtures, &oracle)?;
     scenario_oracle::check_steps(&corpus, &fixtures)?;
     capability_contract::check(&corpus)?;
+    capability_evidence::check(&corpus, &Corpus::open(repository_root.to_path_buf())?)?;
     Ok(())
 }

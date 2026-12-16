@@ -31,10 +31,10 @@ used. No performance or full-workspace test claim is made.
 The source checker also owns the import-direction law for the hexagonal
 boundary in ADR-0004: `src/store`, `src/pipeline` and
 `src/authenticated_read` must not name an item owned by `src/adapters`.
-The reference store in `src/reference` is an adapter (ruling on #255), so
-the law does not govern it, although it does not yet sit under
-`src/adapters`. Until it moves there (#289), a governed module can name a
-reference-store item without a refusal.
+The reference store is an adapter (ruling on #255) and lives in
+`src/adapters/reference` (#289), so the law does not govern it and refuses a
+governed module that names one of its items. "Adapter" has one meaning in
+the law: an item under `src/adapters`.
 `import_direction.rs` owns the law and its governed-module list.
 
 The law is a tripwire, not a proof. I land it to catch an inward dependency
@@ -137,7 +137,7 @@ Known false positives, all in the refusing direction:
   never enumerated.
 
 The structure refusals reach every module outside `adapters`, not only the
-governed four, because the whole tree is read to resolve re-exports. Valid
+governed three, because the whole tree is read to resolve re-exports. Valid
 Rust that is refused today includes a `macro_rules!` body that contains a
 `use` item with a metavariable (`use $crate::x;`, `use $path;`), a macro body
 that contains `mod name;` for a file that does not exist, a
@@ -164,9 +164,10 @@ natural splits are to move `type_alias` and `crate_alias` into a module that
 owns alias bindings, and the glob-name collection out of name resolution;
 the next change that touches either file should make its split.
 
-Two lexical limits are accepted and not fixed here. Whether to keep this
-resolver, replace it with a simpler name-set law, or use a crate boundary
-is the decision tracked in #251, and further resolver findings go there.
+Two lexical limits are accepted and not fixed here.
+[ADR-0012](../../../docs/adr/0012-compiler-enforced-import-direction.md)
+freezes this resolver: it gets no feature development, and it stays
+operational until its replacement passes that record's acceptance gate.
 
 - Line endings are not normalised. The repository's tracked sources use
   LF; in a CRLF checkout, a `#[path]` value split across a backslash
@@ -192,7 +193,9 @@ it handles more weakly needs a stated reason.
 
 The law has no fuzz target and no property test. I accepted this as a
 deviation from the repository rule that every parser and decoder is fuzzed;
-the decision is recorded on PR #239. The reasons:
+the decision is recorded on PR #239. The deviation covers this frozen
+resolver only: ADR-0012 withdraws it for the replacement, which must be
+fuzzed. The reasons:
 the lexer reads only this repository's own tracked source through the
 structure check, each file is capped at 1 MiB, and every recursion is
 bounded in depth and in work by typed refusals the code enforces. `use`
@@ -220,10 +223,11 @@ Violations are listed in the register of architectural exceptions,
 register to what it observes, in both directions: an import that no entry
 lists fails the check, and so does an entry whose import no longer occurs.
 The register is empty. It landed with 13 file-and-name pairs: 11 in
-`src/reference` and 2 in a test file under `src/store` that ran the port
-laws against the reference store. All 13 retired when the law stopped
-governing `src/reference` and that test file moved beside the reference
-store (#281); none was replaced.
+`src/reference`, where the reference store then lived, and 2 in a test file
+under `src/store` that ran the port laws against the reference store. All 13
+retired when the law stopped governing `src/reference` and that test file
+moved beside the reference store (#281); none was replaced. The reference
+store has since moved to `src/adapters/reference` (#289).
 The law performs no write, changes no durable format or public API, and
 grants no storage authority. It holds every `src/**/*.rs` file in memory at
 once, each bounded to 1 MiB.
