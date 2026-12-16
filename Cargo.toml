@@ -36,7 +36,7 @@ allocation-counter = { version = "=0.8.1", default-features = false }
 divan = { version = "=0.1.21", default-features = false }
 # Named only by the meter laws (tests/layout_entry_blocks_memory.rs). A test
 # binary that names it cannot also name allocation-counter.
-working-memory-meter = { path = "working-memory-meter" }
+working-memory-meter = { path = "working-memory-meter", version = "=0.0.0", default-features = false }
 
 # Without the feature the suite does not exist, so the target is skipped
 # and named as skipped instead of reporting zero tests.
