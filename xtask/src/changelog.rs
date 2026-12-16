@@ -91,7 +91,8 @@ fn report_text(report: CheckReport) -> String {
         SectionKind::NoEntry => String::from("a `none:` section; no entry"),
         SectionKind::Entry => String::from("a changelog entry"),
         SectionKind::Malformed(reason) => format!(
-            "::warning title=PR Changelog::the `## Changelog` section has {reason}; \
+            "an unreadable `## Changelog` section\n\
+             ::warning title=PR Changelog::the `## Changelog` section has {reason}; \
              a release will refuse it until the description is fixed"
         ),
     };

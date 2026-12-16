@@ -6,7 +6,7 @@ use super::super::changelog_error::{ChangelogError, EnvironmentProblem};
 use super::super::section::SectionKind;
 use super::{ChangelogEdit, EDIT_CUTOFF, HeadOrigin, check, facts_from};
 
-const AFTER_CUTOFF: &str = "2026-12-17T00:00:00Z";
+const AFTER_CUTOFF: &str = "2030-01-01T00:00:00Z";
 
 fn environment(overrides: &[(&'static str, &str)]) -> BTreeMap<&'static str, OsString> {
     let mut variables: BTreeMap<&'static str, OsString> = [

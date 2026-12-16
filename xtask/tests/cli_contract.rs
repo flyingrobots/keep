@@ -87,7 +87,7 @@ fn missing_command_returns_the_versioned_usage_contract() -> Result<(), io::Erro
     assert_eq!(
         output.stderr,
         b"Error: usage: cargo xtask \
-          <benchmark-baseline|cdc-profile-conformance-check|\
+          <benchmark-baseline|cdc-profile-conformance-check|changelog|\
           chunk-id-conformance-check|conformance-check|\
           documentation-integrity-check|documentation-policy-profile|\
           documentation-refusal-check|\
