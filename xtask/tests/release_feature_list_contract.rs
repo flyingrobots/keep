@@ -1,5 +1,5 @@
 //! Repository configuration evidence for the release test steps' feature
-//! lists: the `Rust quality gates` and `Native macOS storage` release steps
+//! lists: the `Rust release tests` and `Native macOS storage (release)` release steps
 //! name every workspace feature except `keep/large-input-lane`, which only
 //! the `Large-input release lane` job runs.
 //!
@@ -172,7 +172,7 @@ fn the_quality_release_step_tests_every_workspace_feature_but_the_lane()
         }
     }
     assert_eq!(
-        release_features("quality", "Test release profile")?,
+        release_features("release-tests", "Test release profile")?,
         expected
     );
     Ok(())
@@ -183,7 +183,7 @@ fn the_macos_release_step_tests_every_keep_feature_but_the_lane() -> Result<(), 
     let mut expected = declared_features(ROOT_MANIFEST)?;
     expected.remove(LANE_FEATURE);
     assert_eq!(
-        release_features("macos", "Test release profile on default APFS")?,
+        release_features("macos-release", "Test release profile on default APFS")?,
         expected
     );
     Ok(())

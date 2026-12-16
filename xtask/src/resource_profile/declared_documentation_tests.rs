@@ -165,6 +165,23 @@ const SMALL: &[&str] = &[
     "workflow_contract::tests::tool_install_mutations::reviewed_job_keys::quality_job_refuses_its_own_concurrency_group",
     "workflow_contract::tests::tool_install_mutations::reviewed_tool_install_steps_are_admitted",
     "workflow_contract::tests::unreviewed_python_executables_are_refused",
+    "workflow_contract::test_command_inventory::tests::a_case_sensitive_suite_without_its_mounted_volume_is_refused",
+    "workflow_contract::test_command_inventory::tests::a_conditional_reviewed_step_is_refused",
+    "workflow_contract::test_command_inventory::tests::a_default_apfs_release_suite_without_its_scratch_selection_is_refused",
+    "workflow_contract::test_command_inventory::tests::a_dropped_case_sensitive_debug_suite_is_refused",
+    "workflow_contract::test_command_inventory::tests::a_failure_tolerant_reviewed_job_is_refused",
+    "workflow_contract::test_command_inventory::tests::a_release_suite_moved_to_another_runner_is_refused",
+    "workflow_contract::test_command_inventory::tests::a_repeated_reviewed_command_is_refused",
+    "workflow_contract::test_command_inventory::tests::each_reviewed_profile_agrees_with_the_command_flags",
+    "workflow_contract::test_command_inventory::tests::the_committed_workflow_runs_every_reviewed_command_once_on_its_filesystem",
+    "workflow_contract::test_command_inventory::tests::the_pre_split_workflow_satisfies_the_inventory",
+    "workflow_contract::test_command_inventory::tests::the_reviewed_inventory_is_exactly_the_pre_split_workflow_commands",
+    "workflow_contract::tests::tool_install_mutations::build_cache_step::a_conditional_cache_step_is_refused",
+    "workflow_contract::tests::tool_install_mutations::build_cache_step::a_drifted_cache_pin_is_refused",
+    "workflow_contract::tests::tool_install_mutations::build_cache_step::a_fallback_restore_key_is_refused",
+    "workflow_contract::tests::tool_install_mutations::build_cache_step::a_key_without_a_job_label_is_refused",
+    "workflow_contract::tests::tool_install_mutations::build_cache_step::a_key_without_the_lockfile_and_toolchain_hash_is_refused",
+    "workflow_contract::tests::tool_install_mutations::build_cache_step::an_unreviewed_cached_path_is_refused",
 ];
 
 /// Tests that write owned scratch files or run local child processes.

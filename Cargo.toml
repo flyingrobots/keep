@@ -122,3 +122,13 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "deny"
 missing_panics_doc = "deny"
+
+# Debug-profile tests hash large inputs through blake3's pure-Rust
+# implementation, which runs an order of magnitude slower unoptimized and
+# dominated the debug suite's wall time (#460). Optimizing only this
+# dependency keeps Keep's own code unoptimized, and keeps debug assertions and
+# overflow checks on for every crate, blake3 included. It changes no digest:
+# the optimization level does not alter what blake3 computes, and every
+# identity vector still runs in both profiles.
+[profile.dev.package.blake3]
+opt-level = 3
