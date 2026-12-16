@@ -142,7 +142,7 @@ admitted. A decoder refuses a string holding one of the 65 with
 **Lengths are bytes.** Every length bound counts UTF-8 bytes. The schema
 file's `maxLength` keywords count characters, as JSON Schema defines them, so
 a string of non-ASCII characters can satisfy the schema and exceed the bound.
-The decoder governs.
+The decoder governs; the fixture `differences/multibyte-over-byte-bound` shows it (see [Where schema validation and the decoder differ](#where-schema-validation-and-the-decoder-differ)).
 
 Strings are sequences of Unicode scalar values. Nothing is normalized: two
 paths that differ only in normalization form are two paths.
@@ -417,20 +417,26 @@ The schema is open, as Parley-vous schemas are: it does not set
 
 ### The check that the golden witnesses are valid
 
-No JSON Schema validator runs in this repository, so nothing validates the
-golden witnesses against the schema file. The named check is the decoder:
+The schema describes a whole result line, so the golden witnesses are validated inside result lines. Two checks show it.
 
-- `the_clean_fixture_decodes_to_its_typed_value` and the three laws beside
-  it for the violation, exception and escaped fixtures admit each golden
-  witness;
-- the laws in `xtask/src/architecture_witness/tests/schema_agreement.rs` hold
-  the schema file to the decoder: each object declares and requires exactly
-  the members the decoder admits, and the schema pins the same record name,
-  version, vocabularies and rule-version maximum.
+1. **JSON Schema validation.** `cargo xtask documentation-integrity-check`, which the `documentation` CI job runs, validates the fixtures under [`conformance/architecture-witness/v1/schema/`](../../../conformance/architecture-witness/v1/README.md#schema-validation-fixtures) with `@jirutka/ajv-cli` 6.0.0 over `ajv` 8.20.0, JSON Schema Draft 2020-12 in strict mode (`ajv validate --spec draft2020 --strict true`). The four golden witnesses, each the `value` of a representative result line under `accepted/`, must be reported valid. The fixtures under `rejected/`, which each break one constraint (an uppercase policy digest, no governed modules, a rule version over `4294967295`, an unknown tree word), and the four bare golden witnesses, which are not result lines, must each be reported invalid. The fixture lists and their admission are in `xtask/src/documentation_integrity/execution/witness_schema.rs`; the [toolchain page](../../dependencies/documentation-toolchain.md) records the pin.
+2. **Schema agreement with the decoder.** The laws in `xtask/src/architecture_witness/tests/schema_agreement.rs` hold each object's members and the vocabularies to the decoder, and `every_schema_constraint_equals_the_decoder_constant_it_states` in `schema_constraints.rs` holds every other keyword the schema uses (`type`, `const`, `enum`, `pattern`, `minLength`, `maxLength`, `minItems`, `minimum`, `maximum`) to the decoder's constants. Any keyword that law does not compare, such as `additionalProperties`, `uniqueItems` or `format`, fails it until it is compared. `each_accepted_fixture_carries_its_golden_witness_unchanged` requires each accepted line to carry its golden witness byte for byte.
 
-Those laws compare names and vocabularies. They do not check the schema's
-`pattern`, `minLength` or `maxLength` keywords against the decoder's bounds,
-and `maxLength` counts characters where the decoder counts bytes.
+### Where schema validation and the decoder differ
+
+Schema validation is weaker than canonical decoder admission, and the decoder governs. Each known difference is a fixture under `differences/` that the validator must report valid and a law must show the decoder refusing:
+
+| Difference | Fixture | Decoder law |
+| --- | --- | --- |
+| `maxLength` counts characters; the decoder counts UTF-8 bytes. 128 `é` are 128 characters and 256 bytes. | `multibyte-over-byte-bound` | `a_name_within_the_schema_character_bound_and_over_the_byte_bound_is_refused` |
+| The schema states no array order. | `unsorted-violations` | `violations_out_of_order_are_refused_though_the_schema_admits_them` |
+| The schema is open; the decoder is closed. | `unknown-member` | `an_unknown_member_is_refused_though_the_open_schema_admits_it` |
+| The schema states no control-character rule. | `c1-control-character` | `a_c1_control_character_is_refused_though_the_schema_admits_it` |
+| The schema states no path profile. | `parent-segment-path` | `a_path_with_a_parent_segment_is_refused_though_the_schema_admits_it` |
+| A validator sees parsed values, so a repeated member is invisible to it. | `duplicate-member` | `a_repeated_member_is_refused_though_the_schema_admits_it` |
+| A validator sees parsed values, so a noncanonical spelling is invisible to it. | `noncanonical-whitespace` | `whitespace_outside_the_profile_is_refused_though_the_schema_admits_it` |
+
+The decoder laws are in `xtask/src/architecture_witness/tests/schema_fixtures.rs`. A difference found later becomes a fixture and a law here.
 
 ## Evidence
 
@@ -441,6 +447,8 @@ cargo test -p xtask --locked --lib architecture_witness
 cargo test -p xtask --locked --test architecture_witness_fuzz
 cargo test -p xtask --locked --bin xtask witness_policy
 cargo test -p xtask --locked --bin xtask policy_source_independence
+cargo test -p xtask --locked --bin xtask witness_schema
+cargo xtask documentation-integrity-check
 ```
 
 | Claim | Law |
@@ -460,6 +468,9 @@ cargo test -p xtask --locked --bin xtask policy_source_independence
 | Encode, decode, encode is stable | `every_generated_witness_survives_encode_decode_encode_unchanged` |
 | No single-byte change is admitted as a second spelling | `no_single_byte_change_to_a_fixture_is_admitted_as_another_spelling` |
 | The size bound is exact | `a_witness_exactly_at_the_size_bound_is_admitted_and_decodes` and `a_witness_one_byte_over_the_size_bound_is_refused_at_construction` |
+| The golden witnesses are valid against the schema inside result lines, and the rejected fixtures and bare witnesses are not | `cargo xtask documentation-integrity-check` (Ajv, Draft 2020-12, strict) |
+| Every schema keyword equals the decoder constant it states, and an uncompared keyword is refused | `every_schema_constraint_equals_the_decoder_constant_it_states` and the calibration laws beside it |
+| Each intentional difference is accepted by the schema and refused by the decoder | the laws in `tests/schema_fixtures.rs`, with the Ajv run |
 
 The decoder has a fuzz target, `fuzz/fuzz_targets/architecture_witness.rs`,
 seeded with the four golden witnesses.
@@ -473,3 +484,6 @@ seeded with the four golden witnesses.
   a random seed.
 - No fuzz campaign has run against the target outside hosted CI.
 - Byte equality with an RFC 8785 implementation is not tested.
+- The schema's identifier pattern for governed modules is held to the decoder's hand-written identifier rule by a hand-stated table of samples, not by running the pattern.
+- The result-line members `t`, `seq` and `run` are declared and required but not constrained; they belong to Parley-vous.
+- The Ajv run needs the pinned Node tools on `PATH`; without them `cargo xtask documentation-integrity-check` refuses with the tool unavailable, as it does for the other documentation tools.

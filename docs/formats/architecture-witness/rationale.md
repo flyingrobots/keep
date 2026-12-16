@@ -345,10 +345,9 @@ published schema file follows the Parley-vous convention and stays open. A
 `1.1.0` witness is therefore valid against a `1.1.0` schema and refused by
 this decoder until the decoder is extended.
 
-### The schema is documentation, and its lengths are characters
+### The schema is checked, and its lengths are characters
 
-The schema file exists so that a Parley-vous command can declare the record.
-No validator runs it. JSON Schema's `maxLength` counts characters; the
+The schema file exists so that a Parley-vous command can declare the record. Documentation CI validates the golden witnesses against it, inside result lines, with a pinned Draft 2020-12 validator, and a law holds every keyword it uses to the decoder's constants, so the schema cannot drift from the decoder unnoticed. Validation stays weaker than decoding, and the format page lists each difference with a fixture. JSON Schema's `maxLength` counts characters; the
 decoder bounds UTF-8 bytes, because a byte bound is what limits the record's
 size. The two were not reconciled by converting the schema to a looser
 character count, since any character count either admits strings the decoder
@@ -382,8 +381,9 @@ and the bound makes its stack use constant.
   inside a Parley-vous receipt.
 - **Wait for the Parley-vous dependency decision.** The record is expressible
   without the dependency, and the dependency decision does not change it.
-- **Add a JSON Schema validator.** A new dependency for a check the decoder
-  already makes more strictly.
+- **A JSON Schema validator in the Rust dependency graph.** A new crate for a check the decoder already makes more strictly. The validator runs instead as a pinned development tool in documentation CI, beside `markdownlint-cli2`, where it cannot affect the record or any Keep binary. The first round of this record ran no validator at all; review asked that the schema be shown to validate the golden witnesses, as #282 requires.
+- **`ajv-cli` 5.0.0.** It is unmaintained and its lock graph carries a high-severity advisory through `fast-json-patch` 2.x; `@jirutka/ajv-cli` 6.0.0, a maintained fork over the same `ajv`, carries none.
+- **A JavaScript script that calls `ajv` directly.** The repository holds no JavaScript, and a command line keeps the admitted surface to a version string, arguments and an exit code.
 - **Put the commit in the policy digest.** The digest would never repeat.
 - **Hash the witness's `governed_modules` and `exceptions_used` JSON as the
   digest.** It would cover only what was used, not the rules, and would hash
