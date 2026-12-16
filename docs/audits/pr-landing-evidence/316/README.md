@@ -1,6 +1,6 @@
 # PR 316 transfer timing evidence (#72)
 
-This is timing evidence for the transfer pipeline against a caller-owned copy loop. It is not a performance threshold, and it does not claim a CPU improvement. Under the owner's ruling on #72, the allocation and retention laws are what close the task. These measurements are mandatory evidence. A reproducible regression goes to the owner to adjudicate, and an inconclusive result is reported as inconclusive. The method and the reading are on the [pipeline page](../../../architecture/content-store/pipeline.md#the-cpu-criterion-measured-no-improvement-claimed).
+This is timing evidence for the transfer pipeline against a caller-owned copy loop. It is not a performance threshold, and it does not claim a CPU improvement. Under the [owner's ruling on #72](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936), the allocation and retention bounds are mandatory and are held by laws. These measurements are mandatory evidence for review. A reproducible regression goes back to the owner for adjudication before merging, and an inconclusive result is reported honestly. The method and the reading are on the [pipeline page](../../../architecture/content-store/pipeline.md#the-cpu-criterion-measured-no-improvement-claimed).
 
 ## Coordinates
 
@@ -10,7 +10,7 @@ All runs are at commit `d3eb21fec067d1b76de09a3b20b1a4ddd166aed8` (clean tree), 
 
 The command was `scripts/transfer_pipeline_samples.sh RESULTS_DIR 500 20`. It ran from 2026-12-16T06:51:58Z to 06:58:58Z. Each run times 500 pairs after 20 untimed warmup pairs, for each of read-to-write and copy-to-write at 1 MiB and 4 MiB. Runs 1, 3 and 5 time the pipeline first in each pair; runs 2 and 4 time the copy loop first.
 
-[summary-all.tsv](summary-all.tsv) holds every run's p50, p90, p99 and maximum, in nanoseconds, for both paths and both clocks. `elapsed` is wall-clock time. `process-cpu` is the process CPU clock (user plus system) over the same interval. All rows are included. The raw sample files (500 samples per workload and run, about 1 MiB in all) are not committed. Their SHA-256 digests are:
+[summary-all.tsv](summary-all.tsv) holds every run's p50, p90, p99 and maximum, in nanoseconds, for both paths and both clocks. `elapsed` is wall-clock time. `process-cpu` is the process CPU clock (user plus system), read independently at the start and end of each sample. The harness is single-threaded, so it is the workload's CPU consumption. All rows are included. The raw sample files (500 samples per workload and run, about 1 MiB in all) are not committed. Their SHA-256 digests are:
 
 | Run (lead) | `samples.tsv` SHA-256 |
 | --- | --- |

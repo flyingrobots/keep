@@ -1578,14 +1578,21 @@ error precision.
   `scripts/transfer_pipeline_samples.sh`; page
   `docs/architecture/content-store/pipeline.md`; evidence
   `docs/audits/pr-landing-evidence/316/`. The acceptance criterion's
-  "lower CPU" is not claimed. Under the owner's ruling on #72, the
-  allocation and retention laws are the closure criteria. Timing is
-  mandatory evidence: five runs, each with a same-run copy-loop baseline
-  and an alternating lead path, report p50, p90, p99 and maximum of
-  elapsed and process CPU time at 1 and 4 MiB for both operations. A
-  reproducible regression goes to the owner, and an inconclusive result
-  does not by itself block closure. At `d3eb21fe` on an Apple M1 Pro, no
-  regression was observed. Out of this task and
+  "lower CPU" is not claimed. Under the
+  [owner's ruling](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936),
+  allocation and retention bounds are mandatory. Transient allocation is
+  bounded independently of blob size, and retained allocation stays
+  within the documented destination storage and bookkeeping bound. Both
+  are held by calibrated laws in
+  `tests/transfer_pipeline_allocation_bound.rs`. Performance
+  measurements are mandatory evidence for review. Five runs, each with a
+  same-run copy-loop baseline and an alternating lead path, report p50,
+  p90, p99 and maximum at 1 and 4 MiB for both operations. They report
+  elapsed time and the process CPU time, which is measured independently
+  per sample, separately. A reproducible regression goes back to the
+  owner before merging. An inconclusive result does not on its own
+  prevent closure. At `d3eb21fe` on an Apple M1 Pro, no regression was
+  observed. Out of this task and
   tracked elsewhere: the profile mismatch edge (one profile is
   registered), a durable destination (#82), the Worldline copy (#126),
   and multi-threaded pipelines (bounded-memory proof first).

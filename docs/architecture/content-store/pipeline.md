@@ -159,7 +159,20 @@ nothing observes, and such a build really allocates nothing.
 
 ## The CPU criterion: measured, no improvement claimed
 
-The task's acceptance asked for a benchmark showing lower CPU and lower allocation than a caller-owned copy loop. Lower allocation is shown above. Under the owner's ruling on #72 ({{RULING_LINK}}), the allocation and retention laws are what close the task. Timing measurements are mandatory evidence, but they decide nothing on their own: no CPU improvement is claimed as a property of the pipeline. A reproducible regression goes to the owner to adjudicate, and an inconclusive result is reported as inconclusive and does not by itself block closure. A median that falls between the other path's fastest and slowest sample is not an acceptance rule. Both paths authenticate every byte; the pipeline removes a buffer, not that work.
+The task's acceptance asked for a benchmark showing lower CPU and lower allocation than a caller-owned copy loop. The [owner's ruling on #72](https://github.com/flyingrobots/keep/issues/72#issuecomment-7762503936) supersedes the CPU half of the [earlier amendment](https://github.com/flyingrobots/keep/issues/72#issuecomment-7440963966) and states the closure criteria:
+
+- **Allocation and retention bounds are mandatory.** Transient allocation must remain bounded independently of blob size, and retained allocation must remain within the documented destination storage and bookkeeping bound. Both require calibrated, falsifiable laws. Both are met in `tests/transfer_pipeline_allocation_bound.rs` and documented [above](#allocation-does-not-grow-with-the-blob):
+  - `copy_to_write_holds_its_transient_allocation_under_one_bound_at_any_blob_size` holds the transient bound.
+  - `copy_to_write_leaves_only_the_blob_and_its_bookkeeping_allocated_at_any_blob_size` holds the retained bound: the blob's length plus the length over 256 plus 4,096 bytes.
+  - `read_to_write_allocates_nothing_at_any_blob_size` holds read-to-write to zero for both.
+  - The changed pipelines listed there calibrated these laws: each one fails at least one of them.
+- **Performance measurements are mandatory evidence for review**, in the form described below. They report elapsed time and CPU consumption separately. The CPU consumption is measured independently of elapsed time, per sample.
+- Overlap between the minimum and maximum of two paths is not an acceptance rule.
+- No CPU improvement is claimed.
+- A reproducible regression goes back to the owner for adjudication before merging.
+- Inconclusive measurements are reported honestly and do not on their own prevent closure.
+
+Both paths authenticate every byte; the pipeline removes a buffer, not that work.
 
 ### How it is measured
 
@@ -168,7 +181,7 @@ The ruling fixes the shape of the measurement. It is five controlled runs, each 
 Each sample records two clocks over the same interval, and they are reported separately:
 
 - **Elapsed** is wall-clock time from `Instant`.
-- **Process CPU** is the process CPU clock (`CLOCK_PROCESS_CPUTIME_ID`, user plus system), read through `cpu-time`. The harness runs one thread, so this is the workload's CPU time.
+- **Process CPU** is the harness process's CPU clock (`CLOCK_PROCESS_CPUTIME_ID`, user plus system), read through `cpu-time`. It is read at the start and end of every sample, independently of the wall clock. The harness is single-threaded and runs nothing else while a sample is timed, so the process CPU over the interval is the workload's CPU consumption.
 
 `/usr/bin/time -l` also wraps each whole run. That figure includes setup and both paths, so it is a cross-check and is not attributed to either path.
 
