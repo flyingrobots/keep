@@ -1,7 +1,7 @@
-# Dependency Admission: BLAKE3 1.8.7
+# Dependency Admission: BLAKE3 1.8.9
 
 - Status: Accepted for version-1 identities and their independent corpus oracle
-- Date: 2026-10-03
+- Date: 2026-10-03 (1.8.7); renewed 2026-12-15 for 1.8.9
 - Owner: Keep identity layer
 - Governing decision:
   [ADR-0001](../adr/0001-exact-logical-byte-identity.md) and the
@@ -10,7 +10,7 @@
 
 ## Admitted use
 
-Keep admits the `blake3` crate at locked version 1.8.7 for the 32-byte `BlobId` and `ChunkId` version-1 digests and the existing domain-separated segment, catalog, layout, retention and format-marker hashes. No dependency-owned type appears in Keep's public API.
+Keep admits the `blake3` crate at locked version 1.8.9 for the 32-byte `BlobId` and `ChunkId` version-1 digests and the existing domain-separated segment, catalog, layout, retention and format-marker hashes. No dependency-owned type appears in Keep's public API.
 
 The private `xtask` crate also uses the same pinned implementation to recompute Golden File Worldline digest witnesses directly from corpus source bytes and to name deterministic fuzz seeds. The oracle does not import Keep production types or hashing wrappers. This separation independently checks preimage framing, length encoding, canonical text and binary encodings, mutation semantics, and committed witness bytes. For every identity and content mutation, the repository checker also streams the canonical preimage through external `b3sum`; a mismatch with the in-process result is a refusal. Golden File Worldline and protocol conformance share one deadline-bounded process adapter, but retain separate preimage construction. The [Golden File Worldline reference model](../conformance/golden-file-worldline.md#reference-model) records the process-adapter contract. The checked-in vectors and runtime cross-check therefore cover the algorithm boundary without claiming that the Rust path independently implements the BLAKE3 compression function.
 
@@ -28,6 +28,10 @@ Production streaming paths use `Hasher::new`, `Hasher::update`, and `Hasher::fin
 ## Upgrade boundary
 
 Compared with 1.8.5, the selected implementation replaces arrayref macros with bounded slices, checked array conversions and disjoint mutable splits. Review must verify each length and partition; dependency checksums alone do not establish output equivalence. The 1.8.6 mmap seek/fallback changes are outside Keep's selected features and call paths. No mmap, rayon, C or assembly path is newly admitted.
+
+Compared with 1.8.7, upstream [1.8.8][blake3-release-1.8.8] adds short-input alignment optimizations, fixes soundness in the hidden benchmark-only `blake3_xof_many_avx512`, and makes `Hash::to_hex` and `Hash::from_hex` more likely to be constant time. Upstream [1.8.9][blake3-release] fixes out-of-bounds reads in the AVX2 and AVX-512 assembly implementations. Keep's `pure` selection does not build that assembly, so the 1.8.9 fix is not a defect Keep was exposed to; the upgrade keeps Keep on the maintained release. Keep calls none of the hidden XOF entry points.
+
+The 1.8.8 upgrade also moves `constant_time_eq` from 0.4.2 to 0.6.2, which brings two changes into the graph. First, `constant_time_eq` 0.6.2 compares bytes with its own inline SSE2/AVX2 assembly on x86 and x86_64, inside `unsafe` blocks; its build script enables that path on stable inline-asm targets. That assembly belongs to `constant_time_eq`, not to BLAKE3, so `pure` does not exclude it. It runs only when a `blake3::Hash` is compared for equality. Keep's production code reads digest bytes into Keep's own types and does not compare `blake3::Hash` values. The private `xtask` oracle compares the in-process and `b3sum` digests through `Hash::as_bytes`, which is an ordinary array comparison. Either way, comparison does not produce digest bytes, so it cannot move an identity. Second, `rustversion` 1.0.23 joins the build graph as a proc-macro build dependency of `constant_time_eq`.
 
 The separate external b3sum executable remains pinned at 1.8.5; updating the in-process dependency does not re-baseline that oracle or the committed identity vectors. Existing historical benchmark, crash and conformance receipts retain their original build coordinates. New validation must identify the candidate it actually executed; no performance improvement or universal platform equivalence is claimed.
 
@@ -61,19 +65,19 @@ This posture accepts upstream's unsafe implementation boundary. Re-enabling C, a
 
 ## MSRV and maintenance
 
-The `blake3` 1.8.7 package does not declare Cargo `rust-version` metadata. Keep therefore does not infer an upstream MSRV contract. Keep's pinned Rust 1.96.0 CI compiles the complete selected graph in all-feature and minimal-feature jobs; that executable gate is the compatibility evidence.
+The `blake3` 1.8.9 package does not declare Cargo `rust-version` metadata; `constant_time_eq` 0.6.2 declares Rust 1.66.0 and `rustversion` 1.0.23 declares Rust 1.31, both within Keep's pinned Rust 1.96.0. Keep therefore does not infer an upstream MSRV contract. Keep's pinned Rust 1.96.0 CI compiles the complete selected graph in all-feature and minimal-feature jobs; that executable gate is the compatibility evidence.
 
-The upstream [1.8.7 release][blake3-release] was published on 2026-08-20 and removes the arrayref dependency after an upstream report of its crates.io owner being compromised. This is the upstream rationale, not evidence that Keep's previously locked arrayref 0.3.9 bytes were compromised. Dependency updates remain isolated changes and must repeat the policy, identity, MSRV, audit, and benchmark gates.
+The upstream [1.8.8 release][blake3-release-1.8.8] was published on 2026-11-26 and [1.8.9][blake3-release] on 2026-12-01. The [1.8.7 release][blake3-release-1.8.7] was published on 2026-08-20 and removes the arrayref dependency after an upstream report of its crates.io owner being compromised. This is the upstream rationale, not evidence that Keep's previously locked arrayref 0.3.9 bytes were compromised. Dependency updates remain isolated changes and must repeat the policy, identity, MSRV, audit, and benchmark gates.
 
 ## Features and transitive graph
 
 The admitted normal dependency graph for supported targets is:
 
-- `blake3` 1.8.7 with `std` and `pure`;
+- `blake3` 1.8.9 with `std` and `pure`;
 - `arrayvec` 0.7.8;
 - `cfg-if` 1.0.4;
 - `cpufeatures` 0.3.0 on x86 and x86_64, as selected by upstream's target dependency;
-- `constant_time_eq` 0.4.2 with `std`.
+- `constant_time_eq` 0.6.2 with `std`.
 
 On x86/x86_64, cpufeatures supplies runtime SSE2/SSE4.1/AVX2 detection even with `pure`. Its published manifest declares Rust 1.85 and an MIT OR Apache-2.0 license choice, within Keep's Rust 1.96.0 and Apache-2.0 policy.
 
@@ -83,13 +87,14 @@ The admitted build dependency graph is:
 
 - `cc` 1.3.0;
 - `find-msvc-tools` 0.1.9;
-- `shlex` 2.0.1.
+- `shlex` 2.0.1;
+- `rustversion` 1.0.23, a proc-macro build dependency of `constant_time_eq`.
 
 The lockfile is authoritative if resolution moves. A resolution change that adds or moves any dependency requires renewed review; this document is not a wildcard approval for compatible-version upgrades.
 
 ## License posture
 
-The `blake3` crate offers Apache-2.0 as one of its license choices. The selected normal and build graph offers an Apache-compatible choice. Version 1.8.7 removes arrayref, so its crate-specific BSD-2-Clause exception is removed from Keep's dependency policy.
+The `blake3` crate offers Apache-2.0 as one of its license choices. The selected normal and build graph offers an Apache-compatible choice. Version 1.8.7 removed arrayref, so its crate-specific BSD-2-Clause exception is removed from Keep's dependency policy. `constant_time_eq` 0.6.2 offers Apache-2.0 among CC0-1.0 and MIT-0, and `rustversion` 1.0.23 offers MIT OR Apache-2.0.
 
 Dependency-policy and advisory checks must remain green for the locked graph. An audit result supports known-advisory posture; it does not prove the absence of implementation defects.
 
@@ -140,4 +145,6 @@ Reopen this admission when any of these changes:
 - measured performance motivates enabling another implementation path.
 
 [blake3]: https://github.com/BLAKE3-team/BLAKE3
-[blake3-release]: https://github.com/BLAKE3-team/BLAKE3/releases/tag/1.8.7
+[blake3-release]: https://github.com/BLAKE3-team/BLAKE3/releases/tag/1.8.9
+[blake3-release-1.8.8]: https://github.com/BLAKE3-team/BLAKE3/releases/tag/1.8.8
+[blake3-release-1.8.7]: https://github.com/BLAKE3-team/BLAKE3/releases/tag/1.8.7

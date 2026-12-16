@@ -8,6 +8,10 @@ after its public API and format compatibility policies are established.
 
 ## [Unreleased]
 
+- Move `blake3` from 1.8.7 to 1.8.9 in both the workspace and `fuzz` lockfiles (#387). Identity output is unchanged: the committed vectors and the independent `b3sum` cross-check are the evidence. The move brings in `constant_time_eq` 0.6.2, which compares bytes with its own inline assembly when a `blake3::Hash` is compared, and adds `rustversion` 1.0.23 as a build dependency. The renamed [BLAKE3 1.8.9 dependency admission](docs/dependencies/blake3-1.8.9.md) reviews both.
+
+- Pin `taiki-e/install-action` at v2.90.18 (#417) and `actions/setup-node` at v7.2.0 (#385) in CI, and move the workflow contract's reviewed pins and the [CI-installed tool record](docs/dependencies/ci-installed-tools.md) to the same commits.
+
 - Clarify ADR-0010 without changing a rule: it now lists every amendment (2026-10-28, 2026-11-03, 2026-11-04, 2026-11-05 and this 2026-12-05 wording pass) and what each changed, dates its Context section to the day it was written, states the format and expectation that ship on main, says a retention-head expectation is an example rather than a feature, and rewords the "before the first release" deadlines for #205 and #221 as "no later than the first release" (#320).
 
 - Add the macOS APFS requirement row `KEEP-PLATFORM-001` to the [store requirement ledger](docs/formats/store/requirements.md#platform-admission) and tick roadmap task T-41.1. The row names the laws and the `Native macOS storage` steps that run them on default and case-sensitive APFS, and states what hosted macOS does not run: `xtask` tests (#339), release-profile tests on case-sensitive APFS, the reattachment law on default APFS, and power loss. It carries the platform obligation of retired `KEEP-RECOVERY-003`. Documentation only; no code, format or workflow changes (#331).
