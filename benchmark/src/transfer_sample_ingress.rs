@@ -35,7 +35,7 @@ pub(super) fn read(
 }
 
 /// As [`read`], refusing input beyond `limit` bytes.
-fn read_bounded(
+pub(super) fn read_bounded(
     input: impl BufRead,
     limit: u64,
 ) -> Result<(TransferRunOrder, Vec<TransferSample>), TransferSampleError> {

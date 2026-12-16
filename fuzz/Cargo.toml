@@ -11,6 +11,7 @@ cargo-fuzz = true
 
 [dependencies]
 keep = { path = "..", version = "=0.0.0" }
+keep-benchmark = { path = "../benchmark", version = "=0.0.0", default-features = false, features = ["transfer-sample-fuzz"] }
 libfuzzer-sys = { version = "=0.4.13", default-features = false, features = ["link_libfuzzer"] }
 xtask = { path = "../xtask", version = "=0.0.0", default-features = false, features = ["golden-protocol-fuzz", "repository-json-fuzz", "benchmark-report-fuzz"] }
 
@@ -159,6 +160,13 @@ resolver = "3"
 [[bin]]
 name = "benchmark_report"
 path = "fuzz_targets/benchmark_report.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transfer_samples"
+path = "fuzz_targets/transfer_samples.rs"
 test = false
 doc = false
 bench = false

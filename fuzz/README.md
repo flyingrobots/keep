@@ -138,3 +138,11 @@ prevent an always-refusing facade from passing solely because it never panics.
 Run this target with the same pinned nightly and resource bounds as the other
 targets. Campaign success is bounded exploration evidence, not proof that all
 malformed reports have been enumerated.
+
+## Transfer sample admission
+
+The `transfer_samples` target drives `keep-benchmark`'s recorded `samples.tsv` parser through the `transfer-sample-fuzz` feature, which adds one bounded admission function and changes no admission rule. The first four input bytes choose the byte bound as a little-endian `u32`, so the campaign reaches the bound within its one-MiB input ceiling; the rest is the sample file. The production bound is 64 MiB.
+
+The target asserts three oracles: admitted input never exceeds the chosen bound; an admitted record rewrites to bytes the parser admits again; and that rewrite is a fixed point. Seed preparation materializes a committed run from the #72 evidence under an unlimited bound, and a CRLF file at exactly its bound and four bytes short of it. Reintroducing the CRLF undercount that the review of #316 found makes the short seed panic with `admitted 177 bytes past a 173-byte bound`.
+
+Linking `keep-benchmark` also links `allocation-counter`, which installs a counting global allocator in this one target's binary; it wraps the system allocator and changes no parser behaviour. `cargo-deny` covers the added `allocation-counter`, `cpu-time` and `winapi` crates, which are already in the root workspace's lockfile at the same versions.

@@ -11,6 +11,7 @@ mod layout_seeds;
 mod retention_seeds;
 mod segment_seeds;
 mod segment_store_v2_fixture;
+mod transfer_sample_seeds;
 
 use std::error::Error;
 use std::fmt;
@@ -79,6 +80,7 @@ pub(super) fn prepare(repository_root: &Path) -> Result<(), FuzzSeedError> {
     seeds.extend(format_marker_seeds::seeds(&files)?);
     seeds.extend(retention_seeds::seeds(&files)?);
     seeds.extend(segment_seeds::seeds(&files)?);
+    seeds.extend(transfer_sample_seeds::seeds()?);
     files.write_seeds(&seeds)
 }
 

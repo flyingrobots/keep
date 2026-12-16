@@ -13,6 +13,11 @@ keep = { path = "..", version = "=0.0.0" }
 
 # Test-only: pins the committed #72 raw samples by digest. Same version and
 # features as the root crate's dependency, so no crate is added to the graph.
+[features]
+# Exposes the bounded sample-admission facade for the keep-fuzz workspace.
+# Additive: it adds one function and changes no admission behaviour.
+transfer-sample-fuzz = []
+
 [dev-dependencies]
 blake3 = { version = "=1.8.9", default-features = false, features = ["pure", "std"] }
 

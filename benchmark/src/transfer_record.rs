@@ -99,6 +99,26 @@ impl TransferSampleRecord {
         Ok(Self { order, samples })
     }
 
+    /// As [`Self::read_samples`], under a caller-chosen bound of `limit` raw
+    /// bytes, line ends included, instead of 64 MiB.
+    ///
+    /// This is the facade the `keep-fuzz` `transfer_samples` target drives,
+    /// so a campaign can reach the byte bound within its input ceiling. It
+    /// performs no I/O beyond reading `input` and changes no admission rule.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_samples`], with
+    /// [`TransferSampleError::InputTooLarge`] beyond `limit`.
+    #[cfg(feature = "transfer-sample-fuzz")]
+    pub fn read_samples_within(
+        input: impl BufRead,
+        limit: u64,
+    ) -> Result<Self, TransferSampleError> {
+        let (order, samples) = crate::transfer_sample_ingress::read_bounded(input, limit)?;
+        Ok(Self { order, samples })
+    }
+
     /// Writes several runs' summaries as one table: a leading `run` column
     /// numbers the runs from 1 in the order given, after one header line.
     /// This is the `summary-all.tsv` the five-run script writes.
@@ -184,3 +204,7 @@ const fn output_error(source: std::io::Error) -> TransferSampleError {
 #[cfg(test)]
 #[path = "transfer_record_tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "transfer-sample-fuzz"))]
+#[path = "transfer_sample_fuzz_tests.rs"]
+mod fuzz_facade_tests;
