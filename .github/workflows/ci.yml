@@ -258,3 +258,28 @@ jobs:
 
       - name: Check fuzz security advisories
         run: cargo audit --file fuzz/Cargo.lock
+
+  # The large-input lane: the allocation laws at sizes too large for the
+  # default suite (tests/large_input_lane.rs). Its budget and owner are in
+  # docs/testing/enforcement.md, "Large-input release lane".
+  large-input-lane:
+    name: Large-input release lane
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Build the large-input lane
+        run: cargo test --release --locked --features large-input-lane --test large_input_lane --no-run
+
+      # One test thread keeps peak memory to one law's working set; GNU time
+      # reports the wall time and peak resident set the budget row records.
+      - name: Run the large-input lane
+        timeout-minutes: 5
+        run: /usr/bin/time --verbose cargo test --release --locked --features large-input-lane --test large_input_lane -- --test-threads=1
