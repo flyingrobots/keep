@@ -89,11 +89,14 @@ fn each_mutation_of_the_policy_and_findings_members_is_refused() -> Law {
                 )
             },
         ),
-        swap(CLEAN, b"\"policy_digest\":\"95b", b"\"policy_digest\":\"95B").breaks(
-            "a lowercase policy digest",
-            0,
-            |_| text(WitnessField::PolicyDigest, TextRefusal::NotLowerHex),
-        ),
+        swap(
+            CLEAN,
+            b"\"policy_digest\":\"95b",
+            b"\"policy_digest\":\"95B",
+        )
+        .breaks("a lowercase policy digest", 0, |_| {
+            text(WitnessField::PolicyDigest, TextRefusal::NotLowerHex)
+        }),
         swap(CLEAN, b"\"violations\":[]", b"\"violations\":{}").breaks(
             "an array of violations",
             0,

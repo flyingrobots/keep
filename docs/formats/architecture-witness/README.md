@@ -347,6 +347,8 @@ Out:
 - **The order in which a caller lists governed modules.** The preimage sorts
   them.
 
+The converse holds too: a change to checked source that is not a policy input does not move the digest. The law `a_comment_in_src_layout_leaves_the_policy_digest_unchanged` builds a scratch Git repository from the checkout's `src/lib.rs`, `src/layout/mod.rs` and decision records, computes the digest the way the live-policy law does, appends a comment to `src/layout/mod.rs`, and requires the same digest, which must also be the committed one. It was calibrated by temporarily folding the length of `src/layout/mod.rs` into the mechanism identifier, which made it fail with two digests. The law covers the path that builds the policy today; the emitter (#283) must build its policy the same way for the claim to hold of emitted witnesses.
+
 A policy input left out of the preimage would make two different rule sets
 look identical. The law `changing_any_one_policy_input_changes_the_digest`
 changes each of 22 inputs in turn and destructures the policy without a rest
@@ -438,6 +440,7 @@ Run the laws with:
 cargo test -p xtask --locked --lib architecture_witness
 cargo test -p xtask --locked --test architecture_witness_fuzz
 cargo test -p xtask --locked --bin xtask witness_policy
+cargo test -p xtask --locked --bin xtask policy_source_independence
 ```
 
 | Claim | Law |
@@ -450,6 +453,7 @@ cargo test -p xtask --locked --bin xtask witness_policy
 | The policy digest is the committed golden value | `the_main_policy_digest_is_the_committed_golden_value` |
 | The digest is the digest of the constants the resolver runs with and of the register the exception ratchet admits from the checkout's decision records | `the_policy_the_resolver_runs_with_has_the_committed_digest` |
 | Changing any one policy input changes the digest | `changing_any_one_policy_input_changes_the_digest` |
+| A comment added to `src/layout/mod.rs` leaves the digest unchanged | `a_comment_in_src_layout_leaves_the_policy_digest_unchanged` |
 | A witness uses only entries of its policy's register | the laws in `tests/register_agreement.rs` |
 | Each noncanonical spelling is refused by name | the laws in `tests/canonical_json_refusals.rs` |
 | Each single-field mutation of a golden witness is refused by name | the laws in `tests/member_corruption.rs` and `tests/finding_corruption.rs` |
@@ -462,10 +466,6 @@ seeded with the four golden witnesses.
 
 ### What is not shown
 
-- That the digest ignores a change to checked source is true by
-  construction: no function that builds a policy takes source. No law changes
-  a source file and compares digests, because nothing reads source into a
-  witness yet.
 - `WitnessDecodeError::NotCanonical` has no law that reaches it.
 - No law checks that the violations and the exceptions used are disjoint.
   The emitter (#283) owes that.

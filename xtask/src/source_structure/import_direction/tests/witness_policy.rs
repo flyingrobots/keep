@@ -35,7 +35,7 @@ use crate::source_structure::exception_register::ARCHITECTURAL_EXCEPTIONS;
 use crate::source_structure::source_inventory;
 
 /// Oracle: `b3sum` 1.8.5 over the hand-assembled preimage fixture.
-const COMMITTED_DIGEST: &str =
+pub(super) const COMMITTED_DIGEST: &str =
     include_str!("../../../../../conformance/architecture-witness/v1/main-policy.digest");
 /// The resolver's mechanism identifier, as the format page registers it.
 const MECHANISM: &str = "keep.import-direction.resolver";
@@ -43,12 +43,16 @@ const MECHANISM: &str = "keep.import-direction.resolver";
 /// the resolver reports without changing any other policy input.
 const RULE_VERSION: u32 = 1;
 
-/// The decision records of the checkout this test was built from, read as
-/// `source_structure::check` reads them.
-fn committed_decision_records() -> Result<DecisionRecords, Box<dyn Error>> {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
+/// The checkout this test was built from.
+pub(super) fn checkout() -> Result<&'static Path, Box<dyn Error>> {
+    Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .ok_or("the xtask manifest has no repository parent")?;
+        .ok_or("the xtask manifest has no repository parent")?)
+}
+
+/// The decision records of the repository at `repository`, read as
+/// `source_structure::check` reads them.
+fn decision_records(repository: &Path) -> Result<DecisionRecords, Box<dyn Error>> {
     let source_root = RepositoryRoot::open(repository)?;
     let inventory = source_inventory::collect(&source_root.process_directory()?)?;
     Ok(DecisionRecords::read(
@@ -90,12 +94,19 @@ fn resolver_policy(register: AdmittedRegister<'_>) -> Result<ArchitecturePolicy,
     })?)
 }
 
+/// The policy the resolver runs with in the repository at `repository`: its
+/// constants, over the register the ratchet admits from that repository's
+/// decision records.
+pub(super) fn policy_of(repository: &Path) -> Result<ArchitecturePolicy, Box<dyn Error>> {
+    let records = decision_records(repository)?;
+    let register = exception_ratchet::hold(ARCHITECTURAL_EXCEPTIONS, EXCEPTION_CEILING, &records)?;
+    resolver_policy(register)
+}
+
 #[test]
 fn the_policy_the_resolver_runs_with_has_the_committed_digest() -> Result<(), Box<dyn Error>> {
-    let records = committed_decision_records()?;
-    let register = exception_ratchet::hold(ARCHITECTURAL_EXCEPTIONS, EXCEPTION_CEILING, &records)?;
     assert_eq!(
-        resolver_policy(register)?.digest().as_hex(),
+        policy_of(checkout()?)?.digest().as_hex(),
         COMMITTED_DIGEST.trim_end_matches('\n')
     );
     Ok(())
