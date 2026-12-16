@@ -151,8 +151,8 @@ fn legacy_name_and_version_entries_are_reported() -> LawResult {
     assert_eq!(
         entries_without_crate(&policy),
         [
-            r#"{ name = "windows-sys" }"#,
-            r#"{ allow = ["MIT"], name = "left-pad", version = "9.9.9" }"#,
+            "bans.skip: windows-sys",
+            "licenses.exceptions: left-pad@9.9.9",
         ]
     );
     Ok(())
@@ -201,8 +201,32 @@ fn skip_crates(policy: &Table) -> Vec<&str> {
         .collect()
 }
 
-fn entries_without_crate(_policy: &Table) -> Vec<String> {
-    Vec::new()
+/// Skip and exception entries that name their package some other way, such as
+/// cargo-deny's legacy `name`/`version` spelling. The laws cannot check them,
+/// so they are refused rather than silently dropped.
+fn entries_without_crate(policy: &Table) -> Vec<String> {
+    let skips = array(policy, "bans", "skip")
+        .iter()
+        .filter(|entry| entry.as_str().is_none())
+        .map(|entry| ("bans.skip", entry));
+    let exceptions = array(policy, "licenses", "exceptions")
+        .iter()
+        .map(|entry| ("licenses.exceptions", entry));
+    skips
+        .chain(exceptions)
+        .filter(|(_, entry)| entry.get("crate").and_then(Value::as_str).is_none())
+        .map(|(section, entry)| format!("{section}: {}", legacy_name(entry)))
+        .collect()
+}
+
+/// `name` or `name@version` from a legacy entry, so a refusal names it.
+fn legacy_name(entry: &Value) -> String {
+    let field = |key: &str| entry.get(key).and_then(Value::as_str);
+    match (field("name"), field("version")) {
+        (Some(name), Some(version)) => format!("{name}@{version}"),
+        (Some(name), None) => name.to_owned(),
+        (None, _) => format!("{entry:?}"),
+    }
 }
 
 fn exception_crates(policy: &Table) -> Vec<&str> {
@@ -245,12 +269,21 @@ fn array_of<'a>(table: &'a Table, key: &str) -> &'a [Value] {
 }
 
 /// The `crate@version` of every `[licenses] exceptions` entry that no lockfile
-/// holds as a `[[package]]` name and version.
+/// holds as a `[[package]]` name and version. Versions compare as semver does,
+/// ignoring build metadata such as `+spec-1.1.0`.
 fn stale_exceptions(policy: &Table, locks: &[Table]) -> Vec<String> {
     let locked: Vec<String> = locks.iter().flat_map(locked_packages).collect();
     exception_crates(policy)
         .into_iter()
-        .filter(|exception| !locked.iter().any(|package| package == exception))
+        .filter(|exception| {
+            !locked
+                .iter()
+                .any(|package| without_build_metadata(package) == without_build_metadata(exception))
+        })
         .map(str::to_owned)
         .collect()
+}
+
+fn without_build_metadata(spec: &str) -> &str {
+    spec.split_once('+').map_or(spec, |(release, _)| release)
 }
