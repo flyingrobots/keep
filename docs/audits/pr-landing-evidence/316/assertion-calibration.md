@@ -1,6 +1,6 @@
 # PR 316 assertion calibration ledger (#72)
 
-This ledger records that each new load-bearing assertion in this pull request ran and failed for its intended reason, as Testing Standards §4 requires. It covers the 24 new test functions: allocation and retention (4), distribution and percentiles (5), scheduling and settings (2), TSV output and summaries (3), and sample admission and reproduction (10). A compilation failure is not calibration evidence. The tests at `efe1313c` do not compile, and that failure is not counted here.
+This ledger records that each new load-bearing assertion in this pull request ran and failed for its intended reason, as Testing Standards §4 requires. It covers the 29 new test functions: allocation and retention (4), distribution and percentiles (5), scheduling and settings (2), TSV output and summaries (3), sample admission and reproduction (13), and the fuzz facade (2). It also covers the `transfer_samples` fuzz target's three oracles and one amended fuzz-registry law. A compilation failure is not calibration evidence. The tests at `efe1313c` do not compile, and that failure is not counted here.
 
 ## Method
 
@@ -67,6 +67,37 @@ Every mutation was a deliberate, uncommitted change to the code or data under te
 | Same (exactly the bound admitted) | `8389baac` | `<= limit` became `< limit` | Line 174: `Err(InputTooLarge { limit: 119 })` |
 | `a_read_failure_is_refused_with_its_source` | `8389baac` | The I/O error swallowed as end of input | Line 210: `Err(MalformedSamples { line: 1, kind: Empty })` |
 
+## Review round: CRLF byte bound and fuzz target
+
+These rows calibrate the assertions added for the two review threads, in `b1a240eb` (the CRLF byte bound) and `5068c209` (the fuzz target). Every mutation was made in the working tree at those commits and reverted with `git checkout`, or restored from a copy and compared with `cmp`. No mutated code was committed.
+
+| Mutations | Command | Profile |
+| --- | --- | --- |
+| Byte bound | `cargo test -p keep-benchmark --locked --lib byte_bound` | Debug |
+| Fuzz facade | `cargo test -p keep-benchmark --features transfer-sample-fuzz --locked --lib fuzz_facade` | Debug |
+| Fuzz registry | `cargo test --locked -p xtask fuzz_campaign::target` | Debug |
+| Fuzz oracles | `cargo +nightly-2026-07-24 fuzz build transfer_samples`, then the binary run on one seed | cargo-fuzz release with ASan |
+
+**Restored GREEN.** After the batch, the tree matched `5068c209`. `cargo test -p keep-benchmark --all-features --locked` passed 45 of 45, `cargo test --locked -p xtask --all-features` passed 583 of 583, and the rebuilt fuzz binary replayed all 179 corpus inputs without a failure.
+
+| Test (assertion) | Source | Mutation | Observed failure of the named assertion |
+| --- | --- | --- | --- |
+| `crlf_input_cut_by_the_byte_bound_is_refused_not_truncated` | `3144877a` (the unfixed parent, with the test added) | None: this is the defect the review reported, observed RED before the fix | `Ok(173)`: the final `90` was admitted as `9` |
+| Same | `b1a240eb` | The bound filter removed; separately, `<= limit` became `<= limit + 1` | `Ok(173)` both times |
+| `lf_input_cut_mid_number_by_the_byte_bound_is_refused` | `b1a240eb` | The bound filter removed; separately, `<= limit + 1` | `Ok(172)` both times. This law passed on the unfixed parent too; it guards LF input, which was never undercounted |
+| `crlf_input_of_exactly_the_byte_bound_is_admitted_whole` (admitted) | `b1a240eb` | `<= limit` became `< limit` | `Error: InputTooLarge { limit: 177 }` |
+| Same (values `[90, 90]`) | `b1a240eb` | Admission kept only the first digit of process CPU | `left: [9, 9]`, `right: [90, 90]` |
+| `input_past_the_byte_bound_is_refused_without_being_admitted`, re-observed | `b1a240eb` | `<= limit + 1`; separately, `< limit` | Line 175: `Ok((PipelineFirst, [..]))`; line 174: `Err(InputTooLarge { limit: 119 })` |
+| `the_fuzz_facade_admits_a_committed_run_at_its_exact_length` (admitted) | `5068c209` | The facade used `limit - 1` | `Error: InputTooLarge { limit: 270183 }` |
+| Same (rewrites to its bytes) | `5068c209` | `write_samples` dropped the last sample | "admitted run did not rewrite to its bytes" |
+| `the_fuzz_facade_refuses_a_committed_run_one_byte_past_its_bound` | `5068c209` | The facade used `limit + 1` | Line 34: `Ok(())` |
+| `checked_in_harness_set_is_exact_and_sorted` (amended to list `transfer_samples`) | `3144877a` with the amended law, before the target existed | None: observed RED before the target was added | `left` lacked `"transfer_samples"` |
+| Fuzz oracle: admitted input within the bound | `5068c209` | `b1a240eb`'s raw byte count reverted to the stripped count plus one, seed `crlf-cut-by-bound` | Line 20: "admitted 177 bytes past a 173-byte bound" |
+| Fuzz oracle: a rewrite is admitted again | `5068c209` | The written header gained a trailing tab, seed `committed-run` | Line 26: "a rewritten record was refused" |
+| Fuzz oracle: the rewrite is a fixed point | `5068c209` | `write_samples` dropped the last sample, seed `committed-run` | Line 28: "a rewritten record did not rewrite identically" |
+
+The facade laws' first RED was a compilation failure, because the function did not exist yet. It is not counted; the mutations above are the evidence.
+
 ## Incidental assertions
 
 These assertions are not load-bearing for a claim and were not calibrated:
@@ -74,6 +105,7 @@ These assertions are not load-bearing for a claim and were not calibrated:
 - `assert_eq!(receipt.bytes(), length)` in `read_to_write_allocates_nothing_at_any_blob_size`. It guards the receipt; the byte comparison above carries the delivery claim.
 - `assert_eq!(receipt.target(), blob.target())` in the transient and retained laws. It guards that the copy happened; the allocation assertions carry the bounds.
 - `assert!(outcome.is_ok())` in `written`, the helper in `transfer_record_tests.rs`. It is a setup check that writing to memory works.
+- `assert!(written.is_ok())` in `rewrite`, the helper in `fuzz/fuzz_targets/transfer_samples.rs`. It is a setup check that writing to memory works.
 
 ## Uncalibratable
 
@@ -88,7 +120,7 @@ Both are kept as typed refusals instead of saturating arithmetic.
 
 | Class | Count |
 | --- | --- |
-| Load-bearing assertions recorded with the named assertion failing | 42 (5 allocation, 5 distribution, 5 scheduling and settings, 6 TSV output, 21 admission and reproduction) |
+| Load-bearing assertions recorded with the named assertion failing | 53 (5 allocation, 5 distribution, 5 scheduling and settings, 6 TSV output, 25 admission and reproduction, 3 fuzz facade, 1 fuzz registry, 3 fuzz oracles) |
 | Act refusal recorded; value assertion equivalent at n = 1, so not executed | 1 (`one_sample_is_every_percentile`) |
-| Incidental, not calibrated | 4 |
+| Incidental, not calibrated | 5 |
 | Uncalibratable, with a reason | 2 (no tests) |

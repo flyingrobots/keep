@@ -68,7 +68,7 @@ The harness reports the quarter worsening as a regression at every percentile an
 
 ## Calibration of the new tests
 
-The [assertion calibration ledger](assertion-calibration.md) holds every new load-bearing assertion in this pull request with its source commit, mutation, command, profile, observed failure and restored GREEN: 43 recorded, 4 incidental and 2 uncalibratable with reasons. The calibration above covers the timing harness itself. The ledger covers the tests.
+The [assertion calibration ledger](assertion-calibration.md) holds every new load-bearing assertion in this pull request with its source commit, mutation, command, profile, observed failure and restored GREEN: 54 recorded, 5 incidental and 2 uncalibratable with reasons. The calibration above covers the timing harness itself. The ledger covers the tests.
 
 ## The September copy-loop figure
 
