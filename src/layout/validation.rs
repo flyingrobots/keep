@@ -1,8 +1,39 @@
-//! One-pass semantic flat-layout validation.
+//! Per-entry semantic flat-layout laws shared by every admission path.
 
-use super::{LayoutEntry, LayoutEntryLimit, LayoutValidationError, admitted::check_entry_limit};
+use super::LayoutValidationError;
+#[cfg(test)]
+use super::{LayoutEntry, LayoutEntryLimit, admitted::check_entry_limit};
 use crate::{BlobId, RegisteredStorageProfile};
 
+/// Whether an entry is the last of its layout, which relaxes its minimum
+/// profile length to one byte.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum EntryFinality {
+    /// At least one entry follows.
+    NonFinal,
+    /// No entry follows.
+    Final,
+}
+
+impl EntryFinality {
+    /// Classifies zero-based `position` within `entry_count` entries.
+    pub(super) fn at(position: usize, entry_count: usize) -> Self {
+        if position.checked_add(1) == Some(entry_count) {
+            Self::Final
+        } else {
+            Self::NonFinal
+        }
+    }
+}
+
+/// The batch reference algorithm that admission previously ran over a fully
+/// materialized entry list.
+///
+/// Production admission now proceeds one entry at a time through
+/// [`LayoutAdmission`](super::LayoutAdmission). This function is retained,
+/// unchanged in its order of checks, as the differential oracle that the
+/// incremental path must agree with.
+#[cfg(test)]
 pub(super) fn validate_entries(
     target: BlobId,
     profile: RegisteredStorageProfile,
@@ -17,7 +48,8 @@ pub(super) fn validate_entries(
         let observed_offset = entry.offset().get();
         validate_offset(index, expected_offset, observed_offset)?;
         let length = entry.chunk_id().length().get();
-        validate_profile_length(position, entries.len(), index, length, profile)?;
+        let finality = EntryFinality::at(position, entries.len());
+        validate_profile_length(finality, index, length, profile)?;
         expected_offset = checked_end(index, observed_offset, length)?;
     }
     validate_aggregate(target, expected_offset)
@@ -77,17 +109,14 @@ pub(super) fn validate_offset(
 }
 
 pub(super) fn validate_profile_length(
-    position: usize,
-    entry_count: usize,
+    finality: EntryFinality,
     index: u32,
     observed: u32,
     profile: RegisteredStorageProfile,
 ) -> Result<(), LayoutValidationError> {
-    let is_final = position.checked_add(1) == Some(entry_count);
-    let minimum = if is_final {
-        1
-    } else {
-        profile.minimum_chunk_length().get()
+    let minimum = match finality {
+        EntryFinality::Final => 1,
+        EntryFinality::NonFinal => profile.minimum_chunk_length().get(),
     };
     let maximum = profile.maximum_chunk_length().get();
     if (minimum..=maximum).contains(&observed) {
