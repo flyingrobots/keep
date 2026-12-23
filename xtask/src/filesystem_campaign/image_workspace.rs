@@ -1,0 +1,87 @@
+//! This module owns the image file and mount point one campaign makes.
+//!
+//! Removal is never recursive. It names the three entries this module
+//! created and removes each with a call that refuses a non-empty directory,
+//! so an unexpected file, a live mount or a wrong path stops it instead of
+//! being deleted. There is no `Drop` removal: the caller releases the
+//! workspace explicitly and reports a failure.
+
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const CREATION_ATTEMPTS: u16 = 1_024;
+static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(0);
+
+/// A directory this process created, holding one image and one mount point.
+///
+/// The names are short because crash-matrix sockets are made below them and a
+/// Unix socket path has about 100 bytes.
+pub(super) struct ImageWorkspace {
+    root: PathBuf,
+}
+
+impl ImageWorkspace {
+    /// Creates one new directory beneath `parent`; an existing one is never
+    /// adopted.
+    pub(super) fn create_in(parent: &Path) -> io::Result<Self> {
+        let parent = parent.canonicalize()?;
+        for _ in 0_u16..CREATION_ATTEMPTS {
+            let sequence = NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed);
+            let root = parent.join(format!("keep-fs-{}-{sequence}", std::process::id()));
+            match fs::create_dir(&root) {
+                Ok(()) => return Ok(Self { root }),
+                Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(source) => return Err(source),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "filesystem workspace collision bound exhausted",
+        ))
+    }
+
+    /// Creates the mount point and an image with `bytes` of reserved space.
+    ///
+    /// Reserving refuses a full disk here, before any test runs. A sparse
+    /// image would report it later, as I/O errors inside the tested volume.
+    pub(super) fn populate(&self, bytes: u64) -> io::Result<()> {
+        fs::create_dir(self.mount_point())?;
+        let image = File::create_new(self.image())?;
+        rustix::fs::fallocate(&image, rustix::fs::FallocateFlags::empty(), 0, bytes)?;
+        Ok(())
+    }
+
+    /// The directory that holds everything the campaign makes.
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The image file.
+    pub(super) fn image(&self) -> PathBuf {
+        self.root.join("image")
+    }
+
+    /// The directory the image is mounted on.
+    pub(super) fn mount_point(&self) -> PathBuf {
+        self.root.join("m")
+    }
+
+    /// Removes the mount point, the image and the workspace, in that order.
+    ///
+    /// The mount point goes first: while the image is still mounted the kernel
+    /// refuses to remove it, and the image is then kept too.
+    pub(super) fn remove(&self) -> io::Result<()> {
+        absent_is_removed(fs::remove_dir(self.mount_point()))?;
+        absent_is_removed(fs::remove_file(self.image()))?;
+        fs::remove_dir(&self.root)
+    }
+}
+
+fn absent_is_removed(removal: io::Result<()>) -> io::Result<()> {
+    match removal {
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}

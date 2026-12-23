@@ -91,7 +91,7 @@ fn missing_command_returns_the_versioned_usage_contract() -> Result<(), io::Erro
           chunk-id-conformance-check|conformance-check|\
           documentation-integrity-check|documentation-policy-profile|\
           documentation-refusal-check|\
-          durability-crash-matrix|golden-file-worldline-check|\
+          durability-crash-matrix|filesystem-campaign|golden-file-worldline-check|\
           prepare-fuzz-corpus|fuzz|\
           source-structure-check|verify>\n"
     );

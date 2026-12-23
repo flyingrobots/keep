@@ -67,6 +67,31 @@ pub(crate) fn status(
     })
 }
 
+/// Holds back a terminal signal while its owner still has cleanup to do.
+///
+/// Children run under their own guards, so the first signal ends the active
+/// child and this scope keeps the process alive to release what it made. A
+/// second signal takes the default action at once.
+pub(crate) struct TerminationDeferral {
+    program: &'static str,
+    interrupts: InterruptGuard,
+}
+
+impl TerminationDeferral {
+    /// Starts deferring for `program`, the name used in the refusal.
+    pub(crate) fn begin(program: &'static str) -> Result<Self, ProcessError> {
+        Ok(Self {
+            program,
+            interrupts: InterruptGuard::begin(program)?,
+        })
+    }
+
+    /// Refuses when a terminal signal has arrived since this scope began.
+    pub(crate) fn admit(&self) -> Result<(), ProcessError> {
+        self.interrupts.refusal(self.program).map_or(Ok(()), Err)
+    }
+}
+
 /// Spawns a child in a dedicated process group.
 pub(crate) fn spawn_in_process_group(
     command: &mut Command,
