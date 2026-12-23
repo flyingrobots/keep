@@ -35,7 +35,7 @@ Axio stays out of Keep's runtime dependency graph. A receipt grants no mount per
 
 Keep's platform design already separates shared protocol adapters from native observations. Extend the Linux adapter through a profile predicate. Keep the common laws above it. Preserve typed refusals and the existing ext4 checks.
 
-Start with the existing commands on an admitted scratch volume.
+Start with the existing commands on an admitted scratch volume. The tests take their scratch root from `KEEP_TEST_SCRATCH_ROOT`, and the crash matrix takes it from `TMPDIR`. Set both to a directory on that volume.
 
 ```sh
 cargo test --all-features
