@@ -90,6 +90,20 @@ fn changed_package_install_command_is_refused() {
 }
 
 #[test]
+fn filesystem_campaigns_job_refuses_a_changed_package_install() {
+    let workflow = mutate_policy(
+        "sudo apt-get install --yes btrfs-progs\n",
+        "sudo apt-get install --yes btrfs-progs xfsprogs\n",
+    );
+
+    assert_job_refusal(
+        &admit(&workflow),
+        "jobs.filesystem-campaigns",
+        "run commands that install tools are reviewed",
+    );
+}
+
+#[test]
 fn unreviewed_cargo_install_command_is_refused() {
     let workflow = mutate_policy(
         "        run: cargo deny --workspace check\n",

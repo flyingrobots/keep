@@ -284,3 +284,31 @@ pub(in super::super) const REVIEWED_COMMANDS: &[ReviewedCommand] = &[
         LinuxRunner,
     ),
 ];
+
+/// Reviewed commands that the workflow gained after the split.
+///
+/// Each runs on the `ubuntu-latest` runner and provisions its own filesystem.
+/// `--required` makes a kind the runner cannot provide fail the job.
+pub(in super::super) const ADDED_COMMANDS: &[ReviewedCommand] = &[
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4 --required -- ",
+            "cargo xtask durability-crash-matrix",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4 --required -- ",
+            "cargo test --locked --all-features --test catalog_writer",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        "cargo xtask filesystem-campaign btrfs --required",
+        Development,
+        LinuxRunner,
+    ),
+];

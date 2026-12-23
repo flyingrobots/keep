@@ -144,7 +144,7 @@ This section is the execution-profile record for the required jobs of [CI](../..
 | Budget | The slowest required job finishes in at most 10 minutes of wall time on a warm cache. The cold-cache time is recorded, not budgeted. |
 | Owner | `@flyingrobots`. |
 | Enforcing mechanism | Review of the measured times below. The macOS jobs carry `timeout-minutes: 30` as a resource deadline, not as the budget; the Linux jobs cannot carry a job key other than `name`, `runs-on` and `steps` under the [tool-install contract](../dependencies/ci-installed-tools.md), so they keep GitHub's default deadline. No mechanism fails a run that exceeds 10 minutes. |
-| Coverage guard | [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs), run by `cargo xtask documentation-integrity-check`, refuses a workflow in which any `cargo` command of the pre-split workflow (main `7495d7a0747b51a2d1ae1dc3b3ec2fb7011007f3`) does not run exactly once, in the same profile, on the same runner and APFS variant, in an unconditional step of an unconditional job. A law proves its table is exactly that workflow's commands. |
+| Coverage guard | [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs), run by `cargo xtask documentation-integrity-check`, refuses a workflow in which any `cargo` command of the pre-split workflow (main `7495d7a0747b51a2d1ae1dc3b3ec2fb7011007f3`) does not run exactly once, in the same profile, on the same runner and APFS variant, in an unconditional step of an unconditional job. A law proves its table is exactly that workflow's commands. A second table holds the reviewed commands added since. |
 | Build cache | [`actions/cache` 6.1.0](../dependencies/actions-cache-6.1.0.md), keyed on the job, profile, runner and the hash of `Cargo.lock` and `rust-toolchain.toml`, with no fallback key. |
 | Artifact destination | The job logs and the step timings of each run. |
 
@@ -161,6 +161,7 @@ This section is the execution-profile record for the required jobs of [CI](../..
 | `Native macOS storage (case-sensitive APFS recovery)` (`macos-case-sensitive-recovery`) | `macos-15` | On its own case-sensitive image: the volume-reattachment law and the debug crash matrix. |
 | `Documentation and workflow integrity`, `Runtime fuzz smoke`, `Dependency policy` | `ubuntu-latest` | Unchanged. |
 | `Large-input release lane` (`large-input-lane`) | `ubuntu-latest` | Added by flyingrobots/keep#450; unchanged here and not covered by the build cache. |
+| `Provisioned filesystem campaigns` (`filesystem-campaigns`) | `ubuntu-latest` | Added by flyingrobots/keep#480: the debug crash matrix and the `catalog_writer` laws on a [provisioned ext4 filesystem](#provisioned-filesystem-campaigns), and default Btrfs provisioned and observed. |
 | `Keep CI` (`keep-ci`) | `ubuntu-latest` | Added by flyingrobots/keep#465: the [aggregate gate](#aggregate-ci-gate) over every job above. No `cargo` command. |
 
 The case-sensitive jobs no longer inherit the default-APFS scratch selection that the serial job set before mounting the image. Every case-sensitive command already names its scratch location inline (`KEEP_TEST_SCRATCH_ROOT` or `TMPDIR`), the suite also sets `KEEP_TEST_EXPECT_APFS_VARIANT` inline, and the reattachment law and the crash matrix do not read that variable, so each command observes the same filesystem as before. The reattachment law and the crash matrix now run on a fresh image instead of one the suite has used; each creates its own store, and neither reads state the suite leaves behind.
@@ -216,7 +217,7 @@ The slowest required job is `Native macOS storage (case-sensitive APFS)`: 8 min 
 
 - **No failing budget.** A run over 10 minutes is visible only in review.
 - **Unread setup steps.** The inventory reads `cargo` commands and the scratch-selection and mount steps. It does not read the toolchain, cache or tool-install steps, or a step that writes `$GITHUB_ENV` with another value between a selection and a command.
-- **Shared quota.** One lockfile hash stores about 4.1 GB of entries across the seven keys (the Linux debug-suite entry alone is 1.3 GB), against the repository's cache quota. Eviction makes a job cold again; cold times are recorded above.
+- **Shared quota.** One lockfile hash stores about 4.1 GB of entries across the seven keys then in use (the Linux debug-suite entry alone is 1.3 GB), against the repository's cache quota. Eviction makes a job cold again; cold times are recorded above.
 
 ## Aggregate CI gate
 
@@ -287,6 +288,44 @@ Only this job runs the lane. The release test steps of the `Rust release tests` 
 - **Platforms.** Only hosted Linux x86_64 runs the lane; macOS and other architectures do not. A local `cargo test --all-features --release` still runs it.
 - **Path filtering.** The lane runs on every pull request, not only those touching `src/`, `tests/` or `Cargo.lock`: the workflow contract admits only unfiltered triggers.
 - **Protocol-maximum chunk counts** through the detector need at least 16 GiB of input and are not exercised.
+
+## Provisioned filesystem campaigns
+
+This section is the execution-profile record for `cargo xtask filesystem-campaign` (flyingrobots/keep#480), which runs a test command on an empty filesystem of a named kind and removes that filesystem afterwards. It is tool evidence: it shows where a test ran, not that Keep supports the filesystem. What Keep admits is in [filesystem platforms](../architecture/filesystem-platforms.md).
+
+```sh
+cargo xtask filesystem-campaign <ext2|ext3|ext4|btrfs> [--required] [-- COMMAND [ARGUMENT]...]
+```
+
+Without a command it provisions, reports and removes. Build the tests before a campaign, because the image has 1 GiB and the compiler's own temporary files would count as use of a scratch root:
+
+```sh
+cargo test --locked --all-features --test catalog_writer --no-run
+cargo xtask filesystem-campaign ext4 -- cargo test --locked --all-features --test catalog_writer
+cargo xtask filesystem-campaign ext4 -- cargo xtask durability-crash-matrix
+```
+
+| Field | Value |
+| --- | --- |
+| Source | [`xtask/src/filesystem_campaign.rs`](../../xtask/src/filesystem_campaign.rs) and the directory beside it. |
+| Needs | Linux, loop devices, `mkfs` for the kind, a kernel driver for it, and `sudo` without a password. Run it as an ordinary user: root is refused, because the tests must run as an ordinary store owner. |
+| Privileges | `sudo -n` runs `mount`, `umount`, and `install -d` for the two scratch directories. The image is made and the campaign runs as the caller. |
+| Placement | The mount under `KEEP_TEST_SCRATCH_ROOT` and under `TMPDIR` is read from `/proc/self/mountinfo` through an opened descriptor. Each must have the requested type, be the mount this command made, and, for Btrfs, carry neither `nodatacow` nor `nodatasum`. Otherwise the campaign does not start. |
+| Use | After a successful campaign, the command reports which of the two roots had an entry made or removed directly in it, and fails when neither did. |
+| Unavailable kind | Reported as `SKIPPED` with the reason, exit 0. With `--required`, a failure. A tool that is present and fails, or a full disk, is always a failure. |
+| Cleanup | The mount and then the mount point, the image and their directory are removed after success, failure, or the first terminal signal. Removal is not recursive, so an unexpected file or a live mount stops it, and the error names what is left. |
+| CI stage | The `Provisioned filesystem campaigns` job (`filesystem-campaigns`), on `ubuntu-latest`: the debug crash matrix and the `catalog_writer` laws on ext4, and default Btrfs provisioned and observed. [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs) refuses a workflow that drops one of them or its `--required`. |
+| Owner | `@flyingrobots`. |
+| Artifact destination | The job log: the kind that was made, the mount observed under each root, which roots were used, and the release. |
+
+The report states the kind that was made and, separately, what is observed, because the observation alone does not tell the ext kinds apart. The type in `mountinfo` names the driver: an ext2 or ext3 image mounted with `-t ext4` reports `ext4`. This command mounts each image with the driver name of its own kind.
+
+### Campaign gaps
+
+- **`SIGKILL`.** Killing the command itself, or a second terminal signal, leaves the mount and its `keep-fs-PID-N` directory in the temporary directory. Unmount `keep-fs-PID-N/m`, then remove the directory.
+- **One used root is enough.** The crash matrix uses only `TMPDIR` and the storage tests use only `KEEP_TEST_SCRATCH_ROOT`, so the command cannot require both. Read the report to see which one was used.
+- **Btrfs laws.** Keep refuses Btrfs, so no Keep test runs on it.
+- **Budget.** The job has no measured hosted wall time yet, and like the other tool-install jobs it cannot carry `timeout-minutes`.
 
 ## PR Changelog workflow
 

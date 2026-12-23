@@ -8,7 +8,7 @@
 use super::super::super::error::DocumentationError;
 use super::super::CI_PATH;
 use super::reviewed_commands::CargoProfile;
-use super::{Filesystem, REVIEWED_COMMANDS, admit, observe, parse};
+use super::{ADDED_COMMANDS, Filesystem, REVIEWED_COMMANDS, admit, admit_commands, observe, parse};
 
 const PRE_SPLIT_WORKFLOW: &str = include_str!("pre_split_ci.yml");
 const COMMITTED_WORKFLOW: &str = include_str!("../../../../../.github/workflows/ci.yml");
@@ -40,7 +40,7 @@ fn the_reviewed_inventory_is_exactly_the_pre_split_workflow_commands()
 
 #[test]
 fn the_pre_split_workflow_satisfies_the_inventory() {
-    let result = admit(PRE_SPLIT_WORKFLOW);
+    let result = admit_commands(PRE_SPLIT_WORKFLOW, REVIEWED_COMMANDS);
 
     assert!(result.is_ok(), "observed {result:?}");
 }
@@ -54,7 +54,7 @@ fn the_committed_workflow_runs_every_reviewed_command_once_on_its_filesystem() {
 
 #[test]
 fn each_reviewed_profile_agrees_with_the_command_flags() {
-    for row in REVIEWED_COMMANDS {
+    for row in REVIEWED_COMMANDS.iter().chain(ADDED_COMMANDS) {
         let release_flag =
             row.command.contains("--release") || row.command.contains("--profile release");
         match row.profile {
@@ -62,6 +62,25 @@ fn each_reviewed_profile_agrees_with_the_command_flags() {
             CargoProfile::Development => assert!(!release_flag, "{row:?} selects release"),
             CargoProfile::ToolSelected => {}
         }
+    }
+}
+
+#[test]
+fn a_provisioned_campaign_that_may_skip_is_refused() {
+    for row in ADDED_COMMANDS {
+        let optional = row.command.replace(" --required", "");
+        let workflow = COMMITTED_WORKFLOW.replace(
+            &format!("        run: {}\n", row.command),
+            &format!("        run: {optional}\n"),
+        );
+
+        assert_refusal(
+            &admit(&workflow),
+            row.command,
+            row.filesystem,
+            row.profile,
+            "reviewed test command runs on its filesystem",
+        );
     }
 }
 

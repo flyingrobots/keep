@@ -28,6 +28,7 @@ const MANDATORY_JOBS: &[&str] = &[
     "fuzz-smoke",
     "dependency-policy",
     "large-input-lane",
+    "filesystem-campaigns",
 ];
 
 const UNNEEDED: &str = "Keep CI needs every other job of the workflow";
