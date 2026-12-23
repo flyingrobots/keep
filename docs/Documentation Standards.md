@@ -53,6 +53,7 @@ Keep keeps its durable truth in a small set of known places.
 | `docs/threat-model/` | What Keep defends against, and what it explicitly does not. |
 | `docs/recovery/` | The crash-point catalog, the publication protocol, and the documented lawful state recovery must reach. |
 | `docs/adr/` | ADRs for decisions that cut across subsystems or predate a colocated home. A new ADR takes a number and a descriptive slug; the accepted records that predate that rule keep their unnumbered names and remain in force. See §3.10. |
+| `docs/rfcs/` | Proposals under review. An RFC describes intended work and is not evidence of current behavior. An accepted decision is recorded in an ADR or a colocated `rationale.md`. |
 | `docs/<category>/<concept>/rationale.md` | Colocated decision record for a decision scoped to one concept: the decision, alternatives rejected, and why. See §3.10. |
 | `docs/dependencies/` | Dependency and development-tool admission records: scope, selected features, resolved graph, risks, and review triggers. |
 | `CONTRIBUTING.md` | Contributor-facing operational contract: what to read, required local checks, and PR expectations. |
