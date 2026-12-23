@@ -123,7 +123,15 @@ fn on_provisioned(
         .populate(IMAGE_BYTES)
         .map_err(|source| Error::io("reserve the filesystem image", source))?;
     let image = workspace.image();
-    system_tool::run(kind.make_program(), [OsStr::new("-q"), image.as_os_str()])?;
+    let options = [&["-q"], kind.keep_reservation()].concat();
+    let arguments = options
+        .into_iter()
+        .map(OsStr::new)
+        .chain([image.as_os_str()]);
+    system_tool::run(kind.make_program(), arguments)?;
+    workspace
+        .require_reserved(IMAGE_BYTES)
+        .map_err(|source| Error::io("keep the filesystem image reserved", source))?;
     mount(kind, workspace)?;
     let roots = ScratchRoots::on(&workspace.mount_point());
     create_owned(&roots)?;

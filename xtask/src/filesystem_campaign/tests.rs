@@ -245,6 +245,26 @@ fn removing_a_workspace_takes_exactly_what_it_made() -> Result<(), Error> {
 }
 
 #[test]
+fn an_image_whose_space_went_back_to_the_host_is_refused() -> Result<(), Error> {
+    const BYTES: u64 = 1_048_576;
+    let directory = scratch_directory()?;
+    let workspace = ImageWorkspace::create_in(directory.path()).map_err(test_io)?;
+    workspace.populate(BYTES).map_err(test_io)?;
+    let whole = workspace.require_reserved(BYTES);
+    // The length stays and the blocks are gone, as after a discard.
+    let image = fs::File::create(workspace.image()).map_err(test_io)?;
+    image.set_len(BYTES).map_err(test_io)?;
+    let discarded = workspace.require_reserved(BYTES);
+    drop(image);
+    workspace.remove().map_err(test_io)?;
+    directory.close().map_err(test_io)?;
+
+    assert!(whole.is_ok(), "{whole:?}");
+    assert!(discarded.is_err(), "an image without its blocks passed");
+    Ok(())
+}
+
+#[test]
 fn a_mount_point_that_is_not_empty_stops_removal_and_keeps_every_file() -> Result<(), Error> {
     let directory = scratch_directory()?;
     let workspace = ImageWorkspace::create_in(directory.path()).map_err(test_io)?;

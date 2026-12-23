@@ -8,10 +8,13 @@
 
 use std::fs::{self, File};
 use std::io;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const CREATION_ATTEMPTS: u16 = 1_024;
+/// The unit of `st_blocks`, whatever the filesystem's own block size is.
+const BLOCK_BYTES: u64 = 512;
 static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(0);
 
 /// A directory this process created, holding one image and one mount point.
@@ -51,6 +54,21 @@ impl ImageWorkspace {
         let image = File::create_new(self.image())?;
         rustix::fs::fallocate(&image, rustix::fs::FallocateFlags::empty(), 0, bytes)?;
         Ok(())
+    }
+
+    /// Refuses an image that no longer has `bytes` of space of its own.
+    ///
+    /// The program that makes the filesystem can give reserved space back.
+    pub(super) fn require_reserved(&self, bytes: u64) -> io::Result<()> {
+        let allocated = fs::metadata(self.image())?
+            .blocks()
+            .saturating_mul(BLOCK_BYTES);
+        if allocated >= bytes {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "the image has {allocated} of {bytes} bytes reserved"
+        )))
     }
 
     /// The directory that holds everything the campaign makes.

@@ -44,6 +44,17 @@ impl FilesystemKind {
         }
     }
 
+    /// The arguments that make it without discarding the image's free blocks.
+    ///
+    /// Each program discards them by default. On an image file that gives the
+    /// reserved space back to the host.
+    pub(super) const fn keep_reservation(self) -> &'static [&'static str] {
+        match self {
+            Self::Ext2 | Self::Ext3 | Self::Ext4 => &["-E", "nodiscard"],
+            Self::Btrfs => &["--nodiscard"],
+        }
+    }
+
     /// Mount options that take a filesystem outside its default settings.
     pub(super) const fn refused_options(self) -> &'static [&'static str] {
         match self {
