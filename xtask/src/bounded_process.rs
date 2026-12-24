@@ -10,15 +10,14 @@ mod input;
 mod interrupt;
 mod process_group;
 mod reader;
+mod run_to_end;
 
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 use std::time::Duration;
 
 use capture::wait_for_child;
-pub(crate) use capture::{
-    capture, capture_to_end, capture_with, capture_with_input_limits, capture_with_limits,
-};
+pub(crate) use capture::{capture, capture_with, capture_with_input_limits, capture_with_limits};
 pub(crate) use capture_limit::CaptureLimits;
 use deadline::ProcessDeadline;
 pub(crate) use error::ProcessError;
@@ -26,6 +25,7 @@ pub(crate) use group_status::status_ending_group;
 use interrupt::InterruptGuard;
 pub(crate) use process_group::ProcessGroup;
 use reader::ReaderWorker;
+pub(crate) use run_to_end::run_to_end;
 
 /// The completed child status and any output retained by the selected mode.
 ///

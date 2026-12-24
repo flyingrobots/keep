@@ -18,9 +18,6 @@ use crate::diagnostic::escaped_path;
 /// Room for the crash matrix and the test suites, not for build output.
 pub(super) const IMAGE_BYTES: u64 = 1_073_741_824;
 const REGISTERED_DRIVERS: &str = "/proc/filesystems";
-/// What `mount` of util-linux says, in the C locale, when the kernel does not
-/// know the type.
-const UNKNOWN_TYPE: &str = "unknown filesystem type";
 /// How long a busy unmount is asked again, for a descendant that is exiting.
 const UNMOUNT_WAIT: Duration = Duration::from_secs(10);
 const UNMOUNT_INTERVAL: Duration = Duration::from_millis(100);
@@ -64,8 +61,11 @@ pub(super) fn mount(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<
             workspace.mount_point().as_os_str(),
         ],
     );
-    mounted
-        .map_err(|error| refused_mount(kind, error, || std::fs::read_to_string(REGISTERED_DRIVERS)))
+    mounted.map_err(|error| {
+        refused_mount(kind, &workspace.mount_point(), error, || {
+            std::fs::read_to_string(REGISTERED_DRIVERS)
+        })
+    })
 }
 
 /// Tells a missing driver from another failure to mount.
@@ -76,12 +76,20 @@ pub(super) fn mount(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<
 /// driver. `mount` therefore has to say so too.
 pub(super) fn refused_mount(
     kind: FilesystemKind,
+    mount_point: &Path,
     error: Error,
     drivers: impl FnOnce() -> io::Result<String>,
 ) -> Error {
+    // What `mount` of util-linux prints in the C locale. Another wording stays
+    // a failure of the tool, which is never a skip.
+    let refusal = format!(
+        "mount: {}: unknown filesystem type '{}'.",
+        mount_point.display(),
+        kind.identifier()
+    );
     let unknown_type = matches!(
         &error,
-        Error::ToolFailed { diagnostic, .. } if diagnostic.contains(UNKNOWN_TYPE)
+        Error::ToolFailed { diagnostic, .. } if diagnostic.lines().any(|line| line == refusal)
     );
     if !unknown_type {
         return error;

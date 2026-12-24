@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::error::{FilesystemCampaignError as Error, Unavailability};
-use crate::bounded_process::{ProcessError, ProcessOutput, capture, capture_to_end};
+use crate::bounded_process::{ProcessError, ProcessOutput, capture, run_to_end};
 
 const TOOL_DEADLINE: Duration = Duration::from_mins(1);
 /// Where the tools are looked up. An ordinary user's `PATH` often lacks the
@@ -40,11 +40,7 @@ pub(super) fn run_privileged(
 ) -> Result<(), Error> {
     let mut command = Command::new(SUDO);
     command.arg("-n").arg(program).args(arguments);
-    admit(
-        SUDO,
-        program,
-        capture_to_end(program, isolated(&mut command)),
-    )
+    admit(SUDO, program, run_to_end(program, isolated(&mut command)))
 }
 
 fn isolated(command: &mut Command) -> &mut Command {

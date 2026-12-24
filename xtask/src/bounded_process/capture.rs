@@ -30,22 +30,6 @@ pub(crate) fn capture(
     capture_with(program, command, deadline, Command::spawn)
 }
 
-/// Runs a child to its own end and captures bounded output and error.
-///
-/// For a child of another user, which this process may not kill: a deadline or a
-/// signal could only stop waiting for it. A caller that has cleanup to do holds
-/// the first signal with a [`TerminationDeferral`](super::TerminationDeferral).
-pub(crate) fn capture_to_end(
-    program: &'static str,
-    command: &mut Command,
-) -> Result<ProcessOutput, ProcessError> {
-    let deadline = ProcessDeadline::new(program, None)?;
-    let interrupts = InterruptGuard::detached();
-    let limits = DEFAULT_CAPTURE_LIMITS;
-    CapturedProcess::start(program, command, Command::spawn, interrupts, limits)?
-        .finish(program, &deadline)
-}
-
 /// Runs one captured child through an injected spawn boundary.
 ///
 /// This variant retains the default one-mebibyte limit for each stream while

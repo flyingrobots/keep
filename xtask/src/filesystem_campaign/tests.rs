@@ -226,9 +226,26 @@ fn a_mount_that_fails_for_another_reason_is_not_a_missing_driver() {
         code: Some(32),
         diagnostic: String::from("mount: /m: failed to setup loop device for /image."),
     };
-    let outcome = refused_mount(FilesystemKind::Btrfs, no_loop_device, || {
-        Ok(String::from("\text4\n"))
-    });
+    let outcome = refused_mount(
+        FilesystemKind::Btrfs,
+        Path::new("/m"),
+        no_loop_device,
+        || Ok(String::from("\text4\n")),
+    );
+
+    assert!(matches!(outcome, Error::ToolFailed { .. }), "{outcome:?}");
+}
+
+#[test]
+fn a_path_that_reads_like_the_refusal_is_not_a_missing_driver() {
+    let mount_point = "/a: unknown filesystem type 'btrfs'./m";
+    let failed = Error::ToolFailed {
+        program: "mount",
+        code: Some(32),
+        diagnostic: format!("mount: {mount_point}: failed to setup loop device for /image."),
+    };
+    let place = Path::new(mount_point);
+    let outcome = refused_mount(FilesystemKind::Btrfs, place, failed, || Ok(String::new()));
 
     assert!(matches!(outcome, Error::ToolFailed { .. }), "{outcome:?}");
 }
@@ -248,15 +265,44 @@ fn only_a_completed_refusal_is_a_missing_driver() {
     };
     let drivers = || Ok(String::from("nodev\ttmpfs\n\text4\n"));
     let unreadable = || Err(io::Error::other("the driver table is unreadable"));
-    let stopped = refused_mount(FilesystemKind::Btrfs, interrupted(), drivers);
-    let kept = refused_mount(FilesystemKind::Btrfs, interrupted(), unreadable);
-    let unknown = refused_mount(FilesystemKind::Btrfs, refused(), unreadable);
-    let missing = refused_mount(FilesystemKind::Btrfs, refused(), drivers);
-    let other = refused_mount(FilesystemKind::Ext4, refused(), drivers);
+    let stopped = refused_mount(
+        FilesystemKind::Btrfs,
+        Path::new("/m"),
+        interrupted(),
+        drivers,
+    );
+    let kept = refused_mount(
+        FilesystemKind::Btrfs,
+        Path::new("/m"),
+        interrupted(),
+        unreadable,
+    );
+    let unknown = refused_mount(
+        FilesystemKind::Btrfs,
+        Path::new("/m"),
+        refused(),
+        unreadable,
+    );
+    let missing = refused_mount(FilesystemKind::Btrfs, Path::new("/m"), refused(), drivers);
+    let other = refused_mount(FilesystemKind::Ext4, Path::new("/m"), refused(), drivers);
 
-    assert!(matches!(stopped, Error::Process(_)), "{stopped:?}");
-    assert!(matches!(kept, Error::Process(_)), "{kept:?}");
-    assert!(matches!(unknown, Error::Io { .. }), "{unknown:?}");
+    for outcome in [stopped, kept] {
+        assert!(
+            matches!(
+                outcome,
+                Error::Process(ProcessError::Interrupted {
+                    program: "mount",
+                    signal: "SIGTERM",
+                })
+            ),
+            "{outcome:?}"
+        );
+    }
+    assert!(
+        matches!(&unknown, Error::Io { action: "read the registered filesystem drivers", source }
+            if source.kind() == io::ErrorKind::Other),
+        "{unknown:?}"
+    );
     assert!(
         matches!(missing, Error::Unavailable(Unavailability::MissingDriver)),
         "{missing:?}"
@@ -284,7 +330,8 @@ fn a_workspace_path_without_an_exact_spelling_is_refused() -> Result<(), Error> 
         fs::remove_dir(&ambiguous).map_err(test_io)?;
         directory.close().map_err(test_io)?;
 
-        assert!(refused.is_err(), "{name:?} was admitted");
+        let refused = refused.err().map(|error| error.kind());
+        assert_eq!(refused, Some(io::ErrorKind::InvalidInput), "{name:?}");
         assert_eq!(created, 0);
     }
     Ok(())

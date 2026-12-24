@@ -6,7 +6,7 @@
 //! signal to this process, which every active child operation observes.
 
 use std::cell::Cell;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -196,8 +196,10 @@ fn place_on_ext4(workspace: &ImageWorkspace) -> Result<[Placed; 2], Error> {
 fn a_btrfs_request_on_a_mounted_ext4_never_starts() -> Result<(), Error> {
     let workspace = ImageWorkspace::create_in(&std::env::temp_dir())
         .map_err(|source| Error::io("prepare the test", source))?;
+    let deferral = TerminationDeferral::begin("wrong-kind law")?;
     let placed = place_on_ext4(&workspace);
     let released = provisioned_filesystem::release(&workspace, &mut Vec::new());
+    deferral.admit()?;
     assert!(released.is_ok(), "{released:?} after {placed:?}");
     let [(btrfs, btrfs_started), (ext4, ext4_started)] = placed?;
 
@@ -320,8 +322,9 @@ fn a_process_left_in_the_campaigns_group_is_ended() -> io::Result<()> {
 fn a_mount_kept_busy_outside_the_group_is_left_and_named() -> io::Result<()> {
     let campaign = in_temporary(
         "busy",
-        "cd \"$TMPDIR\" && { setsid sh -c 'touch detached; exec sleep 20' & } && \
-         until test -e detached; do sleep 0.1; done",
+        "cd \"$TMPDIR\" && touch case && \
+         ready=$({ setsid sh -c 'echo ready; exec sleep 20 >/dev/null' & }) && \
+         test \"$ready\" = ready",
     )?;
     let workspace = campaign.left_workspace()?;
     let kept = workspace.join("image").exists() && mounts_below(&campaign.parent)? == 1;
@@ -348,14 +351,28 @@ fn a_mount_kept_busy_outside_the_group_is_left_and_named() -> io::Result<()> {
 fn a_privileged_tool_has_ended_when_its_run_returns() -> io::Result<()> {
     let marker = std::env::temp_dir().join(format!("keep-real-ended-{}", std::process::id()));
     let deferral = TerminationDeferral::begin("privileged law").map_err(io::Error::other)?;
-    let script = format!(
-        "kill -TERM {}; sleep 3; touch '{}'",
-        std::process::id(),
-        marker.display()
+    let process = OsString::from(std::process::id().to_string());
+    let script = OsStr::new("kill -TERM \"$1\"; sleep 3; touch -- \"$2\"");
+    let outcome = system_tool::run_privileged(
+        "sh",
+        [
+            OsStr::new("-c"),
+            script,
+            OsStr::new("sh"),
+            &process,
+            marker.as_os_str(),
+        ],
     );
-    let outcome = system_tool::run_privileged("sh", ["-c", &script]);
     let ended = marker.exists();
-    let interrupted = deferral.admit();
+    // Another thread records the signal, perhaps later than the tool ends.
+    let sent = Instant::now();
+    let interrupted = loop {
+        let admitted = deferral.admit();
+        if admitted.is_err() || sent.elapsed() >= HOLDER_WAIT {
+            break admitted;
+        }
+        thread::sleep(POLL_INTERVAL);
+    };
     let removed = system_tool::run_privileged("rm", [marker.as_os_str()]);
 
     assert!(ended, "the tool was still running: {outcome:?}");

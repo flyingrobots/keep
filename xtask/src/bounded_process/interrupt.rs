@@ -53,17 +53,6 @@ impl InterruptGuard {
         interrupt_controller(program)?.register(program)
     }
 
-    /// A guard that no signal reaches, for a child that has to run to its end.
-    ///
-    /// Another live guard has to hold a signal for the caller meanwhile. Without
-    /// one, the signal takes its default action.
-    pub(super) fn detached() -> Self {
-        Self {
-            registry: Arc::default(),
-            state: Arc::new(InterruptState::new()),
-        }
-    }
-
     /// Returns the first terminal signal observed for this operation.
     ///
     /// Observation is nonblocking. The returned refusal consumes the guard's
