@@ -38,8 +38,8 @@ keep = { path = "..", version = "=0.0.0", optional = true }
 md-5 = { version = "=0.11.0", default-features = false, optional = true }
 # Dedicated unsafe boundary sets exact child working directories by descriptor.
 repository-process-spawn = { path = "../repository-process-spawn", version = "=0.0.0", optional = true }
-# Safe POSIX descriptor flags and process-group signaling bound repository tools.
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std"], optional = true }
+# Safe POSIX descriptor flags, polling and process-group signaling bound repository tools.
+rustix = { version = "=1.1.6", default-features = false, features = ["event", "fs", "process", "std"], optional = true }
 # Serde drives duplicate-refusing repository JSON admission; no types escape xtask.
 serde = { version = "=1.0.230", default-features = false, features = ["std"], optional = true }
 # Typed JSON admission checks the committed documentation-tool lock graph.

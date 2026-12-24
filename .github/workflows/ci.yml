@@ -466,6 +466,59 @@ jobs:
       - name: Check fuzz security advisories
         run: cargo audit --file fuzz/Cargo.lock
 
+  # Each campaign makes its own filesystem in an image file, checks that both
+  # scratch roots are on it, runs, checks them again, and removes it. `--uses`
+  # names the scratch root the campaign has to have used. `--required` turns a kind
+  # this runner cannot provide into a failure. Keep refuses Btrfs today, so
+  # Btrfs is provisioned and observed only. See docs/testing/enforcement.md,
+  # "Provisioned filesystem campaigns".
+  filesystem-campaigns:
+    name: Provisioned filesystem campaigns
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Restore Rust build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            !target/*/incremental/
+          key: filesystem-campaigns-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      - name: Install Btrfs tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes btrfs-progs
+          mkfs.btrfs --version
+
+      # Built outside the campaign: the compiler writes to TMPDIR, which would
+      # count as use of a scratch root.
+      - name: Build the campaign tests
+        run: cargo test --locked --all-features --test catalog_writer --no-run
+
+      # Ignored elsewhere. Here each law mounts its own images and cannot skip.
+      - name: Run the campaign command's laws on real mounts
+        run: cargo test --locked --package xtask --bin xtask filesystem_campaign::real_mount_tests -- --ignored --test-threads=1
+
+      - name: Run process-death crash matrix on provisioned ext4
+        run: cargo xtask filesystem-campaign ext4 --required --uses TMPDIR -- cargo xtask durability-crash-matrix
+
+      - name: Run catalog-writer laws on provisioned ext4
+        run: cargo xtask filesystem-campaign ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test catalog_writer
+
+      - name: Provision and observe default Btrfs
+        run: cargo xtask filesystem-campaign btrfs --required
+
   # The large-input lane: the allocation laws at sizes too large for the
   # default suite (tests/large_input_lane.rs). Its budget and owner are in
   # docs/testing/enforcement.md, "Large-input release lane".
@@ -513,6 +566,7 @@ jobs:
       - documentation
       - fuzz-smoke
       - dependency-policy
+      - filesystem-campaigns
       - large-input-lane
     steps:
       - name: Require every needed job to have succeeded

@@ -8,6 +8,7 @@ use crate::changelog::ChangelogError;
 use crate::diagnostic::escaped_controls;
 use crate::documentation_integrity::DocumentationError;
 use crate::durability_crash_matrix::DurabilityCrashMatrixError;
+use crate::filesystem_campaign::FilesystemCampaignError;
 use crate::fuzz_campaign::FuzzCampaignError;
 use crate::fuzz_seed_corpus::FuzzSeedError;
 use crate::golden_file_worldline::GoldenError;
@@ -21,6 +22,7 @@ pub(super) enum TaskError {
     Conformance(ConformanceError),
     Documentation(DocumentationError),
     DurabilityCrashMatrix(DurabilityCrashMatrixError),
+    FilesystemCampaign(FilesystemCampaignError),
     FuzzCampaign(FuzzCampaignError),
     FuzzSeed(FuzzSeedError),
     Golden(GoldenError),
@@ -48,6 +50,7 @@ impl fmt::Display for TaskError {
             Self::Conformance(error) => write!(formatter, "{error}"),
             Self::Documentation(error) => write!(formatter, "{error}"),
             Self::DurabilityCrashMatrix(error) => write!(formatter, "{error}"),
+            Self::FilesystemCampaign(error) => write!(formatter, "{error}"),
             Self::FuzzCampaign(error) => write!(formatter, "{error}"),
             Self::FuzzSeed(error) => write!(formatter, "{error}"),
             Self::Golden(error) => write!(formatter, "{error}"),
@@ -76,7 +79,7 @@ impl fmt::Display for TaskError {
                  chunk-id-conformance-check|conformance-check|\
                  documentation-integrity-check|documentation-policy-profile|\
                  documentation-refusal-check|\
-                 durability-crash-matrix|\
+                 durability-crash-matrix|filesystem-campaign|\
                  golden-file-worldline-check|\
                  prepare-fuzz-corpus|fuzz|\
                  source-structure-check|verify>",
@@ -93,6 +96,7 @@ impl Error for TaskError {
             Self::Conformance(error) => Some(error),
             Self::Documentation(error) => Some(error),
             Self::DurabilityCrashMatrix(error) => Some(error),
+            Self::FilesystemCampaign(error) => Some(error),
             Self::FuzzCampaign(error) => Some(error),
             Self::FuzzSeed(error) => Some(error),
             Self::Golden(error) => Some(error),
@@ -135,6 +139,12 @@ impl From<DocumentationError> for TaskError {
 impl From<DurabilityCrashMatrixError> for TaskError {
     fn from(error: DurabilityCrashMatrixError) -> Self {
         Self::DurabilityCrashMatrix(error)
+    }
+}
+
+impl From<FilesystemCampaignError> for TaskError {
+    fn from(error: FilesystemCampaignError) -> Self {
+        Self::FilesystemCampaign(error)
     }
 }
 

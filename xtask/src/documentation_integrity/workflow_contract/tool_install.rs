@@ -1,7 +1,7 @@
 //! This module owns the CI tool-install step contract.
 //!
-//! The `quality`, `debug-tests`, `release-tests` and `dependency-policy` jobs
-//! install executables that the repository does not build. Their admitted
+//! The `quality`, `debug-tests`, `release-tests`, `dependency-policy` and
+//! `filesystem-campaigns` jobs install executables that the repository does not build. Their admitted
 //! sources are recorded in `docs/dependencies/ci-installed-tools.md`; this
 //! contract refuses a workflow whose action pins or tool inputs differ from
 //! that record. The only other action admitted in these jobs is the reviewed

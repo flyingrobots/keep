@@ -44,6 +44,11 @@ mod external_digest;
     clippy::redundant_pub_crate,
     reason = "the command and task-error boundaries are sibling consumers"
 )]
+mod filesystem_campaign;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "the command and task-error boundaries are sibling consumers"
+)]
 mod fuzz_campaign;
 #[allow(
     clippy::redundant_pub_crate,
@@ -129,6 +134,11 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), TaskError> {
     if command == "changelog" {
         let stdout = io::stdout();
         changelog::run(repository_root, arguments, &mut stdout.lock())?;
+        return Ok(());
+    }
+    if command == "filesystem-campaign" {
+        let stdout = io::stdout();
+        filesystem_campaign::run(arguments, &mut stdout.lock())?;
         return Ok(());
     }
     if command == "durability-crash-matrix" {

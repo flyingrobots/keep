@@ -3,6 +3,9 @@
 
 const STRACE_INSTALL_COMMAND: &str =
     "sudo apt-get update\nsudo apt-get install --yes strace\nstrace --version";
+/// The Btrfs tools a provisioned Btrfs campaign makes its image with.
+const BTRFS_INSTALL_COMMAND: &str =
+    "sudo apt-get update\nsudo apt-get install --yes btrfs-progs\nmkfs.btrfs --version";
 /// The reviewed `b3sum` install: a release binary of the upstream BLAKE3
 /// project, fetched by exact version over HTTPS and checked against a SHA-256
 /// held here before it is installed. `sha256sum --check` fails the step on a
@@ -106,6 +109,24 @@ pub(super) const REVIEWED_JOBS: &[ToolInstallJob] = &[
         tool_field: "jobs.dependency-policy.steps.with.tool",
         tools: Some("cargo-deny@0.18.9,cargo-audit@0.22.0"),
         install_commands: &[],
+        required_commands: &[],
+    },
+    ToolInstallJob {
+        job: "filesystem-campaigns",
+        subject: "jobs.filesystem-campaigns",
+        runs_on_field: "jobs.filesystem-campaigns.runs-on",
+        absent_fields: &[
+            ("if", "jobs.filesystem-campaigns.if"),
+            ("permissions", "jobs.filesystem-campaigns.permissions"),
+            (
+                "continue-on-error",
+                "jobs.filesystem-campaigns.continue-on-error",
+            ),
+        ],
+        action_field: "jobs.filesystem-campaigns.steps.uses",
+        tool_field: "jobs.filesystem-campaigns.steps.with.tool",
+        tools: None,
+        install_commands: &[BTRFS_INSTALL_COMMAND],
         required_commands: &[],
     },
 ];

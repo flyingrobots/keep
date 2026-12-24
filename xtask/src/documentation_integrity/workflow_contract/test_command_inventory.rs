@@ -1,6 +1,7 @@
 //! This module owns the CI test-command inventory: every `cargo` command the
 //! workflow ran before the jobs were split for #460, the build profile it
-//! runs in and the runner and filesystem it runs on.
+//! runs in and the runner and filesystem it runs on. A second table lists the
+//! commands that joined the reviewed coverage since.
 //!
 //! The contract refuses a workflow in which a reviewed command does not run
 //! exactly once on its filesystem, runs under a step or job condition, or runs
@@ -14,7 +15,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 
 use super::super::error::DocumentationError;
 use super::{CI_PATH, mapping_has_exact_fields};
-use reviewed_commands::{Filesystem, REVIEWED_COMMANDS, ReviewedCommand};
+use reviewed_commands::{ADDED_COMMANDS, Filesystem, REVIEWED_COMMANDS, ReviewedCommand};
 
 /// The step that moves the macOS scratch directory off the refused `/var` link.
 const MACOS_SCRATCH_SELECTION: &str = r#"echo "TMPDIR=$RUNNER_TEMP/" >> "$GITHUB_ENV""#;
@@ -52,9 +53,15 @@ pub(super) struct ObservedCommand<'a> {
 /// Admits the workflow when every reviewed command runs exactly once on its
 /// filesystem, in an unconditional step of an unconditional job.
 pub(super) fn admit(workflow: &str) -> Result<(), DocumentationError> {
+    admit_commands(workflow, REVIEWED_COMMANDS)?;
+    admit_commands(workflow, ADDED_COMMANDS)
+}
+
+/// Admits the workflow for the rows of one reviewed table.
+fn admit_commands(workflow: &str, commands: &[ReviewedCommand]) -> Result<(), DocumentationError> {
     let document = parse(workflow)?;
     let observed = observe(&document)?;
-    for reviewed in REVIEWED_COMMANDS {
+    for reviewed in commands {
         let mut matches = observed.iter().filter(|seen| {
             seen.command == reviewed.command && seen.filesystem == reviewed.filesystem
         });

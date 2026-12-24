@@ -5,10 +5,12 @@ mod capture_limit;
 mod cleanup;
 mod deadline;
 mod error;
+mod group_status;
 mod input;
 mod interrupt;
 mod process_group;
 mod reader;
+mod run_to_end;
 
 use std::os::unix::process::CommandExt;
 use std::process::Command;
@@ -19,9 +21,11 @@ pub(crate) use capture::{capture, capture_with, capture_with_input_limits, captu
 pub(crate) use capture_limit::CaptureLimits;
 use deadline::ProcessDeadline;
 pub(crate) use error::ProcessError;
+pub(crate) use group_status::status_ending_group;
 use interrupt::InterruptGuard;
 pub(crate) use process_group::ProcessGroup;
 use reader::ReaderWorker;
+pub(crate) use run_to_end::run_to_end;
 
 /// The completed child status and any output retained by the selected mode.
 ///
@@ -65,6 +69,31 @@ pub(crate) fn status(
         stdout: Vec::new(),
         stderr: Vec::new(),
     })
+}
+
+/// Holds back a terminal signal while its owner still has cleanup to do.
+///
+/// Children run under their own guards, so the first signal ends the active
+/// child and this scope keeps the process alive to release what it made. A
+/// second signal takes the default action at once.
+pub(crate) struct TerminationDeferral {
+    program: &'static str,
+    interrupts: InterruptGuard,
+}
+
+impl TerminationDeferral {
+    /// Starts deferring for `program`, the name used in the refusal.
+    pub(crate) fn begin(program: &'static str) -> Result<Self, ProcessError> {
+        Ok(Self {
+            program,
+            interrupts: InterruptGuard::begin(program)?,
+        })
+    }
+
+    /// Refuses when a terminal signal has arrived since this scope began.
+    pub(crate) fn admit(&self) -> Result<(), ProcessError> {
+        self.interrupts.refusal(self.program).map_or(Ok(()), Err)
+    }
 }
 
 /// Spawns a child in a dedicated process group.

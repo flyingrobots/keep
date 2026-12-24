@@ -259,6 +259,12 @@ Select a crash campaign with `--sequence NAME` using these exact CLI names:
 cargo xtask durability-crash-matrix --sequence retention
 ```
 
+On Linux, run a campaign on an empty filesystem of a named kind, which the command makes, checks and removes ([details](docs/testing/enforcement.md#provisioned-filesystem-campaigns)):
+
+```bash
+cargo xtask filesystem-campaign ext4 --uses TMPDIR -- cargo xtask durability-crash-matrix
+```
+
 ## Design boundary
 
 Keep owns physical content storage: exact byte identity; chunking and

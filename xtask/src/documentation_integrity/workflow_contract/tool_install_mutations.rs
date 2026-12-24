@@ -114,6 +114,15 @@ jobs:
           echo "f50bce4fc682c2eba7e417fdc271c3e7ea6e9511568213878dbf2c115facf6f4  $RUNNER_TEMP/b3sum" | sha256sum --check --strict
           sudo install --mode 0755 "$RUNNER_TEMP/b3sum" /usr/local/bin/b3sum
           b3sum --version
+  filesystem-campaigns:
+    name: Provisioned filesystem campaigns
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Btrfs tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes btrfs-progs
+          mkfs.btrfs --version
 "#;
 
 /// Splits the fixture into its quality and dependency-policy sections.

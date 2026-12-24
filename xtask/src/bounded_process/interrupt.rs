@@ -18,7 +18,8 @@ static CONTROLLER_START: Mutex<()> = Mutex::new(());
 /// Registers one active child operation for typed terminal-signal refusal.
 ///
 /// Dropping an unobserved guard restores the operating system's default
-/// handling for the pending signal rather than silently consuming it.
+/// handling for the pending signal rather than silently consuming it, unless
+/// another live guard holds the same signal.
 pub(super) struct InterruptGuard {
     registry: Arc<Mutex<Vec<Weak<InterruptState>>>>,
     state: Arc<InterruptState>,
@@ -64,6 +65,27 @@ impl InterruptGuard {
             signal: signal_name,
         })
     }
+
+    /// Leaves the registry and returns a signal that nobody would refuse.
+    ///
+    /// Another live operation that holds the signal refuses it, or returns it
+    /// when it retires, and may have cleanup to do first. Signals are admitted
+    /// under the same lock, so none arrives between the two steps.
+    fn retire(&self) -> Option<i32> {
+        let Ok(mut registry) = self.registry.lock() else {
+            return self.state.unobserved();
+        };
+        let mut held_elsewhere = false;
+        registry.retain(|candidate| {
+            candidate.upgrade().is_some_and(|state| {
+                let other = !Arc::ptr_eq(&state, &self.state);
+                held_elsewhere |= other && state.is_interrupted();
+                other
+            })
+        });
+        drop(registry);
+        self.state.unobserved().filter(|_| !held_elsewhere)
+    }
 }
 
 fn interrupt_controller(
@@ -103,14 +125,7 @@ fn interrupt_controller(
 
 impl Drop for InterruptGuard {
     fn drop(&mut self) {
-        if let Ok(mut registry) = self.registry.lock() {
-            registry.retain(|candidate| {
-                candidate
-                    .upgrade()
-                    .is_some_and(|state| !Arc::ptr_eq(&state, &self.state))
-            });
-        }
-        if let Some(signal) = self.state.unobserved() {
+        if let Some(signal) = self.retire() {
             terminate_by_default(signal);
         }
     }
@@ -172,6 +187,10 @@ impl InterruptState {
         }
         self.observed.store(true, Ordering::Release);
         Some(signal)
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.signal.load(Ordering::Acquire) != 0
     }
 
     fn unobserved(&self) -> Option<i32> {
