@@ -321,3 +321,17 @@ reports a failed observation as `StoreInitializationError::Io` at
 `ObservePrefix` with the filesystem's error as its source. This supersedes
 the last paragraph of "What remains" above, which describes the
 misclassification.
+
+## Addition on 2026-12-24
+
+The Linux profile checks one more requirement after the three above, for [issue #478](https://github.com/flyingrobots/keep/issues/478): the filesystem is ext4 and not ext2 or ext3. The outer kind stays `Unsupported`. This narrows the set of admitted directories.
+
+| Site | Payload |
+| --- | --- |
+| The directory has no extents flag | `FilesystemProfileRefusal::Ext4ExtentsNotObserved`, with the inode flags |
+| The mounted filesystem uses no journal | `FilesystemProfileRefusal::Ext4JournalNotInUse` |
+| `/sys` lacks or withholds the journal state, or the device has no certain name | `FilesystemProfileRefusal::Ext4JournalUnobserved`, with the device numbers, the failed step as `Ext4JournalObservation`, and the operating system's error number if there was one |
+
+Initialization reports the first row also for a protocol directory that it created, before its commit point, as `StoreInitializationError::Platform`.
+
+Any other error of that observation, such as `EMFILE`, `ENOMEM` or `EIO`, says nothing about the filesystem and is returned unchanged.

@@ -56,6 +56,7 @@ authority. It performs these phases in order:
 | `SynchronizeRootAfterMarkerStage` | synchronize the root | durable stage name |
 | `AdmitReaderFence` | create zero-length `reader.lock`, synchronize the root | `reader.lock` |
 | `AdmitDirectory` | create each directory below in order, synchronize its parent | one directory |
+| `AdmitCreatedDirectories` | require the platform profile of the root and of every protocol directory | none |
 | `LinkMarker` | hard-link `FORMAT.next` to `FORMAT` without replacement | `FORMAT` |
 | `SynchronizeRootAfterMarker` | synchronize the root | **commit point** |
 | `RemoveMarkerStage` | remove `FORMAT.next` | stage removed |
@@ -67,6 +68,10 @@ The directory order is `staging`, `segments`, `catalogs`, `retention`,
 is a real directory that holds nothing but the canonical children already
 created before it. Every creation is followed by a synchronization of its
 parent, so each name is durable before the next one is created.
+
+`AdmitPlatform` runs before these directories exist, and a new directory can lack what its parent shows: on ext4 with `inline_data` the root can have the extents flag and a new directory not. `AdmitCreatedDirectories` therefore checks each of them, by the rule that every reopen applies, before the marker is linked. A resume from the marker-linked state checks them before `SynchronizeRootAfterMarker`. A refusal is `StoreInitializationError::Platform` with the typed profile refusal as its source. It leaves the [directory prefix](#states-and-results) with all nine directories, or the marker-linked state where the call found that. Neither is a store: `FORMAT.next` is present, every route refuses the root, and it holds no content of this call. A later `initialize` refuses it in the same way as long as the directories are outside the profile, and it changes nothing. Keep removes neither. A refused directory prefix is safe to remove; look into a marker-linked root first, because it [can hold a populated store](#states-and-results).
+
+`AdmitCreatedDirectories` is a check and not a `StoreInitializationPhase`, because it has no effect that process death could interrupt.
 
 Initialization never writes `FORMAT` in place. `FORMAT.next` is written
 before any directory exists and made durable first.

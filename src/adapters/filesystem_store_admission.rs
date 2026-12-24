@@ -8,7 +8,7 @@ use cap_std::ambient_authority;
 
 #[cfg(any(test, feature = "repository-tasks"))]
 use super::StoreInitializationObserver;
-use super::store_initialization::{self as initialization, PhaseObserver};
+use super::store_initialization::{self as initialization, DirectoryAdmission, PhaseObserver};
 use super::{
     FilesystemStoreAdmissionError, FilesystemWriterLock, StoreExpectation, StoreInitialization,
     StoreInitializationError, catalog_restart_loader, filesystem_format_marker,
@@ -46,8 +46,11 @@ impl FilesystemStoreAdmission {
     /// admits the production platform, holds exclusive writer authority from
     /// its first mutation, and returns only after the commit point, the
     /// removal of `FORMAT.next`, the final root synchronization, and complete
-    /// admission of the committed root. It is synchronous, allocates no
-    /// content-sized memory, and may block on filesystem I/O.
+    /// admission of the committed root. The protocol directories it created must
+    /// satisfy the platform profile too: a call that finds one outside it refuses
+    /// before the commit point and leaves a prefix that no route opens. It is
+    /// synchronous, allocates no content-sized memory, and may block on
+    /// filesystem I/O.
     ///
     /// # Errors
     ///
@@ -59,7 +62,11 @@ impl FilesystemStoreAdmission {
     pub fn initialize(store_root: &Path) -> Result<StoreInitialization, StoreInitializationError> {
         let root = filesystem_platform_profile::open(store_root)
             .map_err(|source| StoreInitializationError::Platform { source })?;
-        initialize_root(&root, &mut |_, _| Ok(()))
+        initialize_root(
+            &root,
+            &filesystem_platform_profile::admit_protocol_directories,
+            &mut |_, _| Ok(()),
+        )
     }
 
     /// Initializes without platform admission for repository tasks.
@@ -75,7 +82,11 @@ impl FilesystemStoreAdmission {
     pub fn initialize_unchecked_for_repository_tasks(
         store_root: &Path,
     ) -> Result<StoreInitialization, StoreInitializationError> {
-        initialize_root(&open_unchecked(store_root)?, &mut |_, _| Ok(()))
+        initialize_root(
+            &open_unchecked(store_root)?,
+            &|_| Ok(()),
+            &mut |_, _| Ok(()),
+        )
     }
 
     /// Initializes without platform admission, notifying `observer` around each phase.
@@ -94,7 +105,7 @@ impl FilesystemStoreAdmission {
         store_root: &Path,
         mut observer: StoreInitializationObserver,
     ) -> Result<StoreInitialization, StoreInitializationError> {
-        initialize_root(&open_unchecked(store_root)?, &mut *observer)
+        initialize_root(&open_unchecked(store_root)?, &|_| Ok(()), &mut *observer)
     }
 
     /// Reacquires writer authority over one committed store.
@@ -198,9 +209,10 @@ fn open_unchecked(store_root: &Path) -> Result<Dir, StoreInitializationError> {
 /// Runs the initialization protocol, then admits the committed root under its lock.
 fn initialize_root(
     root: &Dir,
+    admit_directories: DirectoryAdmission<'_>,
     observer: PhaseObserver<'_>,
 ) -> Result<StoreInitialization, StoreInitializationError> {
-    let (lock, found) = initialization::initialize(root, observer)?;
+    let (lock, found) = initialization::initialize(root, admit_directories, observer)?;
     let parts = admit_under_lock(lock, filesystem_store_namespace::admit_store)
         .map_err(|source| StoreInitializationError::Admission { source })?;
     Ok(StoreInitialization::new(

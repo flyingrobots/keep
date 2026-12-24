@@ -294,13 +294,13 @@ Only this job runs the lane. The release test steps of the `Rust release tests` 
 This section is the execution-profile record for `cargo xtask filesystem-campaign` (flyingrobots/keep#480), which runs a test command on an empty filesystem of a named kind and removes that filesystem afterwards. It is tool evidence: it shows where a test ran, not that Keep supports the filesystem. What Keep admits is in [filesystem platforms](../architecture/filesystem-platforms.md).
 
 ```sh
-cargo xtask filesystem-campaign <ext2|ext3|ext4|btrfs> [--required] [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] [-- COMMAND [ARGUMENT]...]
+cargo xtask filesystem-campaign <ext2|ext2-as-ext4|ext2-with-extents|ext3|ext3-as-ext4|ext4|ext4-with-inline-data|btrfs> [--required] [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] [-- COMMAND [ARGUMENT]...]
 ```
 
 Without a command it provisions, reports and removes. Name the root the tests have to use with `--uses`. Build the tests before a campaign, because the image has 1 GiB and the compiler writes to `TMPDIR` too:
 
 ```sh
-cargo test --locked --all-features --test catalog_writer --no-run
+cargo test --locked --all-features --test catalog_writer --test linux_filesystem_admission --no-run
 cargo xtask filesystem-campaign ext4 --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test catalog_writer
 cargo xtask filesystem-campaign ext4 --uses TMPDIR -- cargo xtask durability-crash-matrix
 ```
@@ -310,6 +310,7 @@ cargo xtask filesystem-campaign ext4 --uses TMPDIR -- cargo xtask durability-cra
 | Source | [`xtask/src/filesystem_campaign.rs`](../../xtask/src/filesystem_campaign.rs) and the directory beside it. |
 | Needs | Linux, loop devices, `mkfs` for the kind, a kernel driver for it, and `sudo` without a password. Run it as an ordinary user: root is refused, because the tests must run as an ordinary store owner. |
 | Privileges | `sudo -n` runs `true` as a check, `mount`, `umount`, and `install -d` for the two scratch directories. The image is made and the campaign runs as the caller. A tool under `sudo` runs to its own end: the caller may not kill it, and one that outlived the release could make the removed workspace again. There is no deadline for it, and the first signal takes effect when it has ended. After success, a process it leaves behind with its error output open is waited for one more second. After any other end of `sudo` the wait lasts until the error output is closed, because `sudo` or its monitor process may have been killed while the tool still runs. The cost: when a tool fails and leaves a process that never closes the error output, the command waits until a second signal. If `sudo` or its monitor is killed and the tool had already closed its error output, the tool is not seen and can outlive the release. The check with `true` comes before there is anything to release, and gives up after one minute, plus at most two seconds to clean up. |
+| Kinds | `ext2`, `ext3`, `ext4` and `btrfs` are made with their own `mkfs` and mounted with the driver of the same name. `ext2-as-ext4` and `ext3-as-ext4` are mounted by the `ext4` driver. `ext2-with-extents` is ext2 made with the `extents` feature, which only the `ext4` driver mounts. `ext4-with-inline-data` is ext4 made with the `inline_data` feature. The [ext admission record](../testing-evidence/ext-filesystem-admission.md) uses them. |
 | Placement before | `KEEP_TEST_SCRATCH_ROOT` and `TMPDIR` are opened, and the mount under each descriptor is read from `/proc/self/mountinfo`. Each must have the requested type, be mounted at the campaign's mount point, sit on a loop device whose backing file is the campaign's image, and, for Btrfs, carry neither `nodatacow` nor `nodatasum`. No other mount may be at or below the mount point. Otherwise the campaign does not start. A temporary directory whose path is not exact UTF-8 text is refused, because the mount table is compared as text. |
 | Placement after | The descriptors stay open during the campaign. Afterwards each path must still lead to the same directory on the same mount, and still no other mount may be at or below the mount point. The report gives the mount identifier, device and inode. |
 | Use | Read from the open descriptors: whether an entry was made or removed directly in the admitted directory. The root named by `--uses` must have been used. Without `--uses`, one of the two must have been. |
@@ -318,12 +319,12 @@ cargo xtask filesystem-campaign ext4 --uses TMPDIR -- cargo xtask durability-cra
 | Unavailable kind | Reported as `SKIPPED` with the reason, exit 0. With `--required`, a failure. A missing driver counts only when `mount` itself reports an unknown filesystem type. A tool that is present and fails, or a full disk, is always a failure. |
 | Cleanup | The mount and then the mount point, the image and their directory are removed after success, failure, or the first terminal signal. A busy unmount is asked again for 10 seconds. Only the mount of the campaign's own image is unmounted, and removal is not recursive, so a foreign mount or an unexpected file stops it. The error then names what is left. |
 | Older workspaces | Other `keep-fs-*` directories beside the campaign's own are named in the report and never touched. |
-| CI stage | The `Provisioned filesystem campaigns` job (`filesystem-campaigns`), on `ubuntu-latest`: the laws that need real mounts, the debug crash matrix and the `catalog_writer` laws on ext4, and default Btrfs provisioned and observed. [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs) refuses a workflow that drops one of them, its `--required` or its `--uses`. |
+| CI stage | The `Provisioned filesystem campaigns` job (`filesystem-campaigns`), on `ubuntu-latest`: the laws that need real mounts, the debug crash matrix and the `catalog_writer` laws on ext4, admission of ext4 and refusal of the five ext2 and ext3 kinds on every route, refusal of a store in ext4 directories without the extents flag and its admission as a copy or with the flag set, a namespace directory without the flag, refusal to initialize on ext4 with `inline_data`, and default Btrfs provisioned and observed. [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs) refuses a workflow that drops one of them, its `--required` or its `--uses`. |
 | Laws with real mounts | [`real_mount_tests.rs`](../../xtask/src/filesystem_campaign/real_mount_tests.rs). They are ignored in an ordinary test run. The job selects them, and each asks for its filesystem with `--required`, so there they run or fail. |
 | Owner | `@flyingrobots`. |
 | Artifact destination | The job log: the kind that was made, the mount and directory admitted for each root, which roots were used, whether the mount table changed, and the release. |
 
-The report states the kind that was made and, separately, what is observed, because the observation alone does not tell the ext kinds apart. The type in `mountinfo` names the driver: an ext2 or ext3 image mounted with `-t ext4` reports `ext4`. This command mounts each image with the driver name of its own kind.
+The report states the kind that was made and, separately, what is observed, because the observation alone does not tell the ext kinds apart. The type in `mountinfo` names the driver: an ext2 or ext3 image mounted with `-t ext4` reports `ext4`. This command names both: the kind it made, and the type it observed.
 
 ### Recover a workspace that was left behind
 

@@ -97,7 +97,7 @@ fn btrfs_without_copy_on_write_is_not_the_default_kind() -> io::Result<()> {
 #[test]
 fn each_kind_on_its_own_mount_starts_the_campaign() -> io::Result<()> {
     for kind in FilesystemKind::ALL {
-        let mount = mounted(kind.identifier(), MOUNT_POINT, "rw")?;
+        let mount = mounted(kind.driver(), MOUNT_POINT, "rw")?;
         let (outcome, started) = place(kind, &[mount.clone(), mount]);
 
         assert!(outcome.is_ok(), "observed {outcome:?} for {kind:?}");

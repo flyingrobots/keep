@@ -50,8 +50,8 @@ Keep is required to refuse all three, before mutating anything.
   complete framing, checksum, and identity verification. Immutable segments,
   generation-versioned catalogs, and a fixed-width `HEAD` are published
   through an ordered protocol whose every step is a named crash point.
-  Platform admission is non-casefolded Linux ext4 or local writable macOS APFS,
-  one writer.
+  Platform admission is non-casefolded Linux ext4 with a journal in use, or local
+  writable macOS APFS, one writer.
 - **Process-death recovery evidence.** The crash matrix kills real writer processes
   at 194 before/during/after coordinates over 62 boundaries and verifies the
   store lands in exactly one documented lawful state each time: 141 for

@@ -147,11 +147,13 @@ non-casefolded directories, no symlink traversal, and one device/mount across
 the protocol namespace. `openat2` and `statx` remain native implementation
 details. Missing required `STATX_MNT_ID` continues to refuse in production.
 
+The ext family shares one superblock magic, so the profile also requires two observations that tell ext4 from ext2 and ext3: the extents flag on the open directory, and a journal in use according to `/sys/fs/ext4`. The [platform contract](../formats/store/stage-recovery.md#platform-contract) states what they need and what they refuse.
+
 Do not promote every filesystem with a working `fsync` to supported status. The [filesystem assumptions record](../testing-evidence/filesystem-assumptions.md) lists what Keep assumes and which assumptions a running store can check.
 
 | Candidate | Design treatment | Admission requirement |
 | --- | --- | --- |
-| ext4 | Preserve current profile | Existing laws plus adapter-equivalence regression evidence |
+| ext4 | Preserve the profile, and refuse ext2, ext3 and ext4 without a journal in use | Existing laws plus adapter-equivalence regression evidence |
 | XFS | First additional Linux candidate | Separate profile, real mounted-filesystem publication/recovery and sync evidence |
 | Btrfs | Separate candidate | Subvolume identity, rename/link restrictions, and durability evidence |
 | tmpfs | Test-only, not durable storage | Never admitted merely because synchronization returns success |

@@ -160,7 +160,7 @@ fn every_kind_keeps_its_reservation_on_tmpfs() -> io::Result<()> {
             .any(|row| row.contains(" /dev/shm ") && row.contains(" - tmpfs ")),
         "/dev/shm is not tmpfs"
     );
-    for kind in ["ext2", "ext3", "ext4", "btrfs"] {
+    for kind in FilesystemKind::ALL.map(FilesystemKind::identifier) {
         let campaign = Campaign::run(shared_memory, kind, kind, &[], "touch \"$TMPDIR/case\"")?;
 
         campaign.require_nothing_left()?;

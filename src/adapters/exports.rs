@@ -133,7 +133,7 @@ pub use super::filesystem_exact_record::ExactRecordRefusal;
 pub use super::filesystem_mount_refusal::FilesystemMountRefusal;
 pub use super::filesystem_namespace_refusal::{FilesystemEntryKind, FilesystemNamespaceRefusal};
 pub use super::filesystem_operation_refusal::FilesystemOperationRefusal;
-pub use super::filesystem_profile_refusal::FilesystemProfileRefusal;
+pub use super::filesystem_profile_refusal::{Ext4JournalObservation, FilesystemProfileRefusal};
 pub use super::reader_fence_refusal::ReaderFenceRefusal;
 #[cfg(feature = "repository-tasks")]
 pub use super::segment_stage_observation_refusal::SegmentStageObservationRefusal;

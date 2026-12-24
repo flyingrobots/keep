@@ -60,6 +60,8 @@ Each assumption has an identifier that the [call sites](#call-sites) use. "Obser
 - **Btrfs.** `btrfs_sync_file` writes a tree log or commits the transaction ([`fs/btrfs/file.c`](https://github.com/gregkh/linux/blob/v7.2.12/fs/btrfs/file.c), source). Keep's sequence is link, sync the pool directory, unlink, sync the staging directory. Whether that sequence survives power loss on Btrfs is not established here.
 - **A sync that failed once.** Published experiments report that ext4 can mark a page clean after a failed write, so a later sync can succeed without the data ([Rebello et al., USENIX ATC 2020](https://www.usenix.org/conference/atc20/presentation/rebello)). Keep's recovery rereads a stage and then synchronizes it, and the reread can come from memory. That this affects Keep is **inferred**. It was not probed.
 
+The first version of this record said that three of the files below were missing in an unprivileged container. It did not say which container that was. On 2026-12-24 a default Docker container showed all three while another container had an ext4 filesystem mounted, as root and as user 1000. Without such a mount there is nothing for them to show.
+
 ## Observations
 
 Each row says what one observation establishes and what it does not. An observation describes the moment it is made. None of them prevents a later change.
@@ -70,13 +72,13 @@ Each row says what one observation establishes and what it does not. An observat
 | --- | --- | --- |
 | `fstatfs` type `0xef53` | The ext family | ext2, ext3 or ext4. A journal |
 | Extents inode flag | This inode uses extents, so the filesystem had the feature when the inode was made (source, `fs/ext4/ialloc.c`) | A journal. That other inodes use extents. Its absence does not rule out ext4: a filesystem upgraded from ext3 had it on a new directory and not on its root (probe) |
-| Name in `/proc/fs/jbd2` | A journal is loaded for the device with that name, in this view of `/proc` | Any link to the open descriptor. An external journal is listed under the journal device, so the filesystem's own name is missing (probe). The listing was empty in an unprivileged container (probe) |
+| Name in `/proc/fs/jbd2` | A journal is loaded for the device with that name, in this view of `/proc` | Any link to the open descriptor. An external journal is listed under the journal device, so the filesystem's own name is missing (probe). A default Docker container lists it too (probe, 2026-12-24) |
 | Superblock feature `has_journal` | The filesystem has a journal it can use | That this mount uses it. With `noload` the feature stays and no journal runs (probe) |
 | Features `has_journal` and `recover`, on a writable mount | **A journal is in use.** A writable mount sets `recover` only when a journal is loaded, and a writable `noload` mount refuses when it is already set (source, `fs/ext4/super.c`) | That the journal is healthy, or which data mode it uses. A frozen filesystem clears the bit, so it would refuse (source) |
-| `/sys/fs/ext4/<device>/journal_task` | A journal is in use. It read `<none>` for ext2, for `noload` and without a journal, and a number for ext3, ext4 and an external journal (probe) | A link to the descriptor. The device name comes from `st_dev` through `/sys/dev/block`. It was missing in an unprivileged container (probe) |
+| `/sys/fs/ext4/<device>/journal_task` | A journal is in use. It read `<none>` for ext2, for `noload` and without a journal, and a number for ext3, ext4 and an external journal (probe) | A link to the descriptor. The device name comes from `st_dev` through `/sys/dev/block`. A default Docker container shows it while the filesystem is mounted (probe, 2026-12-24); an environment without `/sys` does not |
 | Driver name in `mountinfo` | Which driver name the mount used | The features. ext2 mounted as `ext4` reads `ext4` (probe) |
 | Options in `mountinfo` | Options that differ from the superblock's defaults | The options in effect. With `data=writeback` and `nobarrier` stored as defaults, it showed only `rw` (probe) |
-| `/proc/fs/ext4/<device>/options` | The options in effect, including those defaults (probe, source) | A link to the descriptor. It was missing in an unprivileged container (probe) |
+| `/proc/fs/ext4/<device>/options` | The options in effect, including those defaults (probe, source) | A link to the descriptor. A default Docker container shows it too (probe, 2026-12-24) |
 
 The superblock features come from `EXT4_IOC_GET_TUNE_SB_PARAM`. It works on the open directory, needs no capability (source, probe), and copies the features of the mounted superblock. Upstream has it from v6.18 and not in v6.17 (source).
 

@@ -317,6 +317,96 @@ pub(in super::super) const ADDED_COMMANDS: &[ReviewedCommand] = &[
         LinuxRunner,
     ),
     row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::a_supported_filesystem_is_admitted_on_every_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::a_store_in_directories_from_before_an_upgrade_is_refused_until_copied_or_flagged",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::a_namespace_directory_without_extents_closes_no_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4-with-inline-data --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::a_filesystem_with_inline_data_gets_no_store_that_no_route_opens",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext2 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext2-as-ext4 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext2-with-extents --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext3 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext3-as-ext4 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
         "cargo xtask filesystem-campaign btrfs --required",
         Development,
         LinuxRunner,

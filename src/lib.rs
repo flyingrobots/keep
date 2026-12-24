@@ -257,7 +257,7 @@ pub use adapters::{RangeReadError, ReconstructionError};
 pub use authenticated_read::{ChunkVerificationError, RangeReadReceipt, ReconstructionReceipt};
 
 pub use adapters::{
-    EntrySpellingMismatch, ExactRecordRefusal, FilesystemEntryIdentity, FilesystemEntryKind,
-    FilesystemMountRefusal, FilesystemNamespaceRefusal, FilesystemOperationRefusal,
-    FilesystemProfileRefusal, ReaderFenceRefusal,
+    EntrySpellingMismatch, ExactRecordRefusal, Ext4JournalObservation, FilesystemEntryIdentity,
+    FilesystemEntryKind, FilesystemMountRefusal, FilesystemNamespaceRefusal,
+    FilesystemOperationRefusal, FilesystemProfileRefusal, ReaderFenceRefusal,
 };

@@ -384,7 +384,8 @@ from an untrusted count before bounds and exact total length agree.
 The Linux production adapter is supported when it proves:
 
 - capability-relative no-follow access to regular files and directories;
-- an ext4 store root whose inode does not enable ext4 casefolding;
+- an ext4 store root whose inode does not enable ext4 casefolding, on a filesystem
+  observed to be ext4 with a journal in use (below);
 - each of the nine protocol directories that exists (`staging`, `segments`,
   `catalogs`, `retention`, `retention/roots`, `retention/manifests`, `gc`,
   `recovery`, and `recovery/dispositions`) is an independently writable,
@@ -399,6 +400,25 @@ The Linux production adapter is supported when it proves:
   and
 - post-acquisition device-and-inode verification of the retained writer-lock
   handle.
+
+The superblock magic does not name ext4: ext2 and ext3 share it, and the `ext4` driver mounts all three. On the root and on each protocol directory, admission therefore also observes:
+
+| Observation | Needs | Why it is enough |
+| --- | --- | --- |
+| The extents flag among the inode flags of the open directory | Any kernel this adapter runs on | ext3 has no extents, so an ext3 directory never carries it. |
+| `/sys/fs/ext4/<device>/journal_task` holds a process number | Linux 5.1, and a readable `/sys` | The mount uses a journal, internal or external. ext2 has none, not even an ext2 with the `extents` feature. |
+
+The device number comes from the open directory. `/sys/dev/block` gives its name, and `/sys/class/block/<name>` has to lead to the same device. A missing flag, a journal that is not in use, a name that is not certain, or an observation that `/sys` lacks or withholds is a typed refusal, which names the failed step and the operating system's error. An error that says nothing about the filesystem, such as a process without free descriptors, is returned as it is. ext4 without a journal in use is refused too, also when it is mounted with `noload`.
+
+Three kinds of ext4 with a journal in use are refused as well. All were admitted before this check:
+
+- **ext4 with the `inline_data` feature.** Its small directories have no extents flag, and a directory gets it when it outgrows its inode. A root that has the flag is no way out: the protocol directories in it are new and small, so [initialization refuses them](initialization.md#forward-protocol) before it commits. Use a filesystem without the feature.
+- **ext4 upgraded from ext3 with `tune2fs`.** Directories from before the upgrade have no extents flag, and nothing tells them from directories on ext3. Directories made after it have the flag. Either of these makes the store admitted again: `find STORE -type d -exec chattr +e {} +`, which sets the flag in place, or a copy of the store in a new directory on the same filesystem. Do either while no process has the store open.
+- **ext4 where `/sys/fs/ext4` is hidden,** for example in a bubblewrap sandbox without `/sys`, or below a tmpfs mounted over `/sys`. A default Docker container shows it.
+
+Every route checks the same directories: the root and the nine protocol directories. After initialization Keep makes only one more kind of directory, `retention/roots/<namespace>`. No route checks its profile, neither the one that makes it nor one that opens it later, so no route refuses a namespace directory that another one made. It lies below directories that were checked.
+
+**Kernels before Linux 6.18 are not qualified.** These observations exist on them, but the complete set of ext filesystems has not been run on such a kernel. The [evidence record](../../testing-evidence/ext-filesystem-admission.md) names the kernels it ran on.
 
 The adapter refuses every non-ext4 filesystem, read-only mount, casefolded
 store or protocol directory, protocol-directory mount point, foreign

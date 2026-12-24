@@ -77,7 +77,7 @@ impl ScratchRoots {
             .refused_options()
             .iter()
             .any(|option| observed.has_option(option));
-        let placed = observed.filesystem_type == requested.identifier()
+        let placed = observed.filesystem_type == requested.driver()
             && observed.is_image_at(&self.image, &self.mount_point);
         if placed && !altered {
             return Ok(());
