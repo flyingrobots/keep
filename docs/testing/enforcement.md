@@ -310,7 +310,7 @@ cargo xtask filesystem-campaign ext4 --uses TMPDIR -- cargo xtask durability-cra
 | Source | [`xtask/src/filesystem_campaign.rs`](../../xtask/src/filesystem_campaign.rs) and the directory beside it. |
 | Needs | Linux, loop devices, `mkfs` for the kind, a kernel driver for it, and `sudo` without a password. Run it as an ordinary user: root is refused, because the tests must run as an ordinary store owner. |
 | Privileges | `sudo -n` runs `true` as a check, `mount`, `umount`, and `install -d` for the two scratch directories. The image is made and the campaign runs as the caller. |
-| Placement before | `KEEP_TEST_SCRATCH_ROOT` and `TMPDIR` are opened, and the mount under each descriptor is read from `/proc/self/mountinfo`. Each must have the requested type, be mounted at the campaign's mount point, sit on a loop device whose backing file is the campaign's image, and, for Btrfs, carry neither `nodatacow` nor `nodatasum`. No other mount may be at or below the mount point. Otherwise the campaign does not start. |
+| Placement before | `KEEP_TEST_SCRATCH_ROOT` and `TMPDIR` are opened, and the mount under each descriptor is read from `/proc/self/mountinfo`. Each must have the requested type, be mounted at the campaign's mount point, sit on a loop device whose backing file is the campaign's image, and, for Btrfs, carry neither `nodatacow` nor `nodatasum`. No other mount may be at or below the mount point. Otherwise the campaign does not start. A temporary directory whose path is not exact UTF-8 text is refused, because the mount table is compared as text. |
 | Placement after | The descriptors stay open during the campaign. Afterwards each path must still lead to the same directory on the same mount, and still no other mount may be at or below the mount point. The report gives the mount identifier, device and inode. |
 | Use | Read from the open descriptors: whether an entry was made or removed directly in the admitted directory. The root named by `--uses` must have been used. Without `--uses`, one of the two must have been. |
 | Processes | When the campaign's process has ended, what is left of its process group is killed, before the check and the unmount. |
@@ -330,8 +330,8 @@ The report states the kind that was made and, separately, what is observed, beca
 `SIGKILL`, a second terminal signal or a panic ends the command without its cleanup. The campaign's own processes can then still be running.
 
 1. Stop the processes of the campaign first. They keep the mount busy, and `sudo fuser --verbose --mount DIRECTORY/m` lists them.
-2. Unmount what is mounted at `DIRECTORY/m`, and below it if the campaign mounted something there: `sudo umount DIRECTORY/m`.
-3. Remove the empty `DIRECTORY/m`, then `DIRECTORY/image`, then the empty `DIRECTORY`. Use `rmdir` for the directories, which refuses one that is not empty.
+2. List the mounts at and below it: `grep DIRECTORY/m /proc/self/mountinfo`. Unmount the deepest path first, with `sudo umount PATH`. Mounts can be stacked on one path, and each `umount` takes only the top one, so list again and repeat until none is left.
+3. Only then remove the empty `DIRECTORY/m`, then `DIRECTORY/image`, then the empty `DIRECTORY`. Use `rmdir` for the directories, which refuses one that is not empty.
 
 `DIRECTORY` is the `keep-fs-PID-N` directory in the temporary directory. The next campaign names it.
 

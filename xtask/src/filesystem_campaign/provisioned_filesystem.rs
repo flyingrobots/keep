@@ -49,16 +49,22 @@ pub(super) fn mount(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<
             workspace.mount_point().as_os_str(),
         ],
     );
-    // Mounting asks the kernel to load the driver, so its absence is known
-    // only after a refusal.
-    if mounted.is_err() {
-        let drivers = std::fs::read_to_string(REGISTERED_DRIVERS)
-            .map_err(|source| Error::io("read the registered filesystem drivers", source))?;
-        if !kind.is_registered(&drivers) {
-            return Err(Error::Unavailable(Unavailability::MissingDriver));
-        }
+    mounted.map_err(|error| match std::fs::read_to_string(REGISTERED_DRIVERS) {
+        Ok(drivers) => refused_mount(kind, error, &drivers),
+        Err(source) => Error::io("read the registered filesystem drivers", source),
+    })
+}
+
+/// Tells a missing driver from another failure to mount.
+///
+/// Mounting asks the kernel to load the driver, so its absence is known only
+/// after a refusal. A mount that was interrupted or timed out was not refused.
+pub(super) fn refused_mount(kind: FilesystemKind, error: Error, drivers: &str) -> Error {
+    if matches!(error, Error::ToolFailed { .. }) && !kind.is_registered(drivers) {
+        Error::Unavailable(Unavailability::MissingDriver)
+    } else {
+        error
     }
-    mounted
 }
 
 /// Creates the scratch roots on the new filesystem for the calling user.

@@ -14,9 +14,10 @@ use super::filesystem_kind::FilesystemKind;
 use super::held_directory::HeldDirectory;
 use super::image_workspace::ImageWorkspace;
 use super::mount_observation::{MountObservation, mount_table_path};
-use super::provisioned_filesystem::{report_other_workspaces, sole_own_mount};
+use super::provisioned_filesystem::{refused_mount, report_other_workspaces, sole_own_mount};
 use super::scratch_roots::ScratchRoots;
 use super::{admit_then_start, settle, with_cleanup};
+use crate::bounded_process::ProcessError;
 use crate::test_directory::TestDirectory;
 
 #[path = "tests/placement.rs"]
@@ -179,6 +180,49 @@ fn only_a_listed_driver_is_registered() {
     assert!(FilesystemKind::Ext4.is_registered(drivers));
     assert!(!FilesystemKind::Ext2.is_registered(drivers));
     assert!(!FilesystemKind::Btrfs.is_registered(drivers));
+}
+
+#[test]
+fn only_a_completed_refusal_is_a_missing_driver() {
+    let interrupted = Error::Process(ProcessError::Interrupted {
+        program: "mount",
+        signal: "SIGTERM",
+    });
+    let refused = || Error::ToolFailed {
+        program: "mount",
+        code: Some(32),
+        diagnostic: String::from("unknown filesystem type"),
+    };
+    let drivers = "nodev\ttmpfs\n\text4\n";
+    let stopped = refused_mount(FilesystemKind::Btrfs, interrupted, drivers);
+    let missing = refused_mount(FilesystemKind::Btrfs, refused(), drivers);
+    let other = refused_mount(FilesystemKind::Ext4, refused(), drivers);
+
+    assert!(matches!(stopped, Error::Process(_)), "{stopped:?}");
+    assert!(
+        matches!(missing, Error::Unavailable(Unavailability::MissingDriver)),
+        "{missing:?}"
+    );
+    assert!(matches!(other, Error::ToolFailed { .. }), "{other:?}");
+}
+
+/// Such a path can be spelled like another one in the mount table.
+#[test]
+fn a_workspace_path_without_an_exact_spelling_is_refused() -> Result<(), Error> {
+    let directory = scratch_directory()?;
+    let ambiguous = directory.path().join("\u{fffd}");
+    fs::create_dir(&ambiguous).map_err(test_io)?;
+    let refused = ImageWorkspace::create_in(&ambiguous);
+    let created = fs::read_dir(&ambiguous).map_err(test_io)?.count();
+    if let Ok(workspace) = &refused {
+        workspace.remove().map_err(test_io)?;
+    }
+    fs::remove_dir(&ambiguous).map_err(test_io)?;
+    directory.close().map_err(test_io)?;
+
+    assert!(refused.is_err(), "an ambiguous path was admitted");
+    assert_eq!(created, 0);
+    Ok(())
 }
 
 #[test]

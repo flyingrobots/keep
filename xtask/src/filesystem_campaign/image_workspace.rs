@@ -29,8 +29,21 @@ pub(super) struct ImageWorkspace {
 impl ImageWorkspace {
     /// Creates one new directory beneath `parent`; an existing one is never
     /// adopted.
+    ///
+    /// Mounts are recognized by paths read as text. Bytes that are not UTF-8 are
+    /// replaced there by one character, so a parent with either is refused:
+    /// another path could have the same spelling.
     pub(super) fn create_in(parent: &Path) -> io::Result<Self> {
         let parent = parent.canonicalize()?;
+        if parent
+            .to_str()
+            .is_none_or(|path| path.contains(char::REPLACEMENT_CHARACTER))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the temporary directory's path is not exact UTF-8 text",
+            ));
+        }
         for _ in 0_u16..CREATION_ATTEMPTS {
             let sequence = NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed);
             let root = parent.join(format!("{NAME_PREFIX}{}-{sequence}", std::process::id()));

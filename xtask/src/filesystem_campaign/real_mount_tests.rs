@@ -163,41 +163,45 @@ fn every_kind_keeps_its_reservation_on_tmpfs() -> io::Result<()> {
     Ok(())
 }
 
+/// What one request answered and whether it started its campaign.
+type Placed = (Result<(), Error>, bool);
+
+/// Requests Btrfs and then ext4 on a workspace whose image is ext4.
+fn place_on_ext4(workspace: &ImageWorkspace) -> Result<[Placed; 2], Error> {
+    provisioned_filesystem::make(FilesystemKind::Ext4, workspace)?;
+    provisioned_filesystem::mount(FilesystemKind::Ext4, workspace)?;
+    let roots = ScratchRoots::on(&workspace.image(), &workspace.mount_point());
+    provisioned_filesystem::create_owned(&roots)?;
+    let placement = CampaignPlacement::observe(workspace, &roots)?;
+    Ok([FilesystemKind::Btrfs, FilesystemKind::Ext4].map(|kind| {
+        let started = Cell::new(false);
+        let start = || {
+            started.set(true);
+            Ok(())
+        };
+        let mounts = placement.mounts();
+        let outcome = admit_then_start(kind, &roots, mounts, start, &mut Vec::new());
+        (outcome, started.get())
+    }))
+}
+
 #[test]
 #[ignore = "mounts images"]
 fn a_btrfs_request_on_a_mounted_ext4_never_starts() -> Result<(), Error> {
-    let test_io = |source| Error::io("prepare the test", source);
-    let workspace = ImageWorkspace::create_in(&std::env::temp_dir()).map_err(test_io)?;
-    provisioned_filesystem::make(FilesystemKind::Ext4, &workspace)?;
-    provisioned_filesystem::mount(FilesystemKind::Ext4, &workspace)?;
-    let roots = ScratchRoots::on(&workspace.image(), &workspace.mount_point());
-    provisioned_filesystem::create_owned(&roots)?;
-    let placement = CampaignPlacement::observe(&workspace, &roots)?;
-    let started = Cell::new(false);
-    let start = || {
-        started.set(true);
-        Ok(())
-    };
-    let mounts = placement.mounts();
-    let btrfs = admit_then_start(
-        FilesystemKind::Btrfs,
-        &roots,
-        mounts,
-        start,
-        &mut Vec::new(),
-    );
-    let started_wrongly = started.get();
-    let ext4 = admit_then_start(FilesystemKind::Ext4, &roots, mounts, start, &mut Vec::new());
-    drop(placement);
-    provisioned_filesystem::release(&workspace, &mut Vec::new())?;
+    let workspace = ImageWorkspace::create_in(&std::env::temp_dir())
+        .map_err(|source| Error::io("prepare the test", source))?;
+    let placed = place_on_ext4(&workspace);
+    let released = provisioned_filesystem::release(&workspace, &mut Vec::new());
+    assert!(released.is_ok(), "{released:?} after {placed:?}");
+    let [(btrfs, btrfs_started), (ext4, ext4_started)] = placed?;
 
     assert!(
         matches!(&btrfs, Err(Error::Misplaced { observed, .. }) if observed.filesystem_type == "ext4"),
         "{btrfs:?}"
     );
-    assert!(!started_wrongly, "the campaign started on ext4");
+    assert!(!btrfs_started, "the campaign started on ext4");
     assert!(ext4.is_ok(), "{ext4:?}");
-    assert!(started.get(), "the admitted campaign did not start");
+    assert!(ext4_started, "the admitted campaign did not start");
     Ok(())
 }
 
@@ -310,7 +314,8 @@ fn a_process_left_in_the_campaigns_group_is_ended() -> io::Result<()> {
 fn a_mount_kept_busy_outside_the_group_is_left_and_named() -> io::Result<()> {
     let campaign = in_temporary(
         "busy",
-        "cd \"$TMPDIR\" && touch case && { setsid sleep 20 & }",
+        "cd \"$TMPDIR\" && { setsid sh -c 'touch detached; exec sleep 20' & } && \
+         until test -e detached; do sleep 0.1; done",
     )?;
     let workspace = campaign.left_workspace()?;
     let kept = workspace.join("image").exists() && mounts_below(&campaign.parent)? == 1;
