@@ -16,25 +16,27 @@ cargo xtask filesystem-campaign ext2-as-ext4 --required --uses KEEP_TEST_SCRATCH
 
 Run on 2026-12-24 on Linux `7.2.12-orbstack-00394-gbecdd6130068`, arm64, in throwaway privileged containers, as an ordinary user, with e2fsprogs 1.47.0. Before the change, admission let all five ext2 and ext3 filesystems pass and the second law failed on each.
 
-| Filesystem | Mounted as | Outcome on every route |
-| --- | --- | --- |
-| ext4 | `ext4` | admitted |
-| ext4 with an external journal | `ext4` | admitted |
-| ext2 | `ext2` | `Ext4ExtentsNotObserved` |
-| ext2 | `ext4` | `Ext4ExtentsNotObserved` |
-| ext2 made with `-O extents` | `ext4` | `Ext4JournalNotInUse` |
-| ext3 | `ext3` | `Ext4ExtentsNotObserved` |
-| ext3 | `ext4` | `Ext4ExtentsNotObserved` |
-| ext4 mounted with `noload` | `ext4` | `Ext4JournalNotInUse` |
-| ext4 made with `-O ^has_journal` | `ext4` | `Ext4JournalNotInUse` |
+| Filesystem | Mounted as | With the feature request | Safe observations alone |
+| --- | --- | --- | --- |
+| ext4 | `ext4` | admitted | admitted |
+| ext4 with an external journal | `ext4` | admitted | admitted |
+| ext4 made with `-O inline_data` | `ext4` | admitted | `Ext4ExtentsNotObserved` |
+| ext4, with a tmpfs over `/sys` | `ext4` | admitted | `Ext4JournalUnobserved` |
+| ext2 | `ext2` | `0x38`, `0x2` | `Ext4ExtentsNotObserved` |
+| ext2 | `ext4` | `0x38`, `0x2` | `Ext4ExtentsNotObserved` |
+| ext2 made with `-O extents` | `ext4` | `0x38`, `0x42` | `Ext4JournalNotInUse` |
+| ext3 | `ext3` | `0x3c`, `0x6` | `Ext4ExtentsNotObserved` |
+| ext3 | `ext4` | `0x3c`, `0x6` | `Ext4ExtentsNotObserved` |
+| ext4 mounted with `noload` | `ext4` | `0x3c`, `0x2c2` | `Ext4JournalNotInUse` |
+| ext4 made with `-O ^has_journal` | `ext4` | `0x38`, `0x2c2` | `Ext4JournalNotInUse` |
 
-The external journal and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on the kernel of its hosted runner, and the law prints that kernel.
+Two numbers mean `Ext4FeaturesMissing` with these compatible and incompatible words. The last column comes from the revision before the feature request was added, on the same kernel. It is not evidence for an older kernel, where production uses those observations.
 
-Two ext4 filesystems with a journal in use are refused: one made with `-O inline_data` (`Ext4ExtentsNotObserved`), and one in an environment where a tmpfs covers `/sys` (`Ext4JournalUnobserved`).
+The external journal, `inline_data`, the covered `/sys` and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on the kernel of its hosted runner, and the law prints that kernel.
 
 ## Calibration
 
-Each check was removed or weakened in a copy, one at a time, and a unit law of `src/adapters/linux_ext4_journal_tests.rs` failed: the extents flag, the journal state, the refusal of an unreadable observation, and the comparison of the two links that name the device.
+Each check was removed or weakened in a copy, one at a time, and a unit law of `src/adapters/linux_ext4_format_tests.rs` or `src/adapters/linux_ext4_journal_tests.rs` failed: each of the three required features, the restriction of the second way to `ENOTTY`, the extents flag, the journal state, the refusal of an unreadable observation, and the comparison of the two links that name the device.
 
 The first version followed those links, and the suite on ext4 refused some stores at random: `openat2` answers `EAGAIN` for a path with `..` when any rename on the machine races it. `a_rename_elsewhere_does_not_disturb_the_observation` lost 1178 of 20000 observations with that version and none now.
 

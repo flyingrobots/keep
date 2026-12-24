@@ -1,7 +1,7 @@
-//! This module owns telling ext4 from ext2 and ext3 with safe observations.
+//! This module owns telling ext4 from ext2 and ext3 on a kernel without the
+//! feature request.
 //!
-//! The three formats share one superblock magic, and the `ext4` driver mounts
-//! them all. Two observations together tell ext4 from the others. The
+//! Two observations together tell ext4 from the others. The
 //! directory's own extents flag shows that the filesystem had extents when the
 //! directory was made, which leaves out ext3.
 //! `/sys/fs/ext4/<device>/journal_task` shows that the mount uses a journal,
