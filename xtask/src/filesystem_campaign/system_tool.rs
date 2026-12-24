@@ -34,8 +34,8 @@ pub(super) fn run(
 /// could act after the release: a late `install -d` makes the removed workspace
 /// again, owned by root. So neither a deadline nor the first signal ends the
 /// wait. A second signal ends this process and leaves the tool running. When
-/// `sudo` itself is killed, the tool counts as running for as long as its error
-/// output is open; a tool that had closed it is not seen.
+/// `sudo` does not end with code 0, the tool counts as running for as long as its
+/// error output is open; a tool that had closed it is not seen.
 pub(super) fn run_privileged(
     program: &'static str,
     arguments: impl IntoIterator<Item = impl AsRef<OsStr>>,

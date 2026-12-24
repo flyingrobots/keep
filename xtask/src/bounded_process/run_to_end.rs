@@ -14,7 +14,7 @@ use super::group_status::observe_end;
 use super::{InterruptGuard, ProcessDeadline, ProcessError, ProcessOutput};
 
 const STDERR_BYTES: usize = 65_536;
-/// How long the error stream is still read after the child has exited, when
+/// How long the error stream is still read after the child has succeeded, when
 /// another process keeps it open.
 const HELD_STREAM_GRACE: Duration = Duration::from_secs(1);
 const POLL_INTERVAL: Timespec = Timespec {
@@ -29,11 +29,12 @@ const POLL_INTERVAL: Timespec = Timespec {
 /// before the child has ended. Input and output are closed, and standard error
 /// beyond 64 KiB is read and dropped.
 ///
-/// A process that still holds that stream when the child has exited is waited for
-/// one second, not for its own end. When a signal ended the child, or observing
-/// it failed, the stream is read to its end instead: a killed `sudo` does not
-/// show that its tool has ended, and the stream closes when the tool does. A
-/// tool that had closed the stream itself is not seen.
+/// A process that still holds that stream when the child has exited with code 0 is
+/// waited for one second, not for its own end. After any other end, or when
+/// observing the child failed, the stream is read to its end instead. A killed
+/// `sudo` does not show that its tool has ended, and on a terminal it runs as two
+/// processes: when the second one is killed, the first exits with code 1. The
+/// stream closes when the tool ends. A tool that had closed it itself is not seen.
 ///
 /// A caller that has cleanup to do holds the first signal with a
 /// [`TerminationDeferral`](super::TerminationDeferral); otherwise it takes its
@@ -125,7 +126,7 @@ fn collect<E>(
     (outcome, child.wait())
 }
 
-/// Reads until the stream ends, until the grace after the child's own exit, or
+/// Reads until the stream ends, until the grace after the child's success, or
 /// until `admit` refuses to go on.
 fn read_while_running(
     program: &'static str,
@@ -135,7 +136,7 @@ fn read_while_running(
     mut admit: impl FnMut() -> Result<(), ProcessError>,
 ) -> Result<(), ProcessError> {
     let mut chunk = [0_u8; 4_096];
-    let mut exited_at = None;
+    let mut succeeded_at = None;
     loop {
         admit()?;
         if is_readable(stream).map_err(failure(program, "poll the standard error of"))? {
@@ -149,9 +150,9 @@ fn read_while_running(
             let room = STDERR_BYTES.saturating_sub(kept.len());
             kept.extend(chunk.iter().take(count.min(room)));
         }
-        match exited_at {
-            None if has_exited_itself(child).map_err(failure(program, "poll"))? => {
-                exited_at = Some(Instant::now());
+        match succeeded_at {
+            None if has_succeeded(child).map_err(failure(program, "poll"))? => {
+                succeeded_at = Some(Instant::now());
             }
             Some(at) if Instant::now().duration_since(at) >= HELD_STREAM_GRACE => return Ok(()),
             None | Some(_) => {}
@@ -159,9 +160,9 @@ fn read_while_running(
     }
 }
 
-/// Whether the child has ended by its own exit and not by a signal.
-fn has_exited_itself(child: &Child) -> io::Result<bool> {
-    Ok(observe_end(child)?.is_some_and(|end| end.exited()))
+/// Whether the child has exited with code 0.
+fn has_succeeded(child: &Child) -> io::Result<bool> {
+    Ok(observe_end(child)?.is_some_and(|end| end.exit_status() == Some(0)))
 }
 
 /// Waits a moment for data or the end of the stream.
@@ -194,10 +195,10 @@ mod tests {
     }
 
     #[test]
-    fn a_descendant_that_holds_the_error_stream_does_not_extend_the_wait()
+    fn a_descendant_that_holds_the_error_stream_does_not_extend_the_wait_after_success()
     -> Result<(), ProcessError> {
         let mut command = Command::new("sh");
-        command.args(["-c", "sleep 30 & echo told >&2; exit 3"]);
+        command.args(["-c", "sleep 30 & echo told >&2; exit 0"]);
         let started = Instant::now();
         let output = run_to_end("holder fixture", &mut command)?;
 
@@ -206,7 +207,7 @@ mod tests {
             "waited {:?} for the holder",
             started.elapsed()
         );
-        assert_eq!(output.code, Some(3));
+        assert_eq!(output.code, Some(0));
         assert_eq!(output.stderr, b"told\n");
         Ok(())
     }
@@ -252,6 +253,19 @@ mod tests {
         let output = run_to_end("killed fixture", &mut command)?;
 
         assert_eq!(output.code, None);
+        assert_eq!(output.stderr, b"late\n");
+        Ok(())
+    }
+
+    /// As `sudo` does on a terminal when only its monitor is killed.
+    #[test]
+    fn a_failed_child_does_not_end_the_wait_for_the_stream_its_tool_holds()
+    -> Result<(), ProcessError> {
+        let mut command = Command::new("sh");
+        command.args(["-c", "{ sleep 3; echo late >&2; } & exit 1"]);
+        let output = run_to_end("failed fixture", &mut command)?;
+
+        assert_eq!(output.code, Some(1));
         assert_eq!(output.stderr, b"late\n");
         Ok(())
     }
