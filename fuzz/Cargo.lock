@@ -144,13 +144,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ext4-feature-request"
-version = "0.0.0"
-dependencies = [
- "rustix",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -229,7 +222,6 @@ dependencies = [
  "blake3",
  "cap-fs-ext",
  "cap-std",
- "ext4-feature-request",
  "rustix",
 ]
 

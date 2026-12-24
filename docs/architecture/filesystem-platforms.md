@@ -147,7 +147,7 @@ non-casefolded directories, no symlink traversal, and one device/mount across
 the protocol namespace. `openat2` and `statx` remain native implementation
 details. Missing required `STATX_MNT_ID` continues to refuse in production.
 
-The ext family shares one superblock magic, so the profile also requires the ext4 features, read through the open directory ([ADR-0016](../adr/0016-ext4-feature-request.md)). On a kernel that does not know that request, two other observations stand in for it: the extents flag on the open directory, and a journal in use according to `/sys/fs/ext4`. The [platform contract](../formats/store/stage-recovery.md#platform-contract) states what each needs and refuses.
+The ext family shares one superblock magic, so the profile also requires two observations that tell ext4 from ext2 and ext3: the extents flag on the open directory, and a journal in use according to `/sys/fs/ext4`. The [platform contract](../formats/store/stage-recovery.md#platform-contract) states what they need and what they refuse.
 
 Do not promote every filesystem with a working `fsync` to supported status. The [filesystem assumptions record](../testing-evidence/filesystem-assumptions.md) lists what Keep assumes and which assumptions a running store can check.
 

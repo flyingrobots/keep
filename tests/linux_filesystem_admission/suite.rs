@@ -132,8 +132,7 @@ fn an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route() -> 
             matches!(
                 refusal,
                 Some(
-                    Refusal::Ext4FeaturesMissing { .. }
-                        | Refusal::Ext4ExtentsNotObserved { .. }
+                    Refusal::Ext4ExtentsNotObserved { .. }
                         | Refusal::Ext4JournalNotInUse
                         | Refusal::Ext4JournalUnobserved { .. }
                 )

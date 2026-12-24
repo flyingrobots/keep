@@ -1,8 +1,8 @@
 //! Structural policy laws for Keep's unsafe admissions.
 //!
 //! Subject: static/API restriction. `docs/Rust Standards.md` admits exactly
-//! three crates that may use `unsafe`: `ext4-feature-request`,
-//! `repository-process-spawn` and the dev-only `working-memory-meter`.
+//! two crates that may use `unsafe`: `repository-process-spawn` and the
+//! dev-only `working-memory-meter`.
 //!
 //! The compiler enforces the rest. The workspace lint table sets
 //! `unsafe_code = "forbid"`, and a forbidden lint cannot be lowered by any
@@ -10,7 +10,7 @@
 //! workspace lints cannot compile `unsafe` code. These laws check what the
 //! compiler cannot:
 //!
-//! - every workspace member inherits the workspace lints, except the three
+//! - every workspace member inherits the workspace lints, except the two
 //!   admitted crates, which copy every workspace lint except `unsafe_code`;
 //! - every member of the separate `fuzz` workspace forbids `unsafe_code`;
 //! - no package depends on the meter outside a dev-dependency.
@@ -34,11 +34,7 @@ use std::process::Command;
 use serde_json::Value;
 use toml::Table;
 
-const ADMITTED: [&str; 3] = [
-    "ext4-feature-request",
-    "repository-process-spawn",
-    "working-memory-meter",
-];
+const ADMITTED: [&str; 2] = ["repository-process-spawn", "working-memory-meter"];
 const METER: &str = "working-memory-meter";
 
 type Outcome = Result<(), Box<dyn Error>>;

@@ -31,9 +31,6 @@ cap-fs-ext = { version = "=4.0.3", default-features = false, features = ["std"] 
 cap-std = { version = "=4.0.3", default-features = false }
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-ext4-feature-request = { path = "ext4-feature-request", version = "=0.0.0" }
-
 [dev-dependencies]
 allocation-counter = { version = "=0.8.1", default-features = false }
 divan = { version = "=0.1.21", default-features = false }
@@ -69,14 +66,14 @@ name = "reference_commits"
 harness = false
 
 [workspace]
-members = [".", "benchmark", "ext4-feature-request", "repository-process-spawn", "working-memory-meter", "xtask"]
+members = [".", "benchmark", "repository-process-spawn", "working-memory-meter", "xtask"]
 resolver = "3"
 
 [lints]
 workspace = true
 
 # `forbid`, not `deny`: no `allow`, `expect` or `cfg_attr` in source can
-# lower it. The three admitted unsafe crates (docs/Rust Standards.md) carry
+# lower it. The two admitted unsafe crates (docs/Rust Standards.md) carry
 # their own copy of these tables instead of inheriting them;
 # xtask/tests/unsafe_admission_contract.rs holds the copies equal.
 [workspace.lints.rust]

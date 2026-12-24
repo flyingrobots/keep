@@ -37,20 +37,6 @@ pub enum FilesystemProfileRefusal {
         /// The filesystem word `statfs` reported for the directory.
         observed: i128,
     },
-    /// The mounted superblock lacks a feature of the ext4 profile: the filesystem
-    /// is ext2 or ext3, or ext4 without a journal in use.
-    Ext4FeaturesMissing {
-        /// The compatible feature word. The profile requires `has_journal`, `0x4`.
-        compatible: u32,
-        /// The incompatible feature word. The profile requires `recover`, `0x4`,
-        /// and `extents`, `0x40`.
-        incompatible: u32,
-    },
-    /// The kernel knows the request for the ext4 features and it failed.
-    Ext4FeaturesUnobserved {
-        /// The operating system's error code, when it gave one.
-        code: Option<i32>,
-    },
     /// The directory does not show that its filesystem has extents. ext2 and
     /// ext3 lack them.
     Ext4ExtentsNotObserved {
@@ -93,10 +79,6 @@ impl fmt::Display for FilesystemProfileRefusal {
         formatter.write_str(match self {
             Self::ApfsRequired { .. } => "directory is not on an APFS volume",
             Self::Ext4Required { .. } => "directory is not on an ext4 filesystem",
-            Self::Ext4FeaturesMissing { .. } => {
-                "directory is on an ext filesystem without the ext4 features Keep requires"
-            }
-            Self::Ext4FeaturesUnobserved { .. } => "ext4 features could not be observed",
             Self::Ext4ExtentsNotObserved { .. } => {
                 "directory does not show that its ext filesystem has extents"
             }

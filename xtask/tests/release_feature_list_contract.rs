@@ -19,13 +19,9 @@ use yaml_rust2::YamlLoader;
 const CI_WORKFLOW: &str = include_str!("../../.github/workflows/ci.yml");
 const ROOT_MANIFEST: &str = include_str!("../../Cargo.toml");
 /// Each workspace member's path and committed manifest.
-const MEMBER_MANIFESTS: [(&str, &str); 6] = [
+const MEMBER_MANIFESTS: [(&str, &str); 5] = [
     (".", ROOT_MANIFEST),
     ("benchmark", include_str!("../../benchmark/Cargo.toml")),
-    (
-        "ext4-feature-request",
-        include_str!("../../ext4-feature-request/Cargo.toml"),
-    ),
     (
         "repository-process-spawn",
         include_str!("../../repository-process-spawn/Cargo.toml"),

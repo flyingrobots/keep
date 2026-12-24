@@ -328,10 +328,6 @@ The Linux profile checks one more requirement after the three above, for [issue 
 
 | Site | Payload |
 | --- | --- |
-| The mounted superblock lacks a required feature | `FilesystemProfileRefusal::Ext4FeaturesMissing`, with both observed words |
-| The kernel knows the feature request and it failed | `FilesystemProfileRefusal::Ext4FeaturesUnobserved`, with the error code |
 | The directory has no extents flag | `FilesystemProfileRefusal::Ext4ExtentsNotObserved`, with the inode flags |
 | The mounted filesystem uses no journal | `FilesystemProfileRefusal::Ext4JournalNotInUse` |
 | The journal state cannot be read, or the device has no certain name | `FilesystemProfileRefusal::Ext4JournalUnobserved`, with the device numbers |
-
-The last three occur only on a kernel that does not know the feature request.

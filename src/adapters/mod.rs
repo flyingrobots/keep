@@ -177,7 +177,7 @@ mod layout_record_encoder;
 mod layout_record_format;
 mod layout_record_framing;
 #[cfg(target_os = "linux")]
-mod linux_ext4_format;
+mod linux_ext4_journal;
 #[cfg(target_os = "linux")]
 mod linux_filesystem;
 mod loaded_segment;
