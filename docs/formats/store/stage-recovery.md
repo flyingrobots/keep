@@ -412,9 +412,11 @@ The device number comes from the open directory. `/sys/dev/block` gives its name
 
 Three kinds of ext4 with a journal in use are refused as well. All were admitted before this check:
 
-- **ext4 with the `inline_data` feature.** Its small directories have no extents flag.
-- **ext4 upgraded from ext3 with `tune2fs`.** Directories from before the upgrade have no extents flag, and nothing tells them from directories on ext3. Directories made after it have the flag, so a copy of the store in a new directory on the same filesystem is admitted.
+- **ext4 with the `inline_data` feature.** Its small directories have no extents flag, and a directory gets it when it outgrows its inode. A root that has the flag is no way out: the protocol directories in it are new and small, so [initialization refuses them](initialization.md#forward-protocol) before it commits. Use a filesystem without the feature.
+- **ext4 upgraded from ext3 with `tune2fs`.** Directories from before the upgrade have no extents flag, and nothing tells them from directories on ext3. Directories made after it have the flag. Either of these makes the store admitted again: `find STORE -type d -exec chattr +e {} +`, which sets the flag in place, or a copy of the store in a new directory on the same filesystem. Do either while no process has the store open.
 - **ext4 where `/sys/fs/ext4` is hidden,** for example in a bubblewrap sandbox without `/sys`, or below a tmpfs mounted over `/sys`. A default Docker container shows it.
+
+Every route checks the same directories: the root and the nine protocol directories. After initialization Keep makes only one more kind of directory, `retention/roots/<namespace>`. No route checks its profile, neither the one that makes it nor one that opens it later, so no route refuses a namespace directory that another one made. It lies below directories that were checked.
 
 **Kernels before Linux 6.18 are not qualified.** These observations exist on them, but the complete set of ext filesystems has not been run on such a kernel. The [evidence record](../../testing-evidence/ext-filesystem-admission.md) names the kernels it ran on.
 

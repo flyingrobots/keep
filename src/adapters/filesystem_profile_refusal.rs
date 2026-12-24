@@ -109,8 +109,9 @@ impl fmt::Display for FilesystemProfileRefusal {
             Self::Ext4Required { .. } => "directory is not on an ext4 filesystem",
             Self::Ext4ExtentsNotObserved { .. } => {
                 "directory has no extents flag, and Keep needs ext4 with a journal in use; \
-                 check that the filesystem is not ext2 or ext3, and on ext4 with inline_data or \
-                 upgraded from ext3 use a directory that has the flag"
+                 check that the filesystem is not ext2 or ext3; on ext4 with inline_data use a \
+                 filesystem without it; on ext4 upgraded from ext3 run chattr +e on every directory \
+                 of the store, or copy it into a new directory"
             }
             Self::Ext4JournalNotInUse => {
                 "ext filesystem uses no journal, and Keep needs ext4 with a journal in use; \

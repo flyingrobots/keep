@@ -4,7 +4,7 @@ This record belongs to [issue #478](https://github.com/flyingrobots/keep/issues/
 
 ## The laws
 
-[`tests/linux_filesystem_admission.rs`](../../tests/linux_filesystem_admission.rs) has three laws. One requires that every route admits the filesystem, the other that every route refuses it with a typed profile refusal. The routes are `FilesystemStoreAdmission::initialize` and `reopen`, `FilesystemRecoveryAdmission::reopen`, `FilesystemRecoveryInventoryReader::open` and `FilesystemRetentionSnapshot::load`. For the second law the store is made without platform admission, and the refused initialization has to leave its directory empty. The third runs on ext4: it clears the extents flag of every directory of a store, requires that each route refuses the store, and requires that each route admits a copy in new directories.
+[`tests/linux_filesystem_admission.rs`](../../tests/linux_filesystem_admission.rs) has five laws. The first requires that every route admits the filesystem, the second that every route refuses it with a typed profile refusal. The routes are `FilesystemStoreAdmission::initialize` and `reopen`, `FilesystemRecoveryAdmission::reopen`, `FilesystemRecoveryInventoryReader::open` and `FilesystemRetentionSnapshot::load`. For the second law the store is made without platform admission, and the refused initialization has to leave its directory empty. The third runs on ext4: it clears the extents flag of every directory of a store, requires that each route refuses the store, and requires that each route admits a copy in new directories, and the store itself after the flag is set on its directories. The fourth clears the flag of a namespace directory, the only directory that Keep makes in an admitted store, and requires that a second namespace can be published and that every route still opens the store. The fifth runs on ext4 with `inline_data`: a root that has the flag gets no store, what the refused initialization leaves is refused on every route, and so is a store that an earlier version made there.
 
 The filesystem comes from `cargo xtask filesystem-campaign`, for example:
 
@@ -25,14 +25,17 @@ Run on 2026-12-24 on Linux `7.2.12-orbstack-00394-gbecdd6130068`, arm64, in thro
 | ext2 made with `-O extents` | `ext4` | `Ext4JournalNotInUse` |
 | ext3 | `ext3` | `Ext4ExtentsNotObserved` |
 | ext3 | `ext4` | `Ext4ExtentsNotObserved` |
+| ext4 made with `-O inline_data` | `ext4` | `Ext4ExtentsNotObserved` |
 | ext4 mounted with `noload` | `ext4` | `Ext4JournalNotInUse` |
 | ext4 made with `-O ^has_journal` | `ext4` | `Ext4JournalNotInUse` |
+
+The review of this change found the reason for the fifth law. Until then, admission checked the root before the protocol directories existed. On `inline_data`, `initialize` in a directory that had held ten files returned success, and no route opened the store. The law failed on that version with "outgrown root admitted the store".
 
 The external journal and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on its hosted runner. The runner's kernel changes from run to run, and each law prints it, so the log of the `Provisioned filesystem campaigns` job says what that run is evidence for. No run so far was on a kernel before 6.18.
 
 Three kinds of ext4 with a journal in use are refused: one made with `-O inline_data` (`Ext4ExtentsNotObserved`), directories without the extents flag on a filesystem upgraded from ext3 (`Ext4ExtentsNotObserved`), and one in an environment that hides `/sys` (`Ext4JournalUnobserved`). The last was run with a tmpfs over `/sys` and in a bubblewrap sandbox without `/sys`.
 
-The upgrade was made with `tune2fs -O extents,uninit_bg,dir_index` and `e2fsck -fyD`. The directories from before had no extents flag and a new one had it. The review of this change ran a store in both: the old one was refused and its copy in a new directory was admitted. The third law clears the flag instead, because the campaign command makes no upgraded filesystem.
+The upgrade was made with `tune2fs -O extents,uninit_bg,dir_index` and `e2fsck -fyD`. The directories from before had no extents flag and a new one had it. The review of this change ran a store in both: the old one was refused and its copy in a new directory was admitted. So was the old one after `find STORE -type d -exec chattr +e {} +`. The third law clears the flag instead, because the campaign command makes no upgraded filesystem.
 
 ## Calibration
 

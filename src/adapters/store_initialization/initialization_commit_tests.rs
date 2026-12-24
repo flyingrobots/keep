@@ -15,13 +15,16 @@ use super::initialization_entries;
 use super::initialization_execution::initialize_with;
 use super::initialization_test_fixture::{TestResult, initialize};
 use super::{
-    StoreInitializationBoundary as Boundary, StoreInitializationError as Error,
-    StoreInitializationPhase as Phase, StoreInitializationPrefix as Prefix,
+    StoreInitializationBoundary as Boundary, StoreInitializationDirectory as Directory,
+    StoreInitializationError as Error, StoreInitializationPhase as Phase,
+    StoreInitializationPrefix as Prefix,
 };
 use crate::adapters::filesystem_directory::FilesystemDirectory as Dir;
 use crate::adapters::filesystem_namespace_refusal::FilesystemNamespaceRefusal;
 use crate::adapters::filesystem_test_sandbox::TestDirectory;
-use crate::adapters::{FilesystemStoreAdmission, FilesystemStoreAdmissionError};
+use crate::adapters::{
+    FilesystemProfileRefusal, FilesystemStoreAdmission, FilesystemStoreAdmissionError,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Event {
@@ -69,8 +72,8 @@ fn observed(path: &Path, fail: Option<usize>) -> TestResult<Observed> {
             initialization_entries::synchronize_root(root)
         }
     };
-    let outcome =
-        initialize_with(&root, &mut observer, &mut synchronize).map(|(_lock, found)| found);
+    let outcome = initialize_with(&root, &|_| Ok(()), &mut observer, &mut synchronize)
+        .map(|(_lock, found)| found);
     Ok((outcome, events.into_inner()))
 }
 
@@ -142,6 +145,89 @@ fn a_failed_commit_synchronization_leaves_an_unadmitted_resumable_store() -> Tes
     assert_eq!(initialize(sandbox.path())?.found(), Prefix::MarkerLinked);
     drop(FilesystemStoreAdmission::reopen_unchecked_for_repository_tasks(sandbox.path())?);
     Ok(())
+}
+
+/// Initializes `path` on a platform that refuses its protocol directories.
+fn refused_directories(path: &Path) -> TestResult<Observed> {
+    let root = Dir::open_ambient_dir(path, ambient_authority())?;
+    let mut events = Vec::new();
+    let mut observer = |phase: Phase, boundary: Boundary| -> io::Result<()> {
+        events.push(Event::Boundary(phase, boundary));
+        Ok(())
+    };
+    let refuse = |root: &Dir| {
+        assert!(
+            present(root, "recovery")?,
+            "asked before the directories exist"
+        );
+        Err(FilesystemProfileRefusal::Ext4ExtentsNotObserved { inode_flags: 0 }.into_io())
+    };
+    let outcome = initialize_with(
+        &root,
+        &refuse,
+        &mut observer,
+        &mut initialization_entries::synchronize_root,
+    )
+    .map(|(_lock, found)| found);
+    Ok((outcome, events))
+}
+
+fn require_platform_refusal(outcome: Result<Prefix, Error>) -> TestResult<()> {
+    let Err(Error::Platform { source }) = outcome else {
+        return Err(format!("not a platform refusal: {outcome:?}").into());
+    };
+    let refusal = source
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<FilesystemProfileRefusal>());
+    assert_eq!(
+        refusal,
+        Some(&FilesystemProfileRefusal::Ext4ExtentsNotObserved { inode_flags: 0 })
+    );
+    Ok(())
+}
+
+#[test]
+fn created_directories_outside_the_profile_are_refused_before_the_marker_link() -> TestResult<()> {
+    let sandbox = TestDirectory::create("initialization-directory-profile")?;
+
+    let (outcome, events) = refused_directories(sandbox.path())?;
+
+    require_platform_refusal(outcome)?;
+    assert_eq!(
+        events.last(),
+        Some(&Event::Boundary(
+            Phase::AdmitDirectory(Directory::RecoveryDispositions),
+            Boundary::After
+        ))
+    );
+    assert!(!sandbox.path().join("FORMAT").exists());
+    require_incomplete(sandbox.path())?;
+    assert_eq!(
+        initialize(sandbox.path())?.found(),
+        Prefix::Directories {
+            last: Directory::RecoveryDispositions
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn a_linked_marker_is_not_committed_over_directories_outside_the_profile() -> TestResult<()> {
+    let sandbox = TestDirectory::create("initialization-linked-profile")?;
+    let (interrupted, _) = observed(sandbox.path(), Some(2))?;
+    assert!(interrupted.is_err());
+
+    let (outcome, events) = refused_directories(sandbox.path())?;
+
+    require_platform_refusal(outcome)?;
+    assert_eq!(
+        events.last(),
+        Some(&Event::Boundary(
+            Phase::OpenAndLockWriterFile,
+            Boundary::After
+        ))
+    );
+    require_incomplete(sandbox.path())
 }
 
 /// Requires admission to refuse `path` as an initialization that has not committed.

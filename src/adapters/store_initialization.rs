@@ -39,7 +39,7 @@ pub use initialization_prefix::StoreInitializationPrefix;
 pub use initialization_receipt::StoreInitialization;
 pub use initialization_refusal::StoreInitializationRefusal;
 
-pub(super) use initialization_execution::{PhaseObserver, initialize};
+pub(super) use initialization_execution::{DirectoryAdmission, PhaseObserver, initialize};
 
 /// Where an initialization observer runs relative to one phase.
 #[doc(hidden)]

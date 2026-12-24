@@ -15,19 +15,23 @@ pub(crate) enum FilesystemKind {
     Ext3AsExt4,
     /// ext4, the Linux filesystem Keep admits.
     Ext4,
+    /// ext4 with the `inline_data` feature, whose small directories have no
+    /// extents flag.
+    Ext4WithInlineData,
     /// Btrfs with default settings: copy-on-write data with checksums.
     Btrfs,
 }
 
 impl FilesystemKind {
     /// Every kind, in the order the usage text names them.
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::Ext2,
         Self::Ext2AsExt4,
         Self::Ext2WithExtents,
         Self::Ext3,
         Self::Ext3AsExt4,
         Self::Ext4,
+        Self::Ext4WithInlineData,
         Self::Btrfs,
     ];
 
@@ -47,6 +51,7 @@ impl FilesystemKind {
             Self::Ext3 => "ext3",
             Self::Ext3AsExt4 => "ext3-as-ext4",
             Self::Ext4 => "ext4",
+            Self::Ext4WithInlineData => "ext4-with-inline-data",
             Self::Btrfs => "btrfs",
         }
     }
@@ -56,7 +61,11 @@ impl FilesystemKind {
         match self {
             Self::Ext2 => "ext2",
             Self::Ext3 => "ext3",
-            Self::Ext2AsExt4 | Self::Ext2WithExtents | Self::Ext3AsExt4 | Self::Ext4 => "ext4",
+            Self::Ext2AsExt4
+            | Self::Ext2WithExtents
+            | Self::Ext3AsExt4
+            | Self::Ext4
+            | Self::Ext4WithInlineData => "ext4",
             Self::Btrfs => "btrfs",
         }
     }
@@ -66,7 +75,7 @@ impl FilesystemKind {
         match self {
             Self::Ext2 | Self::Ext2AsExt4 | Self::Ext2WithExtents => "mkfs.ext2",
             Self::Ext3 | Self::Ext3AsExt4 => "mkfs.ext3",
-            Self::Ext4 => "mkfs.ext4",
+            Self::Ext4 | Self::Ext4WithInlineData => "mkfs.ext4",
             Self::Btrfs => "mkfs.btrfs",
         }
     }
@@ -75,6 +84,7 @@ impl FilesystemKind {
     pub(super) const fn features(self) -> &'static [&'static str] {
         match self {
             Self::Ext2WithExtents => &["-O", "extents"],
+            Self::Ext4WithInlineData => &["-O", "inline_data"],
             Self::Ext2
             | Self::Ext2AsExt4
             | Self::Ext3

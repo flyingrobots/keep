@@ -50,6 +50,23 @@ fn admit_profile(
     directory: &Dir,
     protocol_directories: &[&str],
 ) -> io::Result<()> {
+    admit_directories(platform, directory, protocol_directories)?;
+    directory.try_clone()?.into_std_file().sync_all()
+}
+
+/// Requires the native profile of the root and of every protocol directory in it.
+///
+/// Initialization calls this for the directories it created, which [`open`]
+/// could not see. The rule is that of [`open`], without its synchronization.
+pub(super) fn admit_protocol_directories(directory: &Dir) -> io::Result<()> {
+    admit_directories(&NativeFilesystem, directory, &PROTOCOL_DIRECTORIES)
+}
+
+fn admit_directories(
+    platform: &impl PlatformFilesystem,
+    directory: &Dir,
+    protocol_directories: &[&str],
+) -> io::Result<()> {
     let root = platform.admit_directory(directory.raw())?;
     for name in protocol_directories {
         let child = match open_protocol_directory(directory, name) {
@@ -60,7 +77,7 @@ fn admit_profile(
         let child = platform.admit_directory(child.raw())?;
         admit_child_identity(root, child)?;
     }
-    directory.try_clone()?.into_std_file().sync_all()
+    Ok(())
 }
 
 fn open_protocol_directory(root: &Dir, name: &str) -> io::Result<Dir> {

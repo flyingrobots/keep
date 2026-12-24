@@ -15,7 +15,9 @@ use crate::adapters::{FilesystemStoreAdmissionError, WriterLockAcquireError};
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum StoreInitializationError {
-    /// The root could not be opened or does not satisfy the platform profile.
+    /// The root could not be opened, or it or a protocol directory does not
+    /// satisfy the platform profile. A refusal of a directory that this call
+    /// created comes before the commit point.
     Platform {
         /// Preserved platform-admission failure.
         source: io::Error,

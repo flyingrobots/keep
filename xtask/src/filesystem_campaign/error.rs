@@ -174,8 +174,8 @@ impl fmt::Display for FilesystemCampaignError {
             }
             Self::Usage => formatter.write_str(
                 "usage: cargo xtask filesystem-campaign <ext2|ext2-as-ext4|ext2-with-extents|ext3|\
-                 ext3-as-ext4|ext4|btrfs> [--required] [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] \
-                 [-- COMMAND [ARGUMENT]...]",
+                 ext3-as-ext4|ext4|ext4-with-inline-data|btrfs> [--required] \
+                 [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] [-- COMMAND [ARGUMENT]...]",
             ),
         }
     }

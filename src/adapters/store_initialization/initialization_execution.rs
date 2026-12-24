@@ -30,6 +30,13 @@ pub(in crate::adapters) type PhaseObserver<'observer> =
 pub(super) type RootSynchronizer<'synchronizer> =
     &'synchronizer mut dyn FnMut(&Dir) -> io::Result<()>;
 
+/// Requires every protocol directory to satisfy the platform profile, without mutation.
+///
+/// Production binds the native platform profile; the unchecked repository-task
+/// entry points bind one that admits every directory.
+pub(in crate::adapters) type DirectoryAdmission<'admission> =
+    &'admission dyn Fn(&Dir) -> io::Result<()>;
+
 /// Classifies, locks, reclassifies, and completes initialization of `root`.
 ///
 /// Returns the retained writer lock and the state the call found. The first
@@ -38,13 +45,19 @@ pub(super) type RootSynchronizer<'synchronizer> =
 ///
 /// # Errors
 ///
-/// Returns the first refusal, lock failure, or phase failure. Effects already
-/// made remain a recoverable prefix.
+/// Returns the first refusal, lock failure, phase failure, or platform refusal
+/// of a protocol directory. Effects already made remain a recoverable prefix.
 pub(in crate::adapters) fn initialize(
     root: &Dir,
+    admit_directories: DirectoryAdmission<'_>,
     observer: PhaseObserver<'_>,
 ) -> Result<(FilesystemWriterLock, Prefix), Error> {
-    initialize_with(root, observer, &mut entries::synchronize_root)
+    initialize_with(
+        root,
+        admit_directories,
+        observer,
+        &mut entries::synchronize_root,
+    )
 }
 
 /// Runs [`initialize`] with its four requested root synchronizations delegated to
@@ -59,12 +72,14 @@ pub(in crate::adapters) fn initialize(
 /// phase that requested it.
 pub(super) fn initialize_with(
     root: &Dir,
+    admit_directories: DirectoryAdmission<'_>,
     observer: PhaseObserver<'_>,
     synchronize_root: RootSynchronizer<'_>,
 ) -> Result<(FilesystemWriterLock, Prefix), Error> {
     let unlocked = initialization_observation::observe(root)?;
     let mut execution = Execution {
         root,
+        admit_directories,
         observer,
         synchronize_root,
     };
@@ -79,13 +94,14 @@ pub(super) fn initialize_with(
     Ok((lock, found))
 }
 
-struct Execution<'root, 'observer, 'synchronizer> {
+struct Execution<'root, 'admission, 'observer, 'synchronizer> {
     root: &'root Dir,
+    admit_directories: DirectoryAdmission<'admission>,
     observer: PhaseObserver<'observer>,
     synchronize_root: RootSynchronizer<'synchronizer>,
 }
 
-impl Execution<'_, '_, '_> {
+impl Execution<'_, '_, '_, '_> {
     fn phase<T>(
         &mut self,
         phase: Phase,
@@ -141,10 +157,12 @@ impl Execution<'_, '_, '_> {
                 // stage it reopens: a mismatch at either name is a refusal, a
                 // failed check an I/O failure.
                 let stage = initialization_marker_link::open_linked_stage(self.root)?;
+                self.admit_directories()?;
                 return self.commit(stage);
             }
         };
         self.build(&stage)?;
+        self.admit_directories()?;
         self.phase(Phase::LinkMarker, |root| stage.link(root))?;
         self.commit(stage)
     }
@@ -162,6 +180,16 @@ impl Execution<'_, '_, '_> {
             })?;
         }
         Ok(())
+    }
+
+    /// Requires the platform profile of every protocol directory before the commit.
+    ///
+    /// The root was admitted before these directories existed, and a new
+    /// directory can lack what its parent shows: with ext4 `inline_data` it has
+    /// no extents flag. Every reopen checks each of them, so a store committed
+    /// without this check could be one that nothing opens.
+    fn admit_directories(&self) -> Result<(), Error> {
+        (self.admit_directories)(self.root).map_err(|source| Error::Platform { source })
     }
 
     /// Commits with the root synchronization after the link, then removes the stage.
@@ -184,6 +212,7 @@ pub(super) fn resume_classified(
 ) -> Result<(), Error> {
     Execution {
         root,
+        admit_directories: &|_| Ok(()),
         observer,
         synchronize_root: &mut entries::synchronize_root,
     }

@@ -331,7 +331,27 @@ pub(in super::super) const ADDED_COMMANDS: &[ReviewedCommand] = &[
             "cargo xtask filesystem-campaign ext4 --required ",
             "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
             "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
-            "suite::a_store_in_directories_from_before_an_upgrade_is_refused_and_its_copy_admitted",
+            "suite::a_store_in_directories_from_before_an_upgrade_is_refused_until_copied_or_flagged",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4 --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::a_namespace_directory_without_extents_closes_no_route",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4-with-inline-data --required ",
+            "--uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features ",
+            "--test linux_filesystem_admission -- --ignored --exact --nocapture ",
+            "suite::a_filesystem_with_inline_data_gets_no_store_that_no_route_opens",
         ),
         Development,
         LinuxRunner,
