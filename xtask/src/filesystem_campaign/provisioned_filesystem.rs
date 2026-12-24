@@ -1,7 +1,7 @@
 //! This module owns making, mounting and releasing one image filesystem.
 
 use std::ffi::OsStr;
-use std::io::Write;
+use std::io::{self, Write};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,21 +49,27 @@ pub(super) fn mount(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<
             workspace.mount_point().as_os_str(),
         ],
     );
-    mounted.map_err(|error| match std::fs::read_to_string(REGISTERED_DRIVERS) {
-        Ok(drivers) => refused_mount(kind, error, &drivers),
-        Err(source) => Error::io("read the registered filesystem drivers", source),
-    })
+    mounted
+        .map_err(|error| refused_mount(kind, error, || std::fs::read_to_string(REGISTERED_DRIVERS)))
 }
 
 /// Tells a missing driver from another failure to mount.
 ///
 /// Mounting asks the kernel to load the driver, so its absence is known only
-/// after a refusal. A mount that was interrupted or timed out was not refused.
-pub(super) fn refused_mount(kind: FilesystemKind, error: Error, drivers: &str) -> Error {
-    if matches!(error, Error::ToolFailed { .. }) && !kind.is_registered(drivers) {
-        Error::Unavailable(Unavailability::MissingDriver)
-    } else {
-        error
+/// after a refusal. A mount that was interrupted or timed out was not refused,
+/// and its error is kept without reading the drivers.
+pub(super) fn refused_mount(
+    kind: FilesystemKind,
+    error: Error,
+    drivers: impl FnOnce() -> io::Result<String>,
+) -> Error {
+    if !matches!(error, Error::ToolFailed { .. }) {
+        return error;
+    }
+    match drivers() {
+        Ok(drivers) if kind.is_registered(&drivers) => error,
+        Ok(_) => Error::Unavailable(Unavailability::MissingDriver),
+        Err(source) => Error::io("read the registered filesystem drivers", source),
     }
 }
 

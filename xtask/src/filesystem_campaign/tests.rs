@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStringExt as _;
 use std::path::Path;
 
 use super::campaign_request::{CampaignCommand, CampaignRequest, Requirement};
@@ -184,21 +185,28 @@ fn only_a_listed_driver_is_registered() {
 
 #[test]
 fn only_a_completed_refusal_is_a_missing_driver() {
-    let interrupted = Error::Process(ProcessError::Interrupted {
-        program: "mount",
-        signal: "SIGTERM",
-    });
+    let interrupted = || {
+        Error::Process(ProcessError::Interrupted {
+            program: "mount",
+            signal: "SIGTERM",
+        })
+    };
     let refused = || Error::ToolFailed {
         program: "mount",
         code: Some(32),
         diagnostic: String::from("unknown filesystem type"),
     };
-    let drivers = "nodev\ttmpfs\n\text4\n";
-    let stopped = refused_mount(FilesystemKind::Btrfs, interrupted, drivers);
+    let drivers = || Ok(String::from("nodev\ttmpfs\n\text4\n"));
+    let unreadable = || Err(io::Error::other("the driver table is unreadable"));
+    let stopped = refused_mount(FilesystemKind::Btrfs, interrupted(), drivers);
+    let kept = refused_mount(FilesystemKind::Btrfs, interrupted(), unreadable);
+    let unknown = refused_mount(FilesystemKind::Btrfs, refused(), unreadable);
     let missing = refused_mount(FilesystemKind::Btrfs, refused(), drivers);
     let other = refused_mount(FilesystemKind::Ext4, refused(), drivers);
 
     assert!(matches!(stopped, Error::Process(_)), "{stopped:?}");
+    assert!(matches!(kept, Error::Process(_)), "{kept:?}");
+    assert!(matches!(unknown, Error::Io { .. }), "{unknown:?}");
     assert!(
         matches!(missing, Error::Unavailable(Unavailability::MissingDriver)),
         "{missing:?}"
@@ -209,19 +217,26 @@ fn only_a_completed_refusal_is_a_missing_driver() {
 /// Such a path can be spelled like another one in the mount table.
 #[test]
 fn a_workspace_path_without_an_exact_spelling_is_refused() -> Result<(), Error> {
-    let directory = scratch_directory()?;
-    let ambiguous = directory.path().join("\u{fffd}");
-    fs::create_dir(&ambiguous).map_err(test_io)?;
-    let refused = ImageWorkspace::create_in(&ambiguous);
-    let created = fs::read_dir(&ambiguous).map_err(test_io)?.count();
-    if let Ok(workspace) = &refused {
-        workspace.remove().map_err(test_io)?;
+    let mut names = vec![OsString::from("\u{fffd}")];
+    // macOS makes no directory with such a name.
+    if cfg!(target_os = "linux") {
+        names.push(OsString::from_vec(vec![0xff]));
     }
-    fs::remove_dir(&ambiguous).map_err(test_io)?;
-    directory.close().map_err(test_io)?;
+    for name in names {
+        let directory = scratch_directory()?;
+        let ambiguous = directory.path().join(&name);
+        fs::create_dir(&ambiguous).map_err(test_io)?;
+        let refused = ImageWorkspace::create_in(&ambiguous);
+        let created = fs::read_dir(&ambiguous).map_err(test_io)?.count();
+        if let Ok(workspace) = &refused {
+            workspace.remove().map_err(test_io)?;
+        }
+        fs::remove_dir(&ambiguous).map_err(test_io)?;
+        directory.close().map_err(test_io)?;
 
-    assert!(refused.is_err(), "an ambiguous path was admitted");
-    assert_eq!(created, 0);
+        assert!(refused.is_err(), "{name:?} was admitted");
+        assert_eq!(created, 0);
+    }
     Ok(())
 }
 
