@@ -11,151 +11,105 @@ use std::path::Path;
 use super::campaign_request::{CampaignCommand, CampaignRequest, Requirement};
 use super::error::{FilesystemCampaignError as Error, Unavailability};
 use super::filesystem_kind::FilesystemKind;
+use super::held_directory::HeldDirectory;
 use super::image_workspace::ImageWorkspace;
 use super::mount_observation::{MountObservation, mount_table_path};
+use super::provisioned_filesystem::{report_other_workspaces, sole_own_mount};
 use super::scratch_roots::ScratchRoots;
-use super::{admit_then_start, require_use, settle, with_cleanup};
+use super::{admit_then_start, settle, with_cleanup};
 use crate::test_directory::TestDirectory;
 
+#[path = "tests/placement.rs"]
+mod placement;
+
 const MOUNT_POINT: &str = "/tmp/keep-fs-1-0/m";
-const OTHER_MOUNT: &str = "/";
+const IMAGE: &str = "/tmp/keep-fs-1-0/image";
 
 fn mounted(filesystem: &str, mount_point: &str, options: &str) -> io::Result<MountObservation> {
     let row = format!(
         "90 26 7:0 / {mount_point} rw,nosuid,nodev,relatime shared:7 - {filesystem} /dev/loop0 \
          {options}"
     );
-    MountObservation::parse(&row).ok_or_else(|| io::Error::other("row is not admitted"))
+    let mut mount =
+        MountObservation::parse(&row).ok_or_else(|| io::Error::other("row is not admitted"))?;
+    mount.image = Some(IMAGE.to_owned());
+    Ok(mount)
 }
 
-/// Requests `kind` where `observe` answers, and tells whether it started.
-fn place(
-    kind: FilesystemKind,
-    observe: impl Fn(&Path) -> io::Result<MountObservation>,
-) -> (Result<(), Error>, bool) {
+/// Requests `kind` where the roots are on `mounts`, and tells whether it started.
+fn place(kind: FilesystemKind, mounts: &[MountObservation; 2]) -> (Result<(), Error>, bool) {
     let started = Cell::new(false);
-    let roots = ScratchRoots::on(Path::new(MOUNT_POINT));
+    let roots = ScratchRoots::on(Path::new(IMAGE), Path::new(MOUNT_POINT));
     let start = || {
         started.set(true);
         Ok(())
     };
-    let outcome = admit_then_start(kind, &roots, observe, start, &mut Vec::new());
+    let outcome = admit_then_start(kind, &roots, mounts, start, &mut Vec::new());
     (outcome, started.get())
 }
 
 #[test]
-fn a_btrfs_campaign_on_ext4_fails_before_its_first_case() {
-    let (outcome, started) = place(FilesystemKind::Btrfs, |_| {
-        mounted("ext4", MOUNT_POINT, "rw")
-    });
+fn only_the_campaigns_own_mount_may_be_unmounted() -> Result<(), Error> {
+    let directory = scratch_directory()?;
+    let workspace = ImageWorkspace::create_in(directory.path()).map_err(test_io)?;
+    let place = mount_table_path(&workspace.mount_point());
+    let mut own = mounted("ext4", &place, "rw").map_err(test_io)?;
+    own.image = Some(workspace.image().to_string_lossy().into_owned());
+    let foreign = mounted("ext4", &place, "rw").map_err(test_io)?;
+    let below = mounted("ext4", &format!("{place}/tmp"), "rw").map_err(test_io)?;
+    let alone = sole_own_mount(vec![own.clone()], &workspace);
+    let refused = [
+        vec![foreign.clone()],
+        vec![own.clone(), foreign],
+        vec![own.clone(), below],
+        vec![own.clone(), own.clone()],
+    ]
+    .map(|mounts| sole_own_mount(mounts, &workspace));
+    workspace.remove().map_err(test_io)?;
+    directory.close().map_err(test_io)?;
 
-    assert!(!started, "the campaign started on the wrong filesystem");
-    assert!(
-        matches!(
-            &outcome,
-            Err(Error::Misplaced { variable: "KEEP_TEST_SCRATCH_ROOT", requested: FilesystemKind::Btrfs, observed, .. })
-                if observed.filesystem_type == "ext4"
-        ),
-        "observed {outcome:?}"
-    );
-}
-
-#[test]
-fn the_crash_matrix_root_alone_on_another_filesystem_is_refused() {
-    let (outcome, started) = place(FilesystemKind::Btrfs, |path| {
-        let filesystem = if path.ends_with("tmp") {
-            "ext4"
-        } else {
-            "btrfs"
-        };
-        mounted(filesystem, MOUNT_POINT, "rw")
-    });
-
-    assert!(!started, "the campaign started with one misplaced root");
-    assert!(
-        matches!(
-            outcome,
-            Err(Error::Misplaced {
-                variable: "TMPDIR",
-                ..
-            })
-        ),
-        "observed {outcome:?}"
-    );
-}
-
-#[test]
-fn the_hosts_own_filesystem_of_the_requested_kind_is_refused() {
-    let (outcome, started) = place(FilesystemKind::Ext4, |_| mounted("ext4", OTHER_MOUNT, "rw"));
-
-    assert!(!started, "the campaign started on the host's filesystem");
-    assert!(
-        matches!(&outcome, Err(Error::Misplaced { observed, .. }) if observed.mount_point == "/"),
-        "observed {outcome:?}"
-    );
-}
-
-#[test]
-fn btrfs_without_copy_on_write_is_not_the_default_kind() {
-    let (outcome, started) = place(FilesystemKind::Btrfs, |_| {
-        mounted("btrfs", MOUNT_POINT, "rw,nodatasum,nodatacow,subvolid=5")
-    });
-
-    assert!(!started, "the campaign started without copy-on-write");
-    assert!(
-        matches!(outcome, Err(Error::Misplaced { .. })),
-        "observed {outcome:?}"
-    );
-}
-
-#[test]
-fn each_kind_on_its_own_mount_starts_the_campaign() {
-    for kind in FilesystemKind::ALL {
-        let (outcome, started) = place(kind, |_| mounted(kind.identifier(), MOUNT_POINT, "rw"));
-
-        assert!(outcome.is_ok(), "observed {outcome:?} for {kind:?}");
-        assert!(started, "{kind:?} did not start");
+    assert_eq!(alone?, Some(own));
+    for outcome in refused {
+        assert!(
+            matches!(outcome, Err(Error::ForeignMount(_))),
+            "observed {outcome:?}"
+        );
     }
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn a_directory_is_observed_on_the_mount_that_holds_it() -> io::Result<()> {
-    let observed = MountObservation::of_directory(Path::new("/proc/self"))?;
-
-    assert_eq!(observed.filesystem_type, "proc");
-    assert_eq!(observed.mount_point, "/proc");
-    assert!(MountObservation::exists_at(Path::new("/proc"))?);
-    assert!(!MountObservation::exists_at(Path::new("/proc/self"))?);
     Ok(())
 }
 
 #[test]
-fn mount_points_are_compared_in_the_mount_tables_spelling() {
-    assert_eq!(
-        mount_table_path(Path::new("/tmp/a b\\c\td\ne")),
-        "/tmp/a\\040b\\134c\\011d\\012e"
+fn other_workspaces_are_named_and_kept() -> Result<(), Error> {
+    let directory = scratch_directory()?;
+    let left = directory.path().join("keep-fs-1-0");
+    fs::create_dir(&left).map_err(test_io)?;
+    let workspace = ImageWorkspace::create_in(directory.path()).map_err(test_io)?;
+    let mut report = Vec::new();
+    report_other_workspaces(&workspace, &mut report)?;
+    workspace.remove().map_err(test_io)?;
+    let kept = left.is_dir();
+    directory.close().map_err(test_io)?;
+
+    let report = String::from_utf8_lossy(&report);
+    assert_eq!(report.lines().count(), 1, "{report}");
+    assert!(
+        report.contains("/keep-fs-1-0, which another campaign"),
+        "{report}"
     );
+    assert!(kept, "another workspace was removed");
+    Ok(())
 }
 
 #[test]
-fn a_campaign_that_uses_no_scratch_root_is_refused() -> Result<(), Error> {
-    let directory = scratch_directory()?;
-    let roots = marked_roots(directory.path())?;
-    let unused = require_use(&roots, &mut Vec::new());
-    fs::write(directory.path().join("tmp/case"), b"").map_err(test_io)?;
+fn a_refused_sudo_is_reported_with_its_reason() -> Result<(), Error> {
     let mut report = Vec::new();
-    let used = require_use(&roots, &mut report);
-    directory.close().map_err(test_io)?;
+    let reason = String::from("sudo: a password is required");
+    let refused = Err(Error::Unavailable(Unavailability::NoPrivilege(reason)));
+    settle(&request(Requirement::Optional), refused, &mut report)?;
 
-    assert!(
-        matches!(unused, Err(Error::UnusedScratchRoots)),
-        "observed {unused:?}"
-    );
-    assert!(used.is_ok(), "observed {used:?}");
     assert_eq!(
         String::from_utf8_lossy(&report),
-        "KEEP_TEST_SCRATCH_ROOT was not used\nTMPDIR was used\n"
+        "SKIPPED btrfs: sudo -n is refused: sudo: a password is required; nothing was tested\n"
     );
     Ok(())
 }
@@ -288,6 +242,8 @@ fn requests_name_a_kind_then_an_optional_requirement_and_command() -> Result<(),
     let parsed = parse(&[
         "ext4",
         "--required",
+        "--uses",
+        "TMPDIR",
         "--",
         "cargo",
         "test",
@@ -300,6 +256,7 @@ fn requests_name_a_kind_then_an_optional_requirement_and_command() -> Result<(),
         CampaignRequest {
             kind: FilesystemKind::Ext4,
             requirement: Requirement::Required,
+            required_root: Some("TMPDIR"),
             command: Some(CampaignCommand {
                 program: "cargo".into(),
                 arguments: ["test", "--", "--required"].map(OsString::from).into(),
@@ -312,7 +269,13 @@ fn requests_name_a_kind_then_an_optional_requirement_and_command() -> Result<(),
 
 #[test]
 fn malformed_requests_are_refused() {
-    for arguments in [&[][..], &["ext4", "--"], &["ext4", "cargo"]] {
+    for arguments in [
+        &[][..],
+        &["ext4", "--"],
+        &["ext4", "cargo"],
+        &["ext4", "--uses", "TMPDIR"],
+        &["ext4", "--uses", "HOME", "--", "true"],
+    ] {
         let result = parse(arguments);
         assert!(matches!(result, Err(Error::Usage)), "observed {result:?}");
     }
@@ -331,6 +294,7 @@ const fn request(requirement: Requirement) -> CampaignRequest {
     CampaignRequest {
         kind: FilesystemKind::Btrfs,
         requirement,
+        required_root: None,
         command: None,
     }
 }
@@ -344,10 +308,13 @@ fn scratch_directory() -> Result<TestDirectory, Error> {
     Ok(directory)
 }
 
-fn marked_roots(mount_point: &Path) -> Result<ScratchRoots, Error> {
-    let roots = ScratchRoots::on(mount_point);
-    roots.mark_unused().map_err(test_io)?;
-    Ok(roots)
+fn marked_roots(mount_point: &Path) -> Result<(ScratchRoots, [HeldDirectory; 2]), Error> {
+    let roots = ScratchRoots::on(Path::new(IMAGE), mount_point);
+    let held = roots.open().map_err(test_io)?;
+    held.iter()
+        .try_for_each(HeldDirectory::mark_unused)
+        .map_err(test_io)?;
+    Ok((roots, held))
 }
 
 fn entry_names(directory: &Path) -> Result<Vec<OsString>, Error> {

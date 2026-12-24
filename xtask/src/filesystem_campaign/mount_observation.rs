@@ -16,18 +16,19 @@ const MOUNT_TABLE: &str = "/proc/self/mountinfo";
 /// One row of the mount table, with its text exactly as the kernel wrote it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MountObservation {
-    id: String,
-    pub(super) mount_point: String,
+    pub(super) id: String,
+    mount_point: String,
     pub(super) filesystem_type: String,
     source: String,
     mount_options: String,
     filesystem_options: String,
+    /// The backing file when the source is a loop device.
+    pub(super) image: Option<String>,
 }
 
 impl MountObservation {
-    /// Observes the mount that holds `directory`, through an opened descriptor.
-    pub(super) fn of_directory(directory: &Path) -> io::Result<Self> {
-        let opened = File::open(directory)?;
+    /// Observes the mount that holds the opened directory.
+    pub(super) fn of_opened(opened: &File) -> io::Result<Self> {
         let descriptor = format!("/proc/self/fdinfo/{}", opened.as_raw_fd());
         let description = fs::read_to_string(descriptor)?;
         let id = description
@@ -38,15 +39,40 @@ impl MountObservation {
         mount_table()?
             .into_iter()
             .find(|mount| mount.id == id)
-            .ok_or_else(|| io::Error::other("mount table has no row for the opened directory"))
+            .ok_or_else(|| io::Error::other("mount table has no row for the opened directory"))?
+            .with_image()
     }
 
-    /// Whether anything is mounted exactly at `mount_point`.
-    pub(super) fn exists_at(mount_point: &Path) -> io::Result<bool> {
-        let expected = mount_table_path(mount_point);
-        Ok(mount_table()?
-            .iter()
-            .any(|mount| mount.mount_point == expected))
+    /// Observes every mount at `mount_point` or below it, in mount order.
+    pub(super) fn at_or_below(mount_point: &Path) -> io::Result<Vec<Self>> {
+        let at = mount_table_path(mount_point);
+        let below = format!("{at}/");
+        mount_table()?
+            .into_iter()
+            .filter(|mount| mount.mount_point == at || mount.mount_point.starts_with(&below))
+            .map(Self::with_image)
+            .collect()
+    }
+
+    /// Whether this is the loop mount of `image` at exactly `mount_point`.
+    pub(super) fn is_image_at(&self, image: &Path, mount_point: &Path) -> bool {
+        self.mount_point == mount_table_path(mount_point)
+            && self.image.as_deref() == Some(&*image.to_string_lossy())
+    }
+
+    /// Reads the loop device's backing file, as the kernel names it.
+    fn with_image(mut self) -> io::Result<Self> {
+        if let Some(device) = self.source.strip_prefix("/dev/loop") {
+            let path = format!("/sys/block/loop{device}/loop/backing_file");
+            self.image = match fs::read(path) {
+                Ok(name) => Some(
+                    String::from_utf8_lossy(name.strip_suffix(b"\n").unwrap_or(&name)).into_owned(),
+                ),
+                Err(source) if source.kind() == io::ErrorKind::NotFound => None,
+                Err(source) => return Err(source),
+            };
+        }
+        Ok(self)
     }
 
     /// Parses one `/proc/self/mountinfo` row; `None` when a field is missing.
@@ -61,6 +87,7 @@ impl MountObservation {
             filesystem_type: filesystem.next()?.to_owned(),
             source: filesystem.next()?.to_owned(),
             filesystem_options: filesystem.next()?.to_owned(),
+            image: None,
         })
     }
 
@@ -77,10 +104,13 @@ impl fmt::Display for MountObservation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "type={} mount-point={} source={} mount-options={} filesystem-options={}",
+            "type={} mount-point={} mount-id={} source={} image={} mount-options={} \
+             filesystem-options={}",
             self.filesystem_type,
             self.mount_point,
+            self.id,
             self.source,
+            self.image.as_deref().unwrap_or("none"),
             self.mount_options,
             self.filesystem_options
         )

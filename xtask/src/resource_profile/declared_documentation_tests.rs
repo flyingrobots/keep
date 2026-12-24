@@ -196,7 +196,7 @@ const SMALL: &[&str] = &[
     "workflow_contract::test_command_inventory::tests::a_dropped_case_sensitive_debug_suite_is_refused",
     "workflow_contract::test_command_inventory::tests::a_failure_tolerant_reviewed_job_is_refused",
     "workflow_contract::test_command_inventory::tests::a_release_suite_moved_to_another_runner_is_refused",
-    "workflow_contract::test_command_inventory::tests::a_provisioned_campaign_that_may_skip_is_refused",
+    "workflow_contract::test_command_inventory::tests::a_provisioned_campaign_that_may_skip_or_miss_its_root_is_refused",
     "workflow_contract::test_command_inventory::tests::a_repeated_reviewed_command_is_refused",
     "workflow_contract::test_command_inventory::tests::each_reviewed_profile_agrees_with_the_command_flags",
     "workflow_contract::test_command_inventory::tests::the_committed_workflow_runs_every_reviewed_command_once_on_its_filesystem",

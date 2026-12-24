@@ -1,7 +1,8 @@
 //! Subprocess-level contract for the filesystem campaign command.
 //!
-//! These laws hold on every host. Where images can be mounted they run a real
-//! campaign; elsewhere the command must say that it skipped.
+//! This law holds on every host, whether or not it can mount an image. What a
+//! real campaign leaves behind is in the real-mount laws of the command's own
+//! module, which the filesystem campaign CI job runs and which cannot skip.
 
 #![cfg(feature = "repository-tasks")]
 
@@ -9,23 +10,6 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::process::{Command, Output};
-
-const SKIPPED: &str = "SKIPPED ext4: ";
-
-#[test]
-fn a_failed_campaign_leaves_no_image_and_no_mount() -> io::Result<()> {
-    let output = in_empty_directory("failed", &["ext4", "--", "false"])?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if stdout.starts_with(SKIPPED) {
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-    } else {
-        assert_eq!(output.status.code(), Some(1), "{stdout}");
-        assert_eq!(stderr, "Error: campaign failed with exit code 1\n");
-    }
-    Ok(())
-}
 
 #[test]
 fn a_required_kind_is_provided_or_refused_but_never_skipped() -> io::Result<()> {

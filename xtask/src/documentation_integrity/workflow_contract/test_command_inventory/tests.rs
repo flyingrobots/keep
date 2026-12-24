@@ -66,9 +66,19 @@ fn each_reviewed_profile_agrees_with_the_command_flags() {
 }
 
 #[test]
-fn a_provisioned_campaign_that_may_skip_is_refused() {
-    for row in ADDED_COMMANDS {
-        let optional = row.command.replace(" --required", "");
+fn a_provisioned_campaign_that_may_skip_or_miss_its_root_is_refused() {
+    let weakened = ADDED_COMMANDS.iter().flat_map(|row| {
+        [
+            " --required",
+            " --uses TMPDIR",
+            " --uses KEEP_TEST_SCRATCH_ROOT",
+            " --ignored",
+        ]
+        .into_iter()
+        .filter(|flag| row.command.contains(flag))
+        .map(move |flag| (row, row.command.replace(flag, "")))
+    });
+    for (row, optional) in weakened {
         let workflow = COMMITTED_WORKFLOW.replace(
             &format!("        run: {}\n", row.command),
             &format!("        run: {optional}\n"),

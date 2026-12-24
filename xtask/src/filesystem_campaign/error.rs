@@ -11,7 +11,7 @@ use crate::bounded_process::ProcessError;
 use crate::diagnostic::{escaped_controls, escaped_path};
 
 /// Why this machine cannot provide a requested kind.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Unavailability {
     /// The host is not Linux.
     NotLinux,
@@ -21,8 +21,8 @@ pub(crate) enum Unavailability {
     NoLoopDevices,
     /// A system tool is not installed.
     MissingTool(&'static str),
-    /// `sudo -n` is refused, so nothing can be mounted.
-    NoPrivilege,
+    /// `sudo -n` is refused for the reason it gives, so nothing can be mounted.
+    NoPrivilege(String),
     /// The kernel has no driver for the kind and could not load one.
     MissingDriver,
 }
@@ -62,8 +62,17 @@ pub(crate) enum FilesystemCampaignError {
     Unavailable(Unavailability),
     /// The kind argument names no supported filesystem.
     UnknownKind(String),
-    /// The campaign succeeded without using any scratch root.
-    UnusedScratchRoots,
+    /// A mount this command did not make is at or below its mount point.
+    ForeignMount(Box<MountObservation>),
+    /// After the campaign a scratch root led somewhere else than before it.
+    MovedScratchRoot {
+        variable: &'static str,
+        admitted: String,
+        observed: String,
+    },
+    /// The campaign succeeded without using the scratch root it had to use,
+    /// or without using any when it named none.
+    UnusedScratchRoots { required: Option<&'static str> },
     /// The arguments are not in the documented form.
     Usage,
 }
@@ -83,7 +92,10 @@ impl fmt::Display for Unavailability {
             }
             Self::NoLoopDevices => formatter.write_str("/dev/loop-control is missing"),
             Self::MissingTool(program) => write!(formatter, "{program} is not installed"),
-            Self::NoPrivilege => formatter.write_str("sudo -n is refused"),
+            Self::NoPrivilege(reason) => {
+                formatter.write_str("sudo -n is refused: ")?;
+                escaped_controls(formatter, reason)
+            }
             Self::MissingDriver => formatter.write_str("the kernel has no driver for it"),
         }
     }
@@ -142,13 +154,27 @@ impl fmt::Display for FilesystemCampaignError {
                 escaped_controls(formatter, kind)?;
                 formatter.write_str("`")
             }
-            Self::UnusedScratchRoots => formatter.write_str(
-                "campaign succeeded but used neither scratch root, so it did not test the \
-                 provisioned filesystem",
+            Self::ForeignMount(observed) => write!(
+                formatter,
+                "a mount this command did not make is at or below its mount point: {observed}"
             ),
+            Self::MovedScratchRoot {
+                variable,
+                admitted,
+                observed,
+            } => write!(
+                formatter,
+                "{variable} led elsewhere after the campaign: admitted {admitted}, observed \
+                 {observed}"
+            ),
+            Self::UnusedScratchRoots { required } => {
+                formatter.write_str("campaign succeeded but did not use ")?;
+                formatter.write_str(required.unwrap_or("any scratch root"))?;
+                formatter.write_str(" on the provisioned filesystem")
+            }
             Self::Usage => formatter.write_str(
                 "usage: cargo xtask filesystem-campaign <ext2|ext3|ext4|btrfs> [--required] \
-                 [-- COMMAND [ARGUMENT]...]",
+                 [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] [-- COMMAND [ARGUMENT]...]",
             ),
         }
     }
@@ -173,7 +199,9 @@ impl Error for FilesystemCampaignError {
             | Self::ToolFailed { .. }
             | Self::Unavailable(_)
             | Self::UnknownKind(_)
-            | Self::UnusedScratchRoots
+            | Self::ForeignMount(_)
+            | Self::MovedScratchRoot { .. }
+            | Self::UnusedScratchRoots { .. }
             | Self::Usage => None,
         }
     }

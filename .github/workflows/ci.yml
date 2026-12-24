@@ -467,7 +467,8 @@ jobs:
         run: cargo audit --file fuzz/Cargo.lock
 
   # Each campaign makes its own filesystem in an image file, checks that both
-  # scratch roots are on it, runs, and removes it. `--required` turns a kind
+  # scratch roots are on it, runs, checks them again, and removes it. `--uses`
+  # names the scratch root the campaign has to have used. `--required` turns a kind
   # this runner cannot provide into a failure. Keep refuses Btrfs today, so
   # Btrfs is provisioned and observed only. See docs/testing/enforcement.md,
   # "Provisioned filesystem campaigns".
@@ -505,11 +506,15 @@ jobs:
       - name: Build the campaign tests
         run: cargo test --locked --all-features --test catalog_writer --no-run
 
+      # Ignored elsewhere. Here each law mounts its own images and cannot skip.
+      - name: Run the campaign command's laws on real mounts
+        run: cargo test --locked --package xtask --bin xtask filesystem_campaign::real_mount_tests -- --ignored --test-threads=1
+
       - name: Run process-death crash matrix on provisioned ext4
-        run: cargo xtask filesystem-campaign ext4 --required -- cargo xtask durability-crash-matrix
+        run: cargo xtask filesystem-campaign ext4 --required --uses TMPDIR -- cargo xtask durability-crash-matrix
 
       - name: Run catalog-writer laws on provisioned ext4
-        run: cargo xtask filesystem-campaign ext4 --required -- cargo test --locked --all-features --test catalog_writer
+        run: cargo xtask filesystem-campaign ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test catalog_writer
 
       - name: Provision and observe default Btrfs
         run: cargo xtask filesystem-campaign btrfs --required

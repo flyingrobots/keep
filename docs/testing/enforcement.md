@@ -294,39 +294,55 @@ Only this job runs the lane. The release test steps of the `Rust release tests` 
 This section is the execution-profile record for `cargo xtask filesystem-campaign` (flyingrobots/keep#480), which runs a test command on an empty filesystem of a named kind and removes that filesystem afterwards. It is tool evidence: it shows where a test ran, not that Keep supports the filesystem. What Keep admits is in [filesystem platforms](../architecture/filesystem-platforms.md).
 
 ```sh
-cargo xtask filesystem-campaign <ext2|ext3|ext4|btrfs> [--required] [-- COMMAND [ARGUMENT]...]
+cargo xtask filesystem-campaign <ext2|ext3|ext4|btrfs> [--required] [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] [-- COMMAND [ARGUMENT]...]
 ```
 
-Without a command it provisions, reports and removes. Build the tests before a campaign, because the image has 1 GiB and the compiler's own temporary files would count as use of a scratch root:
+Without a command it provisions, reports and removes. Name the root the tests have to use with `--uses`. Build the tests before a campaign, because the image has 1 GiB and the compiler writes to `TMPDIR` too:
 
 ```sh
 cargo test --locked --all-features --test catalog_writer --no-run
-cargo xtask filesystem-campaign ext4 -- cargo test --locked --all-features --test catalog_writer
-cargo xtask filesystem-campaign ext4 -- cargo xtask durability-crash-matrix
+cargo xtask filesystem-campaign ext4 --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test catalog_writer
+cargo xtask filesystem-campaign ext4 --uses TMPDIR -- cargo xtask durability-crash-matrix
 ```
 
 | Field | Value |
 | --- | --- |
 | Source | [`xtask/src/filesystem_campaign.rs`](../../xtask/src/filesystem_campaign.rs) and the directory beside it. |
 | Needs | Linux, loop devices, `mkfs` for the kind, a kernel driver for it, and `sudo` without a password. Run it as an ordinary user: root is refused, because the tests must run as an ordinary store owner. |
-| Privileges | `sudo -n` runs `mount`, `umount`, and `install -d` for the two scratch directories. The image is made and the campaign runs as the caller. |
-| Placement | The mount under `KEEP_TEST_SCRATCH_ROOT` and under `TMPDIR` is read from `/proc/self/mountinfo` through an opened descriptor. Each must have the requested type, be the mount this command made, and, for Btrfs, carry neither `nodatacow` nor `nodatasum`. Otherwise the campaign does not start. |
-| Use | After a successful campaign, the command reports which of the two roots had an entry made or removed directly in it, and fails when neither did. |
-| Reserved space | The image's blocks are allocated before formatting, and `mkfs` is told not to discard them. An image that has fewer blocks afterwards is refused. A mounted Btrfs can still discard blocks it frees, so a host disk that fills up during a Btrfs campaign can fail its writes. |
+| Privileges | `sudo -n` runs `true` as a check, `mount`, `umount`, and `install -d` for the two scratch directories. The image is made and the campaign runs as the caller. |
+| Placement before | `KEEP_TEST_SCRATCH_ROOT` and `TMPDIR` are opened, and the mount under each descriptor is read from `/proc/self/mountinfo`. Each must have the requested type, be mounted at the campaign's mount point, sit on a loop device whose backing file is the campaign's image, and, for Btrfs, carry neither `nodatacow` nor `nodatasum`. No other mount may be at or below the mount point. Otherwise the campaign does not start. |
+| Placement after | The descriptors stay open during the campaign. Afterwards each path must still lead to the same directory on the same mount, and still no other mount may be at or below the mount point. The report gives the mount identifier, device and inode. |
+| Use | Read from the open descriptors: whether an entry was made or removed directly in the admitted directory. The root named by `--uses` must have been used. Without `--uses`, one of the two must have been. |
+| Processes | When the campaign's process has ended, what is left of its process group is killed, before the check and the unmount. |
+| Reserved space | The image's blocks are allocated before formatting, `mkfs` is told not to discard them, and they are allocated again after formatting, because `mkfs` still gives some back on a host filesystem such as tmpfs. An image that has fewer blocks than that is refused. A mounted filesystem can still discard blocks, as Btrfs does with blocks it frees, so a host disk that fills up during a campaign can fail its writes. |
 | Unavailable kind | Reported as `SKIPPED` with the reason, exit 0. With `--required`, a failure. A tool that is present and fails, or a full disk, is always a failure. |
-| Cleanup | The mount and then the mount point, the image and their directory are removed after success, failure, or the first terminal signal. Removal is not recursive, so an unexpected file or a live mount stops it, and the error names what is left. |
-| CI stage | The `Provisioned filesystem campaigns` job (`filesystem-campaigns`), on `ubuntu-latest`: the debug crash matrix and the `catalog_writer` laws on ext4, and default Btrfs provisioned and observed. [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs) refuses a workflow that drops one of them or its `--required`. |
+| Cleanup | The mount and then the mount point, the image and their directory are removed after success, failure, or the first terminal signal. A busy unmount is asked again for 10 seconds. Only the mount of the campaign's own image is unmounted, and removal is not recursive, so a foreign mount or an unexpected file stops it. The error then names what is left. |
+| Older workspaces | Other `keep-fs-*` directories beside the campaign's own are named in the report and never touched. |
+| CI stage | The `Provisioned filesystem campaigns` job (`filesystem-campaigns`), on `ubuntu-latest`: the laws that need real mounts, the debug crash matrix and the `catalog_writer` laws on ext4, and default Btrfs provisioned and observed. [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs) refuses a workflow that drops one of them, its `--required` or its `--uses`. |
+| Laws with real mounts | [`real_mount_tests.rs`](../../xtask/src/filesystem_campaign/real_mount_tests.rs). They are ignored in an ordinary test run. The job selects them, and each asks for its filesystem with `--required`, so there they run or fail. |
 | Owner | `@flyingrobots`. |
-| Artifact destination | The job log: the kind that was made, the mount observed under each root, which roots were used, and the release. |
+| Artifact destination | The job log: the kind that was made, the mount and directory admitted for each root, which roots were used, whether the mount table changed, and the release. |
 
 The report states the kind that was made and, separately, what is observed, because the observation alone does not tell the ext kinds apart. The type in `mountinfo` names the driver: an ext2 or ext3 image mounted with `-t ext4` reports `ext4`. This command mounts each image with the driver name of its own kind.
 
+### Recover a workspace that was left behind
+
+`SIGKILL`, a second terminal signal or a panic ends the command without its cleanup. The campaign's own processes can then still be running.
+
+1. Stop the processes of the campaign first. They keep the mount busy, and `sudo fuser --verbose --mount DIRECTORY/m` lists them.
+2. Unmount what is mounted at `DIRECTORY/m`, and below it if the campaign mounted something there: `sudo umount DIRECTORY/m`.
+3. Remove the empty `DIRECTORY/m`, then `DIRECTORY/image`, then the empty `DIRECTORY`. Use `rmdir` for the directories, which refuses one that is not empty.
+
+`DIRECTORY` is the `keep-fs-PID-N` directory in the temporary directory. The next campaign names it.
+
 ### Campaign gaps
 
-- **`SIGKILL`.** Killing the command itself, or a second terminal signal, leaves the mount and its `keep-fs-PID-N` directory in the temporary directory. Unmount `keep-fs-PID-N/m`, then remove the directory.
-- **One used root is enough.** The crash matrix uses only `TMPDIR` and the storage tests use only `KEEP_TEST_SCRATCH_ROOT`, so the command cannot require both. Read the report to see which one was used.
+- **What use shows.** Something made or removed an entry directly in the admitted directory. It does not show that it was a test: the compiler and other programs write to `TMPDIR`. It does not show that every test used it. The CI job builds first, so that a step's own compilation does not normally count.
+- **Mounts that come and go.** A mount that hides a root and is gone before the campaign ends leaves both paths as they were. Writes to the hiding directory do not count as use, but if the admitted directory was used as well, the campaign passes. The report then says that the mount table changed. It cannot say by whom, so this is not a refusal.
+- **Other mount namespaces.** A campaign that makes its own mount namespace can mount there without being seen.
+- **Processes that leave the group.** A process that starts its own session or group is not killed. The unmount waits 10 seconds for it and then fails, naming what is left. The crash matrix starts each child in its own group and ends it itself.
 - **Btrfs laws.** Keep refuses Btrfs, so no Keep test runs on it.
-- **Budget.** The job has no measured hosted wall time yet, and like the other tool-install jobs it cannot carry `timeout-minutes`.
+- **Budget.** Like the other tool-install jobs, this one cannot carry `timeout-minutes`.
 
 ## PR Changelog workflow
 

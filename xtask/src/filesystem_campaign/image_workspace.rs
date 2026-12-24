@@ -12,6 +12,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+const NAME_PREFIX: &str = "keep-fs-";
 const CREATION_ATTEMPTS: u16 = 1_024;
 /// The unit of `st_blocks`, whatever the filesystem's own block size is.
 const BLOCK_BYTES: u64 = 512;
@@ -32,7 +33,7 @@ impl ImageWorkspace {
         let parent = parent.canonicalize()?;
         for _ in 0_u16..CREATION_ATTEMPTS {
             let sequence = NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed);
-            let root = parent.join(format!("keep-fs-{}-{sequence}", std::process::id()));
+            let root = parent.join(format!("{NAME_PREFIX}{}-{sequence}", std::process::id()));
             match fs::create_dir(&root) {
                 Ok(()) => return Ok(Self { root }),
                 Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {}
@@ -52,13 +53,20 @@ impl ImageWorkspace {
     pub(super) fn populate(&self, bytes: u64) -> io::Result<()> {
         fs::create_dir(self.mount_point())?;
         let image = File::create_new(self.image())?;
-        rustix::fs::fallocate(&image, rustix::fs::FallocateFlags::empty(), 0, bytes)?;
-        Ok(())
+        reserve(&image, bytes)
     }
 
-    /// Refuses an image that no longer has `bytes` of space of its own.
+    /// Reserves again what making the filesystem gave back to the host.
     ///
-    /// The program that makes the filesystem can give reserved space back.
+    /// Even without discarding, `mkfs` writes zeros by punching holes where the
+    /// host filesystem, such as tmpfs, cannot zero a range. Reserving allocates
+    /// those holes and changes no written block.
+    pub(super) fn restore_reservation(&self, bytes: u64) -> io::Result<()> {
+        reserve(&File::options().write(true).open(self.image())?, bytes)?;
+        self.require_reserved(bytes)
+    }
+
+    /// Refuses an image that has less than `bytes` of space of its own.
     pub(super) fn require_reserved(&self, bytes: u64) -> io::Result<()> {
         let allocated = fs::metadata(self.image())?
             .blocks()
@@ -69,6 +77,23 @@ impl ImageWorkspace {
         Err(io::Error::other(format!(
             "the image has {allocated} of {bytes} bytes reserved"
         )))
+    }
+
+    /// Other workspaces beside this one, by name only.
+    pub(super) fn others(&self) -> io::Result<Vec<PathBuf>> {
+        let Some(parent) = self.root.parent() else {
+            return Ok(Vec::new());
+        };
+        let mut others = Vec::new();
+        for entry in fs::read_dir(parent)? {
+            let entry = entry?;
+            let named = entry.file_name().to_string_lossy().starts_with(NAME_PREFIX);
+            if named && entry.path() != self.root {
+                others.push(entry.path());
+            }
+        }
+        others.sort_unstable();
+        Ok(others)
     }
 
     /// The directory that holds everything the campaign makes.
@@ -95,6 +120,11 @@ impl ImageWorkspace {
         absent_is_removed(fs::remove_file(self.image()))?;
         fs::remove_dir(&self.root)
     }
+}
+
+fn reserve(image: &File, bytes: u64) -> io::Result<()> {
+    rustix::fs::fallocate(image, rustix::fs::FallocateFlags::empty(), 0, bytes)?;
+    Ok(())
 }
 
 fn absent_is_removed(removal: io::Result<()>) -> io::Result<()> {

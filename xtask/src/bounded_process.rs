@@ -5,6 +5,7 @@ mod capture_limit;
 mod cleanup;
 mod deadline;
 mod error;
+mod group_status;
 mod input;
 mod interrupt;
 mod process_group;
@@ -19,6 +20,7 @@ pub(crate) use capture::{capture, capture_with, capture_with_input_limits, captu
 pub(crate) use capture_limit::CaptureLimits;
 use deadline::ProcessDeadline;
 pub(crate) use error::ProcessError;
+pub(crate) use group_status::status_ending_group;
 use interrupt::InterruptGuard;
 pub(crate) use process_group::ProcessGroup;
 use reader::ReaderWorker;

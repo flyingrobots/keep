@@ -288,11 +288,21 @@ pub(in super::super) const REVIEWED_COMMANDS: &[ReviewedCommand] = &[
 /// Reviewed commands that the workflow gained after the split.
 ///
 /// Each runs on the `ubuntu-latest` runner and provisions its own filesystem.
-/// `--required` makes a kind the runner cannot provide fail the job.
+/// `--required` makes a kind the runner cannot provide fail the job, and `--uses`
+/// makes a campaign fail that did not use the scratch root it is there for. The
+/// real-mount laws pass `--required` themselves.
 pub(in super::super) const ADDED_COMMANDS: &[ReviewedCommand] = &[
     row(
         concat!(
-            "cargo xtask filesystem-campaign ext4 --required -- ",
+            "cargo test --locked --package xtask --bin xtask ",
+            "filesystem_campaign::real_mount_tests -- --ignored --test-threads=1",
+        ),
+        Development,
+        LinuxRunner,
+    ),
+    row(
+        concat!(
+            "cargo xtask filesystem-campaign ext4 --required --uses TMPDIR -- ",
             "cargo xtask durability-crash-matrix",
         ),
         Development,
@@ -300,7 +310,7 @@ pub(in super::super) const ADDED_COMMANDS: &[ReviewedCommand] = &[
     ),
     row(
         concat!(
-            "cargo xtask filesystem-campaign ext4 --required -- ",
+            "cargo xtask filesystem-campaign ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- ",
             "cargo test --locked --all-features --test catalog_writer",
         ),
         Development,
