@@ -34,6 +34,7 @@ use image_workspace::ImageWorkspace;
 use mount_observation::MountObservation;
 use provisioned_filesystem::IMAGE_BYTES;
 use scratch_roots::ScratchRoots;
+use system_tool::TOOL_DEADLINE;
 
 use crate::bounded_process::{self, TerminationDeferral};
 
@@ -128,11 +129,13 @@ fn admit_host() -> Result<(), Error> {
     if !Path::new(LOOP_CONTROL).exists() {
         return Err(Error::Unavailable(Unavailability::NoLoopDevices));
     }
-    system_tool::run_privileged("true", [OsStr::new("--")]).map_err(|error| match error {
-        Error::ToolFailed { diagnostic, .. } => {
-            Error::Unavailable(Unavailability::NoPrivilege(diagnostic))
+    system_tool::check_privileged("true", [OsStr::new("--")], TOOL_DEADLINE).map_err(|error| {
+        match error {
+            Error::ToolFailed { diagnostic, .. } => {
+                Error::Unavailable(Unavailability::NoPrivilege(diagnostic))
+            }
+            error => error,
         }
-        error => error,
     })
 }
 
