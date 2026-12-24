@@ -7,7 +7,7 @@ use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
 
 use super::filesystem_directory_coordinate::FilesystemDirectoryCoordinate;
 use super::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
-use super::linux_ext4_journal::{self, Ext4Directory};
+use super::linux_ext4_format::{self, Ext4Directory};
 use super::platform_filesystem::PlatformFilesystem;
 
 pub(super) struct LinuxFilesystem;
@@ -32,11 +32,14 @@ impl PlatformFilesystem for LinuxFilesystem {
             observed.mount_flags,
             observed.inode_flags,
         )?;
-        linux_ext4_journal::admit(Ext4Directory {
-            inode_flags: observed.inode_flags,
-            device_major: observed.device_major,
-            device_minor: observed.device_minor,
-        })?;
+        linux_ext4_format::admit(
+            &file,
+            Ext4Directory {
+                inode_flags: observed.inode_flags,
+                device_major: observed.device_major,
+                device_minor: observed.device_minor,
+            },
+        )?;
         Ok(linux_directory_coordinate(
             observed.device_major,
             observed.device_minor,
@@ -113,7 +116,7 @@ fn admit_linux_properties(
 
     // Requirements are checked in this order, so a refusal names the first
     // one unmet: filesystem type, then writability, then case sensitivity.
-    // The ext4 format comes last (`linux_ext4_journal`): a journal is in use on a
+    // The ext4 format comes last (`linux_ext4_format`): a journal is in use on a
     // writable mount only.
     if filesystem_type != EXT4_SUPER_MAGIC {
         return Err(Refusal::Ext4Required {

@@ -1,7 +1,7 @@
-//! This module owns telling ext4 from ext2 and ext3 with safe observations.
+//! This module owns telling ext4 from ext2 and ext3 on a kernel without the
+//! feature request.
 //!
-//! The three formats share one superblock magic, and the `ext4` driver mounts
-//! them all. Two observations together tell ext4 from the others. The
+//! Two observations together tell ext4 from the others. The
 //! directory's own extents flag shows that the filesystem had extents when the
 //! directory was made, which leaves out ext3.
 //! `/sys/fs/ext4/<device>/journal_task` shows that the mount uses a journal,
@@ -15,7 +15,7 @@ use std::path::Path;
 
 use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, fstatfs, openat2, readlinkat};
 
-use super::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
+use crate::adapters::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
 
 /// `EXT4_EXTENTS_FL`: the inode is mapped by extents.
 const EXTENTS_FLAG: u32 = 0x0008_0000;
@@ -25,10 +25,10 @@ const ATTRIBUTE_BYTES: u64 = 64;
 
 /// What `statx` and the inode flags already told about the directory.
 #[derive(Clone, Copy)]
-pub(super) struct Ext4Directory {
-    pub(super) inode_flags: u32,
-    pub(super) device_major: u32,
-    pub(super) device_minor: u32,
+pub(in crate::adapters) struct Ext4Directory {
+    pub(in crate::adapters) inode_flags: u32,
+    pub(in crate::adapters) device_major: u32,
+    pub(in crate::adapters) device_minor: u32,
 }
 
 /// Whether the mounted filesystem uses a journal.

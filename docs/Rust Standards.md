@@ -320,8 +320,9 @@ Every unsafe block MUST have a nearby `SAFETY:` explanation proving all precondi
 
 “Required for performance” is not a proof.
 
-There are two current admissions:
+There are three current admissions:
 
+- [`ext4-feature-request`](../ext4-feature-request/src/lib.rs), governed by the [ext4 feature decision](adr/0016-ext4-feature-request.md). Its one ioctl reads the feature words of a mounted ext4 superblock through an open descriptor. Keep's Linux admission depends on it.
 - [`repository-process-spawn`](../repository-process-spawn/src/lib.rs), governed by the [descriptor-bound child working-directory decision](adr/0006-descriptor-bound-child-working-directory.md). Its one hook calls only POSIX async-signal-safe `fchdir` between fork and exec.
 - [`working-memory-meter`](../working-memory-meter/src/lib.rs), a dev-only measurement crate governed by its [rationale note](../working-memory-meter/rationale.md). Its `GlobalAlloc` wrapper forwards every call to `System` and records heap events into a preallocated log without allocating. [Its README](../working-memory-meter/README.md) states the invariants. No product code depends on it.
 
