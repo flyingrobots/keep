@@ -147,7 +147,7 @@ non-casefolded directories, no symlink traversal, and one device/mount across
 the protocol namespace. `openat2` and `statx` remain native implementation
 details. Missing required `STATX_MNT_ID` continues to refuse in production.
 
-Do not promote every filesystem with a working `fsync` to supported status.
+Do not promote every filesystem with a working `fsync` to supported status. The [filesystem assumptions record](../testing-evidence/filesystem-assumptions.md) lists what Keep assumes and which assumptions a running store can check.
 
 | Candidate | Design treatment | Admission requirement |
 | --- | --- | --- |
