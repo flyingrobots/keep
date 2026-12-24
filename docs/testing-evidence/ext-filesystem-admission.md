@@ -28,7 +28,7 @@ Run on 2026-12-24 on Linux `7.2.12-orbstack-00394-gbecdd6130068`, arm64, in thro
 | ext4 mounted with `noload` | `ext4` | `Ext4JournalNotInUse` |
 | ext4 made with `-O ^has_journal` | `ext4` | `Ext4JournalNotInUse` |
 
-The external journal and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on the kernel of its hosted runner, and the law prints that kernel.
+The external journal and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on its hosted runner, and the law prints the kernel. On 2026-12-24 that was `7.0.0-1024-azure`, x86_64, so CI is no evidence for a kernel before 6.18 either.
 
 Two ext4 filesystems with a journal in use are refused: one made with `-O inline_data` (`Ext4ExtentsNotObserved`), and one in an environment where a tmpfs covers `/sys` (`Ext4JournalUnobserved`).
 
