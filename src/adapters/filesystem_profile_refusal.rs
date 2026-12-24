@@ -37,6 +37,23 @@ pub enum FilesystemProfileRefusal {
         /// The filesystem word `statfs` reported for the directory.
         observed: i128,
     },
+    /// The directory does not show that its filesystem has extents. ext2 and
+    /// ext3 lack them.
+    Ext4ExtentsNotObserved {
+        /// The inode flags the directory reported.
+        inode_flags: u32,
+    },
+    /// The mounted ext filesystem reports that it uses no journal: it is ext2, or
+    /// ext4 without a journal in use.
+    Ext4JournalNotInUse,
+    /// It cannot be read whether the filesystem uses a journal, or the device has
+    /// no certain name.
+    Ext4JournalUnobserved {
+        /// The major number of the directory's device.
+        device_major: u32,
+        /// The minor number of the directory's device.
+        device_minor: u32,
+    },
     /// The directory's mount is read-only.
     ReadOnlyMount,
     /// The directory's mount is not local to this host.
@@ -62,6 +79,11 @@ impl fmt::Display for FilesystemProfileRefusal {
         formatter.write_str(match self {
             Self::ApfsRequired { .. } => "directory is not on an APFS volume",
             Self::Ext4Required { .. } => "directory is not on an ext4 filesystem",
+            Self::Ext4ExtentsNotObserved { .. } => {
+                "directory does not show that its ext filesystem has extents"
+            }
+            Self::Ext4JournalNotInUse => "ext filesystem uses no journal",
+            Self::Ext4JournalUnobserved { .. } => "ext4 journal could not be observed",
             Self::ReadOnlyMount => "directory is on a read-only mount",
             Self::RemoteMount => "directory is not on a local mount",
             Self::CaseFoldingDirectory { .. } => "directory folds case",

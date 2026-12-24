@@ -37,7 +37,7 @@ pub(super) fn make(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<(
         .populate(IMAGE_BYTES)
         .map_err(|source| Error::io("reserve the filesystem image", source))?;
     let image = workspace.image();
-    let options = [&["-q"], kind.keep_reservation()].concat();
+    let options = [&["-q"], kind.features(), kind.keep_reservation()].concat();
     let arguments = options
         .into_iter()
         .map(OsStr::new)
@@ -48,13 +48,13 @@ pub(super) fn make(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<(
         .map_err(|source| Error::io("keep the filesystem image reserved", source))
 }
 
-/// Mounts the image with the driver of its own kind.
+/// Mounts the image with the driver its kind names.
 pub(super) fn mount(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<(), Error> {
     let mounted = system_tool::run_privileged(
         "mount",
         [
             OsStr::new("-t"),
-            OsStr::new(kind.identifier()),
+            OsStr::new(kind.driver()),
             OsStr::new("-o"),
             OsStr::new("loop,nodev,nosuid"),
             workspace.image().as_os_str(),
@@ -85,7 +85,7 @@ pub(super) fn refused_mount(
     let refusal = format!(
         "mount: {}: unknown filesystem type '{}'.",
         mount_point.display(),
-        kind.identifier()
+        kind.driver()
     );
     let unknown_type = matches!(
         &error,

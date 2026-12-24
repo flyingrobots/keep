@@ -384,7 +384,8 @@ from an untrusted count before bounds and exact total length agree.
 The Linux production adapter is supported when it proves:
 
 - capability-relative no-follow access to regular files and directories;
-- an ext4 store root whose inode does not enable ext4 casefolding;
+- an ext4 store root whose inode does not enable ext4 casefolding, on a filesystem
+  observed to be ext4 with a journal in use (below);
 - each of the nine protocol directories that exists (`staging`, `segments`,
   `catalogs`, `retention`, `retention/roots`, `retention/manifests`, `gc`,
   `recovery`, and `recovery/dispositions`) is an independently writable,
@@ -399,6 +400,17 @@ The Linux production adapter is supported when it proves:
   and
 - post-acquisition device-and-inode verification of the retained writer-lock
   handle.
+
+The superblock magic does not name ext4: ext2 and ext3 share it, and the `ext4` driver mounts all three. On the root and on each protocol directory, admission therefore also observes:
+
+| Observation | Needs | Why it is enough |
+| --- | --- | --- |
+| The extents flag among the inode flags of the open directory | Any kernel this adapter runs on | ext3 has no extents, so an ext3 directory never carries it. |
+| `/sys/fs/ext4/<device>/journal_task` holds a process number | Linux 5.4, and a readable `/sys` | The mount uses a journal, internal or external. ext2 has none, not even an ext2 with the `extents` feature. |
+
+The device number comes from the open directory. `/sys/dev/block` gives its name, and `/sys/class/block/<name>` has to lead to the same device. A missing flag, a journal that is not in use, a name that is not certain, or anything that cannot be read is a refusal. ext4 without a journal in use is refused too, also when it is mounted with `noload`. So are some ext4 filesystems with a journal: one with the `inline_data` feature, whose small directories have no extents flag, and any in an environment that hides `/sys/fs/ext4`. Both were admitted before this check.
+
+**Kernels before Linux 6.18 are not qualified.** These observations exist on them, but the complete set of ext filesystems has not been run on such a kernel. The [evidence record](../../testing-evidence/ext-filesystem-admission.md) names the kernels it ran on.
 
 The adapter refuses every non-ext4 filesystem, read-only mount, casefolded
 store or protocol directory, protocol-directory mount point, foreign

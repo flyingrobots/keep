@@ -131,9 +131,9 @@ impl fmt::Display for FilesystemCampaignError {
                 observed,
             } => write!(
                 formatter,
-                "{variable} is not on the requested filesystem: expected default {} mounted at \
+                "{variable} is not on the requested filesystem: expected {} mounted at \
                  {expected_mount}, observed {observed}",
-                requested.identifier()
+                requested.driver()
             ),
             Self::Process(source) => write!(formatter, "{source}"),
             Self::ToolFailed {
@@ -173,8 +173,9 @@ impl fmt::Display for FilesystemCampaignError {
                 formatter.write_str(" on the provisioned filesystem")
             }
             Self::Usage => formatter.write_str(
-                "usage: cargo xtask filesystem-campaign <ext2|ext3|ext4|btrfs> [--required] \
-                 [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] [-- COMMAND [ARGUMENT]...]",
+                "usage: cargo xtask filesystem-campaign <ext2|ext2-as-ext4|ext2-with-extents|ext3|\
+                 ext3-as-ext4|ext4|btrfs> [--required] [--uses KEEP_TEST_SCRATCH_ROOT|TMPDIR] \
+                 [-- COMMAND [ARGUMENT]...]",
             ),
         }
     }

@@ -504,7 +504,7 @@ jobs:
       # Built outside the campaign: the compiler writes to TMPDIR, which would
       # count as use of a scratch root.
       - name: Build the campaign tests
-        run: cargo test --locked --all-features --test catalog_writer --no-run
+        run: cargo test --locked --all-features --test catalog_writer --test linux_filesystem_admission --no-run
 
       # Ignored elsewhere. Here each law mounts its own images and cannot skip.
       - name: Run the campaign command's laws on real mounts
@@ -515,6 +515,24 @@ jobs:
 
       - name: Run catalog-writer laws on provisioned ext4
         run: cargo xtask filesystem-campaign ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test catalog_writer
+
+      - name: Admit provisioned ext4 on every route
+        run: cargo xtask filesystem-campaign ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::a_supported_filesystem_is_admitted_on_every_route
+
+      - name: Refuse provisioned ext2 on every route
+        run: cargo xtask filesystem-campaign ext2 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route
+
+      - name: Refuse provisioned ext2-as-ext4 on every route
+        run: cargo xtask filesystem-campaign ext2-as-ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route
+
+      - name: Refuse provisioned ext2-with-extents on every route
+        run: cargo xtask filesystem-campaign ext2-with-extents --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route
+
+      - name: Refuse provisioned ext3 on every route
+        run: cargo xtask filesystem-campaign ext3 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route
+
+      - name: Refuse provisioned ext3-as-ext4 on every route
+        run: cargo xtask filesystem-campaign ext3-as-ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route
 
       - name: Provision and observe default Btrfs
         run: cargo xtask filesystem-campaign btrfs --required
