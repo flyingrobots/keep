@@ -25,7 +25,7 @@ pub(crate) use group_status::status_ending_group;
 use interrupt::InterruptGuard;
 pub(crate) use process_group::ProcessGroup;
 use reader::ReaderWorker;
-pub(crate) use run_to_end::run_to_end;
+pub(crate) use run_to_end::{run_to_end, run_until};
 
 /// The completed child status and any output retained by the selected mode.
 ///
