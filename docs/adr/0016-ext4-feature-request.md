@@ -51,12 +51,21 @@ The safe observations alone gave the required result on every filesystem that #4
 | Made with `-O inline_data`: a small directory has no extents flag | refused | admitted |
 | `/sys` covered by a tmpfs, as a container may hide it | refused | admitted |
 
-Both were admitted before #478, which only compared the magic. Each result is in the [evidence record](../testing-evidence/ext-filesystem-admission.md).
+A review on 2026-12-24 found two more differences, one in each direction:
+
+| ext4 with a journal in use | Safe observations alone | With this request |
+| --- | --- | --- |
+| Upgraded from ext3 with `tune2fs`, a store in a directory from before: the directory has no extents flag | refused; a copy in a new directory is admitted | admitted: the filesystem has the three features. The feature words were read on such a filesystem; a store was not opened with this request |
+| Frozen, for example by `fsfreeze` or while an LVM snapshot is taken | admitted | **refused**: freezing clears `recover`, so the journal seems not to be in use |
+
+The last row is a fault of this decision and not of the crate. It has to be solved before this record can be accepted, for example by reading `journal_task` when `recover` is the only word that is missing. That was not tried.
+
+The first three were admitted before #478, which only compared the magic. Each result is in the [evidence record](../testing-evidence/ext-filesystem-admission.md).
 
 ## Consequences
 
 - On Linux 6.18 and later the answer comes from the open directory, without a name lookup.
 - Two ways of observing have to be kept and tested. The second one runs only on older kernels.
 - Every new consumer or request needs a new decision.
-- Without this crate, admission stays as it was before this change: it always uses the safe observations. The refusals are complete, and the two rows above stay refused.
+- Without this crate, admission stays as it was before this change: it always uses the safe observations. The refusals are complete, and the cases above that they refuse stay refused.
 - When rustix has a safe wrapper for this request, this crate has to go.
