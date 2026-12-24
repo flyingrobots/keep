@@ -309,13 +309,13 @@ cargo xtask filesystem-campaign ext4 --uses TMPDIR -- cargo xtask durability-cra
 | --- | --- |
 | Source | [`xtask/src/filesystem_campaign.rs`](../../xtask/src/filesystem_campaign.rs) and the directory beside it. |
 | Needs | Linux, loop devices, `mkfs` for the kind, a kernel driver for it, and `sudo` without a password. Run it as an ordinary user: root is refused, because the tests must run as an ordinary store owner. |
-| Privileges | `sudo -n` runs `true` as a check, `mount`, `umount`, and `install -d` for the two scratch directories. The image is made and the campaign runs as the caller. |
+| Privileges | `sudo -n` runs `true` as a check, `mount`, `umount`, and `install -d` for the two scratch directories. The image is made and the campaign runs as the caller. A tool under `sudo` runs to its own end: the caller may not kill it, and one that outlived the release could make the removed workspace again. There is no deadline for it, and the first signal takes effect when it has ended. |
 | Placement before | `KEEP_TEST_SCRATCH_ROOT` and `TMPDIR` are opened, and the mount under each descriptor is read from `/proc/self/mountinfo`. Each must have the requested type, be mounted at the campaign's mount point, sit on a loop device whose backing file is the campaign's image, and, for Btrfs, carry neither `nodatacow` nor `nodatasum`. No other mount may be at or below the mount point. Otherwise the campaign does not start. A temporary directory whose path is not exact UTF-8 text is refused, because the mount table is compared as text. |
 | Placement after | The descriptors stay open during the campaign. Afterwards each path must still lead to the same directory on the same mount, and still no other mount may be at or below the mount point. The report gives the mount identifier, device and inode. |
 | Use | Read from the open descriptors: whether an entry was made or removed directly in the admitted directory. The root named by `--uses` must have been used. Without `--uses`, one of the two must have been. |
 | Processes | When the campaign's process has ended, what is left of its process group is killed, before the check and the unmount. |
 | Reserved space | The image's blocks are allocated before formatting, `mkfs` is told not to discard them, and they are allocated again after formatting, because `mkfs` still gives some back on a host filesystem such as tmpfs. An image that has fewer blocks than that is refused. A mounted filesystem can still discard blocks, as Btrfs does with blocks it frees, so a host disk that fills up during a campaign can fail its writes. |
-| Unavailable kind | Reported as `SKIPPED` with the reason, exit 0. With `--required`, a failure. A tool that is present and fails, or a full disk, is always a failure. |
+| Unavailable kind | Reported as `SKIPPED` with the reason, exit 0. With `--required`, a failure. A missing driver counts only when `mount` itself reports an unknown filesystem type. A tool that is present and fails, or a full disk, is always a failure. |
 | Cleanup | The mount and then the mount point, the image and their directory are removed after success, failure, or the first terminal signal. A busy unmount is asked again for 10 seconds. Only the mount of the campaign's own image is unmounted, and removal is not recursive, so a foreign mount or an unexpected file stops it. The error then names what is left. |
 | Older workspaces | Other `keep-fs-*` directories beside the campaign's own are named in the report and never touched. |
 | CI stage | The `Provisioned filesystem campaigns` job (`filesystem-campaigns`), on `ubuntu-latest`: the laws that need real mounts, the debug crash matrix and the `catalog_writer` laws on ext4, and default Btrfs provisioned and observed. [The test-command inventory](../../xtask/src/documentation_integrity/workflow_contract/test_command_inventory.rs) refuses a workflow that drops one of them, its `--required` or its `--uses`. |
@@ -327,7 +327,7 @@ The report states the kind that was made and, separately, what is observed, beca
 
 ### Recover a workspace that was left behind
 
-`SIGKILL`, a second terminal signal or a panic ends the command without its cleanup. The campaign's own processes can then still be running.
+`SIGKILL`, a second terminal signal or a panic ends the command without its cleanup. The campaign's own processes, or a tool under `sudo`, can then still be running.
 
 1. Stop the processes of the campaign first. They keep the mount busy, and `sudo fuser --verbose --mount DIRECTORY/m` lists them.
 2. List the mounts at and below it: `grep DIRECTORY/m /proc/self/mountinfo`. Unmount the deepest path first, with `sudo umount PATH`. Mounts can be stacked on one path, and each `umount` takes only the top one, so list again and repeat until none is left.
@@ -340,7 +340,7 @@ The report states the kind that was made and, separately, what is observed, beca
 - **What use shows.** Something made or removed an entry directly in the admitted directory. It does not show that it was a test: the compiler and other programs write to `TMPDIR`. It does not show that every test used it. The CI job builds first, so that a step's own compilation does not normally count.
 - **Mounts that come and go.** A mount that hides a root and is gone before the campaign ends leaves both paths as they were. Writes to the hiding directory do not count as use, but if the admitted directory was used as well, the campaign passes. The report then says that the mount table changed. It cannot say by whom, so this is not a refusal.
 - **Other mount namespaces.** A campaign that makes its own mount namespace can mount there without being seen.
-- **Processes that leave the group.** A process that starts its own session or group is not killed. The unmount waits 10 seconds for it and then fails, naming what is left. The crash matrix starts each child in its own group and ends it itself.
+- **Processes that leave the group.** A process that starts its own session or group is not killed, and neither is one of another user, such as a tool the campaign runs under `sudo`. The unmount waits 10 seconds for it and then fails, naming what is left. The crash matrix starts each child in its own group and ends it itself.
 - **Btrfs laws.** Keep refuses Btrfs, so no Keep test runs on it.
 - **Budget.** Like the other tool-install jobs, this one cannot carry `timeout-minutes`.
 

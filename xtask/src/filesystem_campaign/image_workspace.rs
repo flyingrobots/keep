@@ -81,9 +81,7 @@ impl ImageWorkspace {
 
     /// Refuses an image that has less than `bytes` of space of its own.
     pub(super) fn require_reserved(&self, bytes: u64) -> io::Result<()> {
-        let allocated = fs::metadata(self.image())?
-            .blocks()
-            .saturating_mul(BLOCK_BYTES);
+        let allocated = allocated_bytes(fs::metadata(self.image())?.blocks())?;
         if allocated >= bytes {
             return Ok(());
         }
@@ -133,6 +131,16 @@ impl ImageWorkspace {
         absent_is_removed(fs::remove_file(self.image()))?;
         fs::remove_dir(&self.root)
     }
+}
+
+/// The size of `blocks`; a count that no size can hold is refused.
+pub(super) fn allocated_bytes(blocks: u64) -> io::Result<u64> {
+    blocks.checked_mul(BLOCK_BYTES).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("the image reports {blocks} blocks, more than a size can hold"),
+        )
+    })
 }
 
 fn reserve(image: &File, bytes: u64) -> io::Result<()> {

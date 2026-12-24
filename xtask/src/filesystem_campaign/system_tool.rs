@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::error::{FilesystemCampaignError as Error, Unavailability};
-use crate::bounded_process::capture;
+use crate::bounded_process::{ProcessError, ProcessOutput, capture, capture_to_end};
 
 const TOOL_DEADLINE: Duration = Duration::from_mins(1);
 /// Where the tools are looked up. An ordinary user's `PATH` often lacks the
@@ -24,29 +24,42 @@ pub(super) fn run(
 ) -> Result<(), Error> {
     let mut command = Command::new(program);
     command.args(arguments);
-    execute(program, program, &mut command)
+    let outcome = capture(program, isolated(&mut command), Some(TOOL_DEADLINE));
+    admit(program, program, outcome)
 }
 
-/// Runs `program` as root, without ever prompting for a password.
+/// Runs `program` as root to its end, without ever prompting for a password.
+///
+/// The caller may not kill what `sudo` started. A tool that outlived this call
+/// could act after the release: a late `install -d` makes the removed workspace
+/// again, owned by root. So neither a deadline nor the first signal ends the
+/// wait. A second signal ends this process and leaves the tool running.
 pub(super) fn run_privileged(
     program: &'static str,
     arguments: impl IntoIterator<Item = impl AsRef<OsStr>>,
 ) -> Result<(), Error> {
     let mut command = Command::new(SUDO);
     command.arg("-n").arg(program).args(arguments);
-    execute(SUDO, program, &mut command)
+    admit(
+        SUDO,
+        program,
+        capture_to_end(program, isolated(&mut command)),
+    )
 }
 
-fn execute(
-    executable: &'static str,
-    program: &'static str,
-    command: &mut Command,
-) -> Result<(), Error> {
+fn isolated(command: &mut Command) -> &mut Command {
     command
         .env_clear()
         .env("PATH", TOOL_PATH)
-        .env("LC_ALL", "C");
-    let output = capture(program, command, Some(TOOL_DEADLINE)).map_err(|source| {
+        .env("LC_ALL", "C")
+}
+
+fn admit(
+    executable: &'static str,
+    program: &'static str,
+    outcome: Result<ProcessOutput, ProcessError>,
+) -> Result<(), Error> {
+    let output = outcome.map_err(|source| {
         if source.is_not_found() {
             Error::Unavailable(Unavailability::MissingTool(executable))
         } else {

@@ -11,6 +11,8 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use crate::diagnostic::escaped_controls;
+
 const MOUNT_TABLE: &str = "/proc/self/mountinfo";
 
 /// One row of the mount table, with its text exactly as the kernel wrote it.
@@ -104,15 +106,15 @@ impl fmt::Display for MountObservation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "type={} mount-point={} mount-id={} source={} image={} mount-options={} \
-             filesystem-options={}",
-            self.filesystem_type,
-            self.mount_point,
-            self.id,
-            self.source,
-            self.image.as_deref().unwrap_or("none"),
-            self.mount_options,
-            self.filesystem_options
+            "type={} mount-point={} mount-id={} source={} image=",
+            self.filesystem_type, self.mount_point, self.id, self.source
+        )?;
+        // Unlike the mount table, the device names its file unescaped.
+        escaped_controls(formatter, self.image.as_deref().unwrap_or("none"))?;
+        write!(
+            formatter,
+            " mount-options={} filesystem-options={}",
+            self.mount_options, self.filesystem_options
         )
     }
 }

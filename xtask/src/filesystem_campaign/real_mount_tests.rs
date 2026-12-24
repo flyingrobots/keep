@@ -19,11 +19,12 @@ use super::filesystem_kind::FilesystemKind;
 use super::image_workspace::ImageWorkspace;
 use super::scratch_roots::ScratchRoots;
 use super::{admit_then_start, provisioned_filesystem, run_in, system_tool};
-use crate::bounded_process::ProcessError;
+use crate::bounded_process::{ProcessError, TerminationDeferral};
 
 const COMMAND: &str = "cargo test --locked --package xtask --bin xtask \
                        filesystem_campaign::real_mount_tests -- --ignored --test-threads=1";
 const WORKFLOW: &str = include_str!("../../../.github/workflows/ci.yml");
+const LAWS: &str = include_str!("real_mount_tests.rs");
 /// Longer than the unmount wait, so that a holder outlives it.
 const HOLDER_WAIT: Duration = Duration::from_secs(40);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -114,6 +115,11 @@ fn the_campaign_job_runs_these_laws() {
         COMMAND.contains(module_path!().trim_start_matches("xtask::")),
         "the command selects another module than {}",
         module_path!()
+    );
+    assert_eq!(
+        LAWS.matches("\n#[ignore = ").count(),
+        11,
+        "a law was added or removed"
     );
 }
 
@@ -332,6 +338,33 @@ fn a_mount_kept_busy_outside_the_group_is_left_and_named() -> io::Result<()> {
         campaign.outcome
     );
     assert!(kept, "a busy mount lost its image");
+    Ok(())
+}
+
+/// A user cannot kill a child of `sudo`, and one that outlives the release
+/// acts on a workspace that is gone.
+#[test]
+#[ignore = "mounts images"]
+fn a_privileged_tool_has_ended_when_its_run_returns() -> io::Result<()> {
+    let marker = std::env::temp_dir().join(format!("keep-real-ended-{}", std::process::id()));
+    let deferral = TerminationDeferral::begin("privileged law").map_err(io::Error::other)?;
+    let script = format!(
+        "kill -TERM {}; sleep 3; touch '{}'",
+        std::process::id(),
+        marker.display()
+    );
+    let outcome = system_tool::run_privileged("sh", ["-c", &script]);
+    let ended = marker.exists();
+    let interrupted = deferral.admit();
+    let removed = system_tool::run_privileged("rm", [marker.as_os_str()]);
+
+    assert!(ended, "the tool was still running: {outcome:?}");
+    assert!(outcome.is_ok(), "{outcome:?}");
+    assert!(
+        matches!(interrupted, Err(ProcessError::Interrupted { .. })),
+        "the signal was lost"
+    );
+    assert!(removed.is_ok(), "{removed:?}");
     Ok(())
 }
 

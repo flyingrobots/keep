@@ -96,7 +96,15 @@ fn provision(
             source: Box::new(source),
         });
     let interrupted = deferral.admit().map_err(Error::from);
-    with_cleanup(outcome.and(interrupted), released)
+    with_cleanup(with_interruption(outcome, interrupted), released)
+}
+
+/// An interruption wins: an unavailable kind would turn it into a skip.
+fn with_interruption(
+    outcome: Result<(), Error>,
+    interrupted: Result<(), Error>,
+) -> Result<(), Error> {
+    interrupted.and(outcome)
 }
 
 fn with_cleanup(outcome: Result<(), Error>, released: Result<(), Error>) -> Result<(), Error> {

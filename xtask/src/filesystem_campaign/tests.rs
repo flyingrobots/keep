@@ -13,11 +13,11 @@ use super::campaign_request::{CampaignCommand, CampaignRequest, Requirement};
 use super::error::{FilesystemCampaignError as Error, Unavailability};
 use super::filesystem_kind::FilesystemKind;
 use super::held_directory::HeldDirectory;
-use super::image_workspace::ImageWorkspace;
+use super::image_workspace::{ImageWorkspace, allocated_bytes};
 use super::mount_observation::{MountObservation, mount_table_path};
 use super::provisioned_filesystem::{refused_mount, report_other_workspaces, sole_own_mount};
 use super::scratch_roots::ScratchRoots;
-use super::{admit_then_start, settle, with_cleanup};
+use super::{admit_then_start, settle, with_cleanup, with_interruption};
 use crate::bounded_process::ProcessError;
 use crate::test_directory::TestDirectory;
 
@@ -83,7 +83,7 @@ fn only_the_campaigns_own_mount_may_be_unmounted() -> Result<(), Error> {
 #[test]
 fn other_workspaces_are_named_and_kept() -> Result<(), Error> {
     let directory = scratch_directory()?;
-    let left = directory.path().join("keep-fs-1-0");
+    let left = directory.path().join("keep-fs-1\n-0");
     fs::create_dir(&left).map_err(test_io)?;
     let workspace = ImageWorkspace::create_in(directory.path()).map_err(test_io)?;
     let mut report = Vec::new();
@@ -95,7 +95,7 @@ fn other_workspaces_are_named_and_kept() -> Result<(), Error> {
     let report = String::from_utf8_lossy(&report);
     assert_eq!(report.lines().count(), 1, "{report}");
     assert!(
-        report.contains("/keep-fs-1-0, which another campaign"),
+        report.contains("/keep-fs-1\\n-0, which another campaign"),
         "{report}"
     );
     assert!(kept, "another workspace was removed");
@@ -184,6 +184,56 @@ fn only_a_listed_driver_is_registered() {
 }
 
 #[test]
+fn a_block_count_that_overflows_is_not_enough_space() {
+    let overflowing = allocated_bytes(u64::MAX);
+
+    assert_eq!(allocated_bytes(8).ok(), Some(4_096));
+    assert!(
+        matches!(&overflowing, Err(error) if error.kind() == io::ErrorKind::InvalidData),
+        "{overflowing:?}"
+    );
+}
+
+#[test]
+fn an_interrupted_campaign_is_never_a_skip() {
+    let missing = Error::Unavailable(Unavailability::MissingTool("mkfs.btrfs"));
+    let interrupted = Error::Process(ProcessError::Interrupted {
+        program: "filesystem campaign",
+        signal: "SIGTERM",
+    });
+    let mut report = Vec::new();
+    let outcome = with_interruption(Err(missing), Err(interrupted));
+    let settled = settle(&request(Requirement::Optional), outcome, &mut report);
+
+    assert!(
+        matches!(
+            settled,
+            Err(Error::Process(ProcessError::Interrupted {
+                signal: "SIGTERM",
+                ..
+            }))
+        ),
+        "{settled:?}"
+    );
+    assert_eq!(String::from_utf8_lossy(&report), "");
+}
+
+/// The driver is not registered before its first use, whatever fails first.
+#[test]
+fn a_mount_that_fails_for_another_reason_is_not_a_missing_driver() {
+    let no_loop_device = Error::ToolFailed {
+        program: "mount",
+        code: Some(32),
+        diagnostic: String::from("mount: /m: failed to setup loop device for /image."),
+    };
+    let outcome = refused_mount(FilesystemKind::Btrfs, no_loop_device, || {
+        Ok(String::from("\text4\n"))
+    });
+
+    assert!(matches!(outcome, Error::ToolFailed { .. }), "{outcome:?}");
+}
+
+#[test]
 fn only_a_completed_refusal_is_a_missing_driver() {
     let interrupted = || {
         Error::Process(ProcessError::Interrupted {
@@ -194,7 +244,7 @@ fn only_a_completed_refusal_is_a_missing_driver() {
     let refused = || Error::ToolFailed {
         program: "mount",
         code: Some(32),
-        diagnostic: String::from("unknown filesystem type"),
+        diagnostic: String::from("mount: /m: unknown filesystem type 'btrfs'."),
     };
     let drivers = || Ok(String::from("nodev\ttmpfs\n\text4\n"));
     let unreadable = || Err(io::Error::other("the driver table is unreadable"));
@@ -273,7 +323,11 @@ fn an_image_whose_space_went_back_to_the_host_is_refused() -> Result<(), Error> 
     directory.close().map_err(test_io)?;
 
     assert!(whole.is_ok(), "{whole:?}");
-    assert!(discarded.is_err(), "an image without its blocks passed");
+    assert!(
+        matches!(&discarded, Err(error) if error.kind() == io::ErrorKind::Other
+            && error.to_string() == "the image has 0 of 1048576 bytes reserved"),
+        "{discarded:?}"
+    );
     Ok(())
 }
 

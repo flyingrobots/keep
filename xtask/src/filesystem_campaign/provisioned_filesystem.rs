@@ -1,7 +1,9 @@
 //! This module owns making, mounting and releasing one image filesystem.
 
 use std::ffi::OsStr;
+use std::fmt;
 use std::io::{self, Write};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,13 +13,26 @@ use super::image_workspace::ImageWorkspace;
 use super::mount_observation::MountObservation;
 use super::scratch_roots::ScratchRoots;
 use super::{report_failure, system_tool};
+use crate::diagnostic::escaped_path;
 
 /// Room for the crash matrix and the test suites, not for build output.
 pub(super) const IMAGE_BYTES: u64 = 1_073_741_824;
 const REGISTERED_DRIVERS: &str = "/proc/filesystems";
+/// What `mount` of util-linux says, in the C locale, when the kernel does not
+/// know the type.
+const UNKNOWN_TYPE: &str = "unknown filesystem type";
 /// How long a busy unmount is asked again, for a descendant that is exiting.
 const UNMOUNT_WAIT: Duration = Duration::from_secs(10);
 const UNMOUNT_INTERVAL: Duration = Duration::from_millis(100);
+
+/// A path in the report, with its control characters escaped.
+struct EscapedPath<'a>(&'a Path);
+
+impl fmt::Display for EscapedPath<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        escaped_path(formatter, self.0)
+    }
+}
 
 /// Makes the filesystem in an image whose space stays reserved.
 pub(super) fn make(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<(), Error> {
@@ -56,14 +71,19 @@ pub(super) fn mount(kind: FilesystemKind, workspace: &ImageWorkspace) -> Result<
 /// Tells a missing driver from another failure to mount.
 ///
 /// Mounting asks the kernel to load the driver, so its absence is known only
-/// after a refusal. A mount that was interrupted or timed out was not refused,
-/// and its error is kept without reading the drivers.
+/// after a refusal. An unregistered driver alone does not show it: a mount that
+/// fails earlier, without a free loop device for example, never asks for the
+/// driver. `mount` therefore has to say so too.
 pub(super) fn refused_mount(
     kind: FilesystemKind,
     error: Error,
     drivers: impl FnOnce() -> io::Result<String>,
 ) -> Error {
-    if !matches!(error, Error::ToolFailed { .. }) {
+    let unknown_type = matches!(
+        &error,
+        Error::ToolFailed { diagnostic, .. } if diagnostic.contains(UNKNOWN_TYPE)
+    );
+    if !unknown_type {
         return error;
     }
     match drivers() {
@@ -126,7 +146,7 @@ pub(super) fn release(workspace: &ImageWorkspace, report: &mut impl Write) -> Re
     workspace
         .remove()
         .map_err(|source| Error::io("remove the filesystem workspace", source))?;
-    writeln!(report, "released {}", workspace.root().display()).map_err(report_failure)
+    writeln!(report, "released {}", EscapedPath(workspace.root())).map_err(report_failure)
 }
 
 /// Names other workspaces beside this one, which are never touched.
@@ -141,7 +161,7 @@ pub(super) fn report_other_workspaces(
         writeln!(
             report,
             "not touched: {}, which another campaign uses or left behind",
-            path.display()
+            EscapedPath(path)
         )
         .map_err(report_failure)
     })
