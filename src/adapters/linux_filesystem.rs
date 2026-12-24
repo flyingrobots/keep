@@ -7,8 +7,7 @@ use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
 
 use super::filesystem_directory_coordinate::FilesystemDirectoryCoordinate;
 use super::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
-use super::linux_ext4_format;
-use super::linux_ext4_journal::Ext4Directory;
+use super::linux_ext4_format::{self, Ext4Directory};
 use super::platform_filesystem::PlatformFilesystem;
 
 pub(super) struct LinuxFilesystem;

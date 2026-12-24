@@ -13,7 +13,9 @@ use ext4_feature_request::{Ext4Features, read_features};
 use rustix::io::Errno;
 
 use super::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
-use super::linux_ext4_journal::{self, Ext4Directory};
+
+mod linux_ext4_journal;
+pub(super) use linux_ext4_journal::Ext4Directory;
 
 /// `EXT4_FEATURE_COMPAT_HAS_JOURNAL`: the filesystem has a journal.
 const HAS_JOURNAL: u32 = 0x0004;

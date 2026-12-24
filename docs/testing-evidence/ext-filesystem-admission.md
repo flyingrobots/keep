@@ -32,11 +32,11 @@ Run on 2026-12-24 on Linux `7.2.12-orbstack-00394-gbecdd6130068`, arm64, in thro
 
 Two numbers mean `Ext4FeaturesMissing` with these compatible and incompatible words. The last column comes from the revision before the feature request was added, on the same kernel. It is not evidence for an older kernel, where production uses those observations.
 
-The external journal, `inline_data`, the covered `/sys` and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on the kernel of its hosted runner, and the law prints that kernel.
+The external journal, `inline_data`, the covered `/sys` and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on its hosted runner, and the law prints the kernel. On 2026-12-24 that was `7.0.0-1024-azure`, x86_64, with the same words as in the third column. It knows the feature request, so CI is no evidence for an older kernel either.
 
 ## Calibration
 
-Each check was removed or weakened in a copy, one at a time, and a unit law of `src/adapters/linux_ext4_format_tests.rs` or `src/adapters/linux_ext4_journal_tests.rs` failed: each of the three required features, the restriction of the second way to `ENOTTY`, the extents flag, the journal state, the refusal of an unreadable observation, and the comparison of the two links that name the device.
+Each check was removed or weakened in a copy, one at a time, and a unit law of `src/adapters/linux_ext4_format_tests.rs` or `src/adapters/linux_ext4_format/linux_ext4_journal_tests.rs` failed: each of the three required features, the restriction of the second way to `ENOTTY`, the extents flag, the journal state, the refusal of an unreadable observation, and the comparison of the two links that name the device.
 
 The first version followed those links, and the suite on ext4 refused some stores at random: `openat2` answers `EAGAIN` for a path with `..` when any rename on the machine races it. `a_rename_elsewhere_does_not_disturb_the_observation` lost 1178 of 20000 observations with that version and none now.
 

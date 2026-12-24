@@ -18,7 +18,7 @@ Linux 6.18 added `EXT4_IOC_GET_TUNE_SB_PARAM`. It returns the feature words of t
 
 The crate `ext4-feature-request` contains that one request and nothing else. Its public surface is one safe function, `read_features`, and the three words it returns. The unsafe code is one expression.
 
-Admission asks this request first. It uses the safe observations of `src/adapters/linux_ext4_journal.rs` only when the answer is `ENOTTY`, the kernel's word for a request it does not know. Any other failure is a refusal that carries the error code.
+Admission asks this request first. It uses the safe observations of `src/adapters/linux_ext4_format/linux_ext4_journal.rs` only when the answer is `ENOTTY`, the kernel's word for a request it does not know. Any other failure is a refusal that carries the error code.
 
 ## The invariant
 
@@ -58,5 +58,5 @@ Both were admitted before #478, which only compared the magic. Each result is in
 - On Linux 6.18 and later the answer comes from the open directory, without a name lookup.
 - Two ways of observing have to be kept and tested. The second one runs only on older kernels.
 - Every new consumer or request needs a new decision.
-- Without this crate: the last commit of its pull request can be left out. Admission then always uses the safe observations. The refusals stay complete, and the two rows above stay refused.
+- Without this crate: revert the commits that follow the safe version in its pull request. Admission then always uses the safe observations. The refusals stay complete, and the two rows above stay refused.
 - When rustix has a safe wrapper for this request, this crate has to go.
