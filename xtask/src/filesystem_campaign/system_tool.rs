@@ -2,7 +2,7 @@
 //! and unmount an image.
 //!
 //! Only `sudo -n` runs with privileges, and only for `mount`, `install` and
-//! `umount`. Making a filesystem inside an owned image needs none.
+//! `umount`, and for `true` as a check. Making a filesystem inside an owned image needs none.
 
 use std::ffi::OsStr;
 use std::process::Command;
@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::error::{FilesystemCampaignError as Error, Unavailability};
 use crate::bounded_process::{ProcessError, ProcessOutput, capture, run_to_end};
 
-const TOOL_DEADLINE: Duration = Duration::from_mins(1);
+pub(super) const TOOL_DEADLINE: Duration = Duration::from_mins(1);
 /// Where the tools are looked up. An ordinary user's `PATH` often lacks the
 /// `sbin` directories, and the caller's must not choose what runs as root.
 const TOOL_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
@@ -38,9 +38,28 @@ pub(super) fn run_privileged(
     program: &'static str,
     arguments: impl IntoIterator<Item = impl AsRef<OsStr>>,
 ) -> Result<(), Error> {
+    let mut command = privileged(program, arguments);
+    admit(SUDO, program, run_to_end(program, isolated(&mut command)))
+}
+
+/// Runs `program` as root and stops waiting for it after `deadline`.
+///
+/// Only for a check that changes nothing, before there is anything to release:
+/// what `sudo` started may outlive this call.
+pub(super) fn check_privileged(
+    program: &'static str,
+    arguments: impl IntoIterator<Item = impl AsRef<OsStr>>,
+    deadline: Duration,
+) -> Result<(), Error> {
+    let mut command = privileged(program, arguments);
+    let outcome = capture(program, isolated(&mut command), Some(deadline));
+    admit(SUDO, program, outcome)
+}
+
+fn privileged(program: &str, arguments: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Command {
     let mut command = Command::new(SUDO);
     command.arg("-n").arg(program).args(arguments);
-    admit(SUDO, program, run_to_end(program, isolated(&mut command)))
+    command
 }
 
 fn isolated(command: &mut Command) -> &mut Command {

@@ -55,7 +55,7 @@ pub(crate) fn status_ending_group(
 }
 
 /// Whether the child has exited, leaving it to be reaped.
-fn has_exited(child: &Child) -> io::Result<bool> {
+pub(super) fn has_exited(child: &Child) -> io::Result<bool> {
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
     let exited = waitid(WaitId::Pid(Pid::from_child(child)), options)?;
     Ok(exited.is_some())

@@ -118,7 +118,7 @@ fn the_campaign_job_runs_these_laws() {
     );
     assert_eq!(
         LAWS.matches("\n#[ignore = ").count(),
-        11,
+        12,
         "a law was added or removed"
     );
 }
@@ -383,6 +383,25 @@ fn a_privileged_tool_has_ended_when_its_run_returns() -> io::Result<()> {
     );
     assert!(removed.is_ok(), "{removed:?}");
     Ok(())
+}
+
+/// The check whether `sudo` works at all runs before there is anything to
+/// release, so it may stop waiting.
+#[test]
+#[ignore = "mounts images"]
+fn a_privileged_check_stops_waiting_at_its_deadline() {
+    let started = Instant::now();
+    let deadline = Duration::from_millis(200);
+    let outcome = system_tool::check_privileged("sleep", ["30"], deadline);
+
+    assert!(
+        matches!(
+            outcome,
+            Err(Error::Process(ref error)) if error.to_string().contains("exceeded its 200ms deadline")
+        ),
+        "{outcome:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(20));
 }
 
 #[test]
