@@ -6,7 +6,7 @@ use std::process::{Child, Command};
 use std::thread;
 use std::time::Duration;
 
-use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+use rustix::process::{Pid, WaitId, WaitIdOptions, WaitIdStatus, waitid};
 
 use super::cleanup::cleanup_process;
 use super::{InterruptGuard, ProcessError, ProcessGroup, ProcessOutput};
@@ -37,10 +37,10 @@ pub(crate) fn status_ending_group(
         if let Some(error) = interrupts.refusal(program) {
             return Err(cleanup_process(&mut child, error));
         }
-        match has_exited(&child) {
+        match observe_end(&child) {
             Err(source) => return Err(cleanup_process(&mut child, failure("poll")(source))),
-            Ok(true) => break,
-            Ok(false) => thread::sleep(POLL_INTERVAL),
+            Ok(Some(_)) => break,
+            Ok(None) => thread::sleep(POLL_INTERVAL),
         }
     }
     let ended = ProcessGroup::for_child(&child).and_then(ProcessGroup::terminate);
@@ -54,11 +54,10 @@ pub(crate) fn status_ending_group(
     })
 }
 
-/// Whether the child has exited, leaving it to be reaped.
-pub(super) fn has_exited(child: &Child) -> io::Result<bool> {
+/// How the child has ended, or `None` while it runs. It is left to be reaped.
+pub(super) fn observe_end(child: &Child) -> io::Result<Option<WaitIdStatus>> {
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    let exited = waitid(WaitId::Pid(Pid::from_child(child)), options)?;
-    Ok(exited.is_some())
+    Ok(waitid(WaitId::Pid(Pid::from_child(child)), options)?)
 }
 
 #[cfg(test)]

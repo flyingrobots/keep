@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::error::{FilesystemCampaignError as Error, Unavailability};
-use crate::bounded_process::{ProcessError, ProcessOutput, capture, run_to_end};
+use crate::bounded_process::{ProcessError, ProcessOutput, capture, run_to_end, run_until};
 
 pub(super) const TOOL_DEADLINE: Duration = Duration::from_mins(1);
 /// Where the tools are looked up. An ordinary user's `PATH` often lacks the
@@ -33,7 +33,9 @@ pub(super) fn run(
 /// The caller may not kill what `sudo` started. A tool that outlived this call
 /// could act after the release: a late `install -d` makes the removed workspace
 /// again, owned by root. So neither a deadline nor the first signal ends the
-/// wait. A second signal ends this process and leaves the tool running.
+/// wait. A second signal ends this process and leaves the tool running. When
+/// `sudo` itself is killed, the tool counts as running for as long as its error
+/// output is open; a tool that had closed it is not seen.
 pub(super) fn run_privileged(
     program: &'static str,
     arguments: impl IntoIterator<Item = impl AsRef<OsStr>>,
@@ -52,7 +54,7 @@ pub(super) fn check_privileged(
     deadline: Duration,
 ) -> Result<(), Error> {
     let mut command = privileged(program, arguments);
-    let outcome = capture(program, isolated(&mut command), Some(deadline));
+    let outcome = run_until(SUDO, isolated(&mut command), deadline);
     admit(SUDO, program, outcome)
 }
 
