@@ -385,6 +385,17 @@ fn a_privileged_tool_has_ended_when_its_run_returns() -> io::Result<()> {
     Ok(())
 }
 
+/// The deadline that ended the process, whatever its cleanup then met.
+fn primary_timeout(error: &ProcessError) -> Option<Duration> {
+    match error {
+        ProcessError::Additional { primary, .. } | ProcessError::Cleanup { primary, .. } => {
+            primary_timeout(primary)
+        }
+        ProcessError::Timeout { duration, .. } => Some(*duration),
+        _ => None,
+    }
+}
+
 /// The check whether `sudo` works at all runs before there is anything to
 /// release, so it may stop waiting.
 #[test]
@@ -397,7 +408,7 @@ fn a_privileged_check_stops_waiting_at_its_deadline() {
     assert!(
         matches!(
             outcome,
-            Err(Error::Process(ref error)) if error.to_string().contains("exceeded its 200ms deadline")
+            Err(Error::Process(ref error)) if primary_timeout(error) == Some(deadline)
         ),
         "{outcome:?}"
     );

@@ -2,7 +2,7 @@
 
 use std::io::{self, Read as _};
 use std::os::unix::process::CommandExt as _;
-use std::process::{Child, ChildStderr, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -26,10 +26,10 @@ const POLL_INTERVAL: Timespec = Timespec {
 /// a signal could only stop waiting for it. No failure after the spawn returns
 /// before the child has ended. Input and output are closed, and standard error
 /// beyond 64 KiB is read and dropped. A process that still holds that stream
-/// when the child has ended is waited for one second, not for its own end. A
-/// caller that has cleanup to do holds the first signal with a
-/// [`TerminationDeferral`](super::TerminationDeferral); otherwise it takes its
-/// default action.
+/// when the child has ended is waited for one second, not for its own end, unless
+/// observing the child failed. A caller that has cleanup to do holds the first
+/// signal with a [`TerminationDeferral`](super::TerminationDeferral); otherwise
+/// it takes its default action.
 pub(crate) fn run_to_end(
     program: &'static str,
     command: &mut Command,
@@ -49,10 +49,10 @@ pub(crate) fn run_to_end(
         .spawn()
         .map_err(failure("spawn"))?;
     let mut stderr = Vec::new();
-    let read = child.stderr.take().map_or(Ok(()), |stream| {
-        read_while_running(&child, stream, &mut stderr)
+    let (read, status) = collect(&mut child, |child, stream| {
+        read_while_running(child, stream, &mut stderr)
     });
-    let status = child.wait().map_err(failure("reap"))?;
+    let status = status.map_err(failure("reap"))?;
     read.map_err(failure("read the standard error of"))?;
     Ok(ProcessOutput {
         code: status.code(),
@@ -62,16 +62,35 @@ pub(crate) fn run_to_end(
     })
 }
 
+/// Reads the error stream with `read`, then waits for the child's end.
+///
+/// When `read` fails, the stream is still read to its end: closing it could kill
+/// the child at its next message, and leaving it full could block the child. Only
+/// then does a process that holds the stream extend the wait.
+fn collect(
+    child: &mut Child,
+    read: impl FnOnce(&Child, &mut ChildStderr) -> io::Result<()>,
+) -> (io::Result<()>, io::Result<ExitStatus>) {
+    let outcome = child.stderr.take().map_or(Ok(()), |mut stream| {
+        let observed = read(child, &mut stream);
+        if observed.is_err() {
+            let _ = io::copy(&mut stream, &mut io::sink());
+        }
+        observed
+    });
+    (outcome, child.wait())
+}
+
 /// Reads until the stream ends, or until the grace after the child's end.
 fn read_while_running(
     child: &Child,
-    mut stream: ChildStderr,
+    stream: &mut ChildStderr,
     kept: &mut Vec<u8>,
 ) -> io::Result<()> {
     let mut chunk = [0_u8; 4_096];
     let mut ended = None;
     loop {
-        if is_readable(&stream)? {
+        if is_readable(stream)? {
             let count = match stream.read(&mut chunk) {
                 Err(source) if source.kind() == io::ErrorKind::Interrupted => continue,
                 result => result?,
@@ -146,6 +165,26 @@ mod tests {
 
         assert!(started.elapsed() >= Duration::from_secs(2));
         assert_eq!(output.code, Some(4));
+        Ok(())
+    }
+
+    /// `head` reports the broken pipe that a closed stream would give it.
+    #[test]
+    fn a_failure_to_observe_the_child_does_not_break_its_error_stream() -> io::Result<()> {
+        let mut child = Command::new("sh")
+            .args([
+                "-c",
+                "sleep 1; head -c 300000 /dev/zero >&2 || exit 9; exit 7",
+            ])
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (read, status) = collect(&mut child, |_, _| Err(Errno::NOMEM.into()));
+
+        assert_eq!(
+            read.err().and_then(|source| source.raw_os_error()),
+            Some(Errno::NOMEM.raw_os_error())
+        );
+        assert_eq!(status?.code(), Some(7));
         Ok(())
     }
 }
