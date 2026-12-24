@@ -330,4 +330,6 @@ The Linux profile checks one more requirement after the three above, for [issue 
 | --- | --- |
 | The directory has no extents flag | `FilesystemProfileRefusal::Ext4ExtentsNotObserved`, with the inode flags |
 | The mounted filesystem uses no journal | `FilesystemProfileRefusal::Ext4JournalNotInUse` |
-| The journal state cannot be read, or the device has no certain name | `FilesystemProfileRefusal::Ext4JournalUnobserved`, with the device numbers |
+| `/sys` lacks or withholds the journal state, or the device has no certain name | `FilesystemProfileRefusal::Ext4JournalUnobserved`, with the device numbers, the failed step as `Ext4JournalObservation`, and the operating system's error number if there was one |
+
+Any other error of that observation, such as `EMFILE`, `ENOMEM` or `EIO`, says nothing about the filesystem and is returned unchanged.

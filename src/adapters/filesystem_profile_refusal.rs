@@ -8,6 +8,29 @@
 use std::error::Error;
 use std::fmt;
 
+/// The step of the ext4 journal observation that gave no answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum Ext4JournalObservation {
+    /// Opening `/sys` as a sysfs filesystem.
+    Sysfs,
+    /// Naming the directory's device through `/sys/dev/block` and
+    /// `/sys/class/block`.
+    DeviceName,
+    /// Reading `/sys/fs/ext4/<device>/journal_task`.
+    JournalState,
+}
+
+impl fmt::Display for Ext4JournalObservation {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Sysfs => "opening /sys",
+            Self::DeviceName => "naming the device in /sys/dev/block and /sys/class/block",
+            Self::JournalState => "reading journal_task in /sys/fs/ext4",
+        })
+    }
+}
+
 /// Why a directory is outside the admitted native filesystem profile.
 ///
 /// Variants name one unmet requirement each. A platform adapter reports the
@@ -38,7 +61,8 @@ pub enum FilesystemProfileRefusal {
         observed: i128,
     },
     /// The directory does not show that its filesystem has extents. ext2 and
-    /// ext3 lack them.
+    /// ext3 lack them. So do some directories on ext4: small ones with the
+    /// `inline_data` feature, and those made before an upgrade from ext3.
     Ext4ExtentsNotObserved {
         /// The inode flags the directory reported.
         inode_flags: u32,
@@ -46,13 +70,17 @@ pub enum FilesystemProfileRefusal {
     /// The mounted ext filesystem reports that it uses no journal: it is ext2, or
     /// ext4 without a journal in use.
     Ext4JournalNotInUse,
-    /// It cannot be read whether the filesystem uses a journal, or the device has
-    /// no certain name.
+    /// `/sys` does not show whether the filesystem uses a journal: it is hidden or
+    /// not readable, or it does not name the device for certain.
     Ext4JournalUnobserved {
         /// The major number of the directory's device.
         device_major: u32,
         /// The minor number of the directory's device.
         device_minor: u32,
+        /// The step that gave no answer.
+        step: Ext4JournalObservation,
+        /// The operating system's error number, when the step failed with one.
+        os_error: Option<i32>,
     },
     /// The directory's mount is read-only.
     ReadOnlyMount,
@@ -76,20 +104,42 @@ pub enum FilesystemProfileRefusal {
 
 impl fmt::Display for FilesystemProfileRefusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
+        let text = match self {
             Self::ApfsRequired { .. } => "directory is not on an APFS volume",
             Self::Ext4Required { .. } => "directory is not on an ext4 filesystem",
             Self::Ext4ExtentsNotObserved { .. } => {
-                "directory does not show that its ext filesystem has extents"
+                "directory has no extents flag, and Keep needs ext4 with a journal in use; \
+                 check that the filesystem is not ext2 or ext3, and on ext4 with inline_data or \
+                 upgraded from ext3 use a directory that has the flag"
             }
-            Self::Ext4JournalNotInUse => "ext filesystem uses no journal",
-            Self::Ext4JournalUnobserved { .. } => "ext4 journal could not be observed",
+            Self::Ext4JournalNotInUse => {
+                "ext filesystem uses no journal, and Keep needs ext4 with a journal in use; \
+                 check that it is ext4 with the has_journal feature and is not mounted with noload"
+            }
+            Self::Ext4JournalUnobserved {
+                device_major,
+                device_minor,
+                step,
+                os_error,
+            } => {
+                write!(
+                    formatter,
+                    "Keep needs ext4 with a journal in use, and {step} did not show one for device \
+                     {device_major}:{device_minor}"
+                )?;
+                if let Some(code) = os_error {
+                    let error = std::io::Error::from_raw_os_error(*code);
+                    write!(formatter, ": {error}")?;
+                }
+                "; check that sysfs is mounted at /sys and can be read"
+            }
             Self::ReadOnlyMount => "directory is on a read-only mount",
             Self::RemoteMount => "directory is not on a local mount",
             Self::CaseFoldingDirectory { .. } => "directory folds case",
             Self::CoordinateUnobserved { .. } => "directory coordinate was not fully observed",
             Self::RootPrefix => "unsupported root prefix",
-        })
+        };
+        formatter.write_str(text)
     }
 }
 

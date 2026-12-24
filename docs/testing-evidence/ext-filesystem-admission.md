@@ -4,7 +4,7 @@ This record belongs to [issue #478](https://github.com/flyingrobots/keep/issues/
 
 ## The laws
 
-[`tests/linux_filesystem_admission.rs`](../../tests/linux_filesystem_admission.rs) has two laws. One requires that every route admits the filesystem, the other that every route refuses it with a typed profile refusal. The routes are `FilesystemStoreAdmission::initialize` and `reopen`, `FilesystemRecoveryAdmission::reopen`, `FilesystemRecoveryInventoryReader::open` and `FilesystemRetentionSnapshot::load`. For the second law the store is made without platform admission, and the refused initialization has to leave its directory empty.
+[`tests/linux_filesystem_admission.rs`](../../tests/linux_filesystem_admission.rs) has three laws. One requires that every route admits the filesystem, the other that every route refuses it with a typed profile refusal. The routes are `FilesystemStoreAdmission::initialize` and `reopen`, `FilesystemRecoveryAdmission::reopen`, `FilesystemRecoveryInventoryReader::open` and `FilesystemRetentionSnapshot::load`. For the second law the store is made without platform admission, and the refused initialization has to leave its directory empty. The third runs on ext4: it clears the extents flag of every directory of a store, requires that each route refuses the store, and requires that each route admits a copy in new directories.
 
 The filesystem comes from `cargo xtask filesystem-campaign`, for example:
 
@@ -28,15 +28,19 @@ Run on 2026-12-24 on Linux `7.2.12-orbstack-00394-gbecdd6130068`, arm64, in thro
 | ext4 mounted with `noload` | `ext4` | `Ext4JournalNotInUse` |
 | ext4 made with `-O ^has_journal` | `ext4` | `Ext4JournalNotInUse` |
 
-The external journal and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on its hosted runner, and the law prints the kernel. On 2026-12-24 that was `7.0.0-1024-azure`, x86_64, so CI is no evidence for a kernel before 6.18 either.
+The external journal and the last two have no campaign kind. They were mounted by hand, so CI does not repeat them. CI runs the others on its hosted runner. The runner's kernel changes from run to run, and each law prints it, so the log of the `Provisioned filesystem campaigns` job says what that run is evidence for. No run so far was on a kernel before 6.18.
 
-Two ext4 filesystems with a journal in use are refused: one made with `-O inline_data` (`Ext4ExtentsNotObserved`), and one in an environment where a tmpfs covers `/sys` (`Ext4JournalUnobserved`).
+Three kinds of ext4 with a journal in use are refused: one made with `-O inline_data` (`Ext4ExtentsNotObserved`), directories without the extents flag on a filesystem upgraded from ext3 (`Ext4ExtentsNotObserved`), and one in an environment that hides `/sys` (`Ext4JournalUnobserved`). The last was run with a tmpfs over `/sys` and in a bubblewrap sandbox without `/sys`.
+
+The upgrade was made with `tune2fs -O extents,uninit_bg,dir_index` and `e2fsck -fyD`. The directories from before had no extents flag and a new one had it. The review of this change ran a store in both: the old one was refused and its copy in a new directory was admitted. The third law clears the flag instead, because the campaign command makes no upgraded filesystem.
 
 ## Calibration
 
-Each check was removed or weakened in a copy, one at a time, and a unit law of `src/adapters/linux_ext4_journal_tests.rs` failed: the extents flag, the journal state, the refusal of an unreadable observation, and the comparison of the two links that name the device.
+Each check was removed or weakened in a copy, one at a time, and a unit law of `src/adapters/linux_ext4_journal_tests.rs` failed: the extents flag, the journal state, the refusal of an unreadable observation, the errors that stay I/O errors, and the comparison of the two links that name the device.
 
 The first version followed those links, and the suite on ext4 refused some stores at random: `openat2` answers `EAGAIN` for a path with `..` when any rename on the machine races it. `a_rename_elsewhere_does_not_disturb_the_observation` lost 1178 of 20000 observations with that version and none now.
+
+With a limit of 5 to 16 open descriptors the writer law fails with the system's "Too many open files" at whichever step runs out, and never with a refusal of the filesystem. With 17 it passes.
 
 ## Negative control: functional tests pass on ext2
 
@@ -51,4 +55,4 @@ A platform qualification suite has to judge this case as not eligible, although 
 ## Not covered
 
 - Any kernel before Linux 6.18 with the complete set above. A newer kernel with an observation made unavailable does not count as an older kernel.
-- An ext3 filesystem converted to ext4. The audit found that its old directories lack the extents flag, so a store below them is refused.
+- An upgraded ext3 filesystem in CI. The third law reaches the same flag another way.

@@ -406,9 +406,15 @@ The superblock magic does not name ext4: ext2 and ext3 share it, and the `ext4` 
 | Observation | Needs | Why it is enough |
 | --- | --- | --- |
 | The extents flag among the inode flags of the open directory | Any kernel this adapter runs on | ext3 has no extents, so an ext3 directory never carries it. |
-| `/sys/fs/ext4/<device>/journal_task` holds a process number | Linux 5.4, and a readable `/sys` | The mount uses a journal, internal or external. ext2 has none, not even an ext2 with the `extents` feature. |
+| `/sys/fs/ext4/<device>/journal_task` holds a process number | Linux 5.1, and a readable `/sys` | The mount uses a journal, internal or external. ext2 has none, not even an ext2 with the `extents` feature. |
 
-The device number comes from the open directory. `/sys/dev/block` gives its name, and `/sys/class/block/<name>` has to lead to the same device. A missing flag, a journal that is not in use, a name that is not certain, or anything that cannot be read is a refusal. ext4 without a journal in use is refused too, also when it is mounted with `noload`. So are some ext4 filesystems with a journal: one with the `inline_data` feature, whose small directories have no extents flag, and any in an environment that hides `/sys/fs/ext4`. Both were admitted before this check.
+The device number comes from the open directory. `/sys/dev/block` gives its name, and `/sys/class/block/<name>` has to lead to the same device. A missing flag, a journal that is not in use, a name that is not certain, or an observation that `/sys` lacks or withholds is a typed refusal, which names the failed step and the operating system's error. An error that says nothing about the filesystem, such as a process without free descriptors, is returned as it is. ext4 without a journal in use is refused too, also when it is mounted with `noload`.
+
+Three kinds of ext4 with a journal in use are refused as well. All were admitted before this check:
+
+- **ext4 with the `inline_data` feature.** Its small directories have no extents flag.
+- **ext4 upgraded from ext3 with `tune2fs`.** Directories from before the upgrade have no extents flag, and nothing tells them from directories on ext3. Directories made after it have the flag, so a copy of the store in a new directory on the same filesystem is admitted.
+- **ext4 where `/sys/fs/ext4` is hidden,** for example in a bubblewrap sandbox without `/sys`, or below a tmpfs mounted over `/sys`. A default Docker container shows it.
 
 **Kernels before Linux 6.18 are not qualified.** These observations exist on them, but the complete set of ext filesystems has not been run on such a kernel. The [evidence record](../../testing-evidence/ext-filesystem-admission.md) names the kernels it ran on.
 

@@ -519,6 +519,9 @@ jobs:
       - name: Admit provisioned ext4 on every route
         run: cargo xtask filesystem-campaign ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::a_supported_filesystem_is_admitted_on_every_route
 
+      - name: Refuse directories without extents on provisioned ext4
+        run: cargo xtask filesystem-campaign ext4 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::a_store_in_directories_from_before_an_upgrade_is_refused_and_its_copy_admitted
+
       - name: Refuse provisioned ext2 on every route
         run: cargo xtask filesystem-campaign ext2 --required --uses KEEP_TEST_SCRATCH_ROOT -- cargo test --locked --all-features --test linux_filesystem_admission -- --ignored --exact --nocapture suite::an_ext_filesystem_other_than_the_ext4_profile_is_refused_on_every_route
 

@@ -6,16 +6,21 @@
 //! directory was made, which leaves out ext3.
 //! `/sys/fs/ext4/<device>/journal_task` shows that the mount uses a journal,
 //! which leaves out ext2. The second one is found by device number and name, so
-//! both directions of that lookup have to agree. Whatever cannot be read is a
-//! refusal.
+//! both directions of that lookup have to agree. What cannot be observed is a
+//! refusal. A failure that says nothing about the filesystem, such as a process
+//! without free descriptors, stays the I/O error it is.
 
+use std::ffi::OsStr;
 use std::io::{self, Read as _};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 
 use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, fstatfs, openat2, readlinkat};
+use rustix::io::Errno;
 
-use super::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
+use super::filesystem_profile_refusal::{
+    Ext4JournalObservation as Step, FilesystemProfileRefusal as Refusal,
+};
 
 /// `EXT4_EXTENTS_FL`: the inode is mapped by extents.
 const EXTENTS_FLAG: u32 = 0x0008_0000;
@@ -38,6 +43,58 @@ enum Journal {
     Absent,
 }
 
+/// A step that gave no answer, and the error it failed with if there was one.
+#[derive(Debug)]
+struct Unobserved {
+    step: Step,
+    error: Option<io::Error>,
+}
+
+impl Unobserved {
+    /// The step was made, and what it read is not an answer.
+    const fn at(step: Step) -> Self {
+        Self { step, error: None }
+    }
+
+    fn failed(step: Step, error: impl Into<io::Error>) -> Self {
+        let error = Some(error.into());
+        Self { step, error }
+    }
+
+    /// The typed refusal, or the error itself when it does not say that the
+    /// observation is missing or withheld here.
+    fn into_io(self, directory: Ext4Directory) -> io::Error {
+        let os_error = match self.error {
+            Some(error) if !withholds_the_observation(&error) => return error,
+            error => error.and_then(|error| error.raw_os_error()),
+        };
+        Refusal::Ext4JournalUnobserved {
+            device_major: directory.device_major,
+            device_minor: directory.device_minor,
+            step: self.step,
+            os_error,
+        }
+        .into_io()
+    }
+}
+
+/// Whether the error says that `/sys` lacks the entry, has another shape or may
+/// not be read. An error without a number is text that is not UTF-8.
+fn withholds_the_observation(error: &io::Error) -> bool {
+    matches!(
+        Errno::from_io_error(error),
+        None | Some(
+            Errno::NOENT
+                | Errno::NOTDIR
+                | Errno::ACCESS
+                | Errno::PERM
+                | Errno::LOOP
+                | Errno::XDEV
+                | Errno::INVAL
+        )
+    )
+}
+
 /// Refuses the directory unless both observations are made and hold.
 pub(super) fn admit(directory: Ext4Directory) -> io::Result<()> {
     admit_through(directory, open_sysfs)
@@ -53,18 +110,13 @@ fn admit_through(
         }
         .into_io());
     }
-    let (device_major, device_minor) = (directory.device_major, directory.device_minor);
-    let journal = open()
-        .ok()
-        .and_then(|sysfs| observe_journal(&sysfs, device_major, device_minor));
-    match journal {
-        Some(Journal::InUse) => Ok(()),
-        Some(Journal::Absent) => Err(Refusal::Ext4JournalNotInUse.into_io()),
-        None => Err(Refusal::Ext4JournalUnobserved {
-            device_major,
-            device_minor,
-        }
-        .into_io()),
+    let observed = open()
+        .map_err(|error| Unobserved::failed(Step::Sysfs, error))
+        .and_then(|sysfs| observe_journal(&sysfs, directory.device_major, directory.device_minor));
+    match observed {
+        Ok(Journal::InUse) => Ok(()),
+        Ok(Journal::Absent) => Err(Refusal::Ext4JournalNotInUse.into_io()),
+        Err(unobserved) => Err(unobserved.into_io(directory)),
     }
 }
 
@@ -83,37 +135,43 @@ fn open_sysfs() -> io::Result<OwnedFd> {
     }
 }
 
-/// Reads whether the ext4 filesystem on the device uses a journal; `None` when
-/// the device has no certain name or an attribute is not as expected.
-fn observe_journal(sysfs: impl AsFd, major: u32, minor: u32) -> Option<Journal> {
+/// Reads whether the ext4 filesystem on the device uses a journal. There is no
+/// answer when the device has no certain name or an attribute is not as expected.
+fn observe_journal(sysfs: impl AsFd, major: u32, minor: u32) -> Result<Journal, Unobserved> {
     let sysfs = sysfs.as_fd();
     let link = read_link(sysfs, &format!("dev/block/{major}:{minor}"))?;
-    let name = Path::new(&link).file_name()?.to_str()?;
+    let name = Path::new(&link)
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or(Unobserved::at(Step::DeviceName))?;
     // Both links name the device's own directory. They are compared and not
     // followed: they contain `..`, and below a fixed directory `openat2` answers
     // `EAGAIN` for such a path when any rename on the machine races it.
     if read_link(sysfs, &format!("class/block/{name}"))? != link {
-        return None;
+        return Err(Unobserved::at(Step::DeviceName));
     }
     let task = read_attribute(sysfs, &format!("fs/ext4/{name}/journal_task"))?;
     match task.as_str() {
-        "<none>" => Some(Journal::Absent),
+        "<none>" => Ok(Journal::Absent),
         // The journal thread's process number, which is 0 in a process
         // namespace that does not contain the thread.
         number if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => {
-            Some(Journal::InUse)
+            Ok(Journal::InUse)
         }
-        _ => None,
+        _ => Err(Unobserved::at(Step::JournalState)),
     }
 }
 
-fn read_link(sysfs: BorrowedFd<'_>, path: &str) -> Option<String> {
-    let link = readlinkat(sysfs, path, Vec::new()).ok()?;
-    link.into_string().ok()
+fn read_link(sysfs: BorrowedFd<'_>, path: &str) -> Result<String, Unobserved> {
+    let link = readlinkat(sysfs, path, Vec::new())
+        .map_err(|error| Unobserved::failed(Step::DeviceName, error))?;
+    link.into_string()
+        .map_err(|_| Unobserved::at(Step::DeviceName))
 }
 
 /// Reads one short attribute line without leaving the opened filesystem.
-fn read_attribute(sysfs: BorrowedFd<'_>, path: &str) -> Option<String> {
+fn read_attribute(sysfs: BorrowedFd<'_>, path: &str) -> Result<String, Unobserved> {
+    let failed = |error: io::Error| Unobserved::failed(Step::JournalState, error);
     let attribute = openat2(
         sysfs,
         path,
@@ -121,13 +179,15 @@ fn read_attribute(sysfs: BorrowedFd<'_>, path: &str) -> Option<String> {
         Mode::empty(),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_XDEV,
     )
-    .ok()?;
+    .map_err(|error| failed(error.into()))?;
     let mut line = String::new();
     std::fs::File::from(attribute)
         .take(ATTRIBUTE_BYTES)
         .read_to_string(&mut line)
-        .ok()?;
-    line.strip_suffix('\n').map(str::to_owned)
+        .map_err(failed)?;
+    line.strip_suffix('\n')
+        .map(str::to_owned)
+        .ok_or(Unobserved::at(Step::JournalState))
 }
 
 #[cfg(test)]

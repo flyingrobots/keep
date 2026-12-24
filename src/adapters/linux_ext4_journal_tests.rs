@@ -9,8 +9,12 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use rustix::io::Errno;
+
 use super::{Ext4Directory, Journal, admit_through, observe_journal};
-use crate::adapters::filesystem_profile_refusal::FilesystemProfileRefusal as Refusal;
+use crate::adapters::filesystem_profile_refusal::{
+    Ext4JournalObservation as Step, FilesystemProfileRefusal as Refusal,
+};
 
 const EXTENTS_FLAG: u32 = 0x0008_0000;
 const MAJOR: u32 = 7;
@@ -42,8 +46,10 @@ impl Tree {
         File::open(&self.0).map(OwnedFd::from)
     }
 
-    fn observe(&self) -> io::Result<Option<Journal>> {
-        Ok(observe_journal(self.open()?, MAJOR, MINOR))
+    /// The answer, or the step that gave none.
+    fn observe(&self) -> io::Result<Result<Journal, Step>> {
+        let observed = observe_journal(self.open()?, MAJOR, MINOR);
+        Ok(observed.map_err(|unobserved| unobserved.step))
     }
 }
 
@@ -70,7 +76,7 @@ fn a_journal_thread_shows_a_journal_in_use_also_from_another_process_namespace()
     for (name, task) in [("thread", "412\n"), ("namespace", "0\n")] {
         let tree = Tree::with_task(name, task)?;
 
-        assert_eq!(tree.observe()?, Some(Journal::InUse), "{task:?}");
+        assert_eq!(tree.observe()?, Ok(Journal::InUse), "{task:?}");
         let outcome = admit_through(directory(EXTENTS_FLAG), || tree.open());
         assert!(outcome.is_ok(), "{outcome:?}");
     }
@@ -100,12 +106,12 @@ fn a_directory_without_the_extents_flag_is_refused_whatever_the_journal_says() -
 
 #[test]
 fn an_attribute_that_is_missing_or_not_understood_is_not_an_answer() -> io::Result<()> {
-    assert_eq!(Tree::create("missing")?.observe()?, None);
+    assert_eq!(Tree::create("missing")?.observe()?, Err(Step::JournalState));
     let unknown = ["", "\n", "412", "-1\n", "yes\n", "4 12\n"];
     for (index, task) in unknown.into_iter().enumerate() {
         let tree = Tree::with_task(&format!("unknown-{index}"), task)?;
 
-        assert_eq!(tree.observe()?, None, "{task:?}");
+        assert_eq!(tree.observe()?, Err(Step::JournalState), "{task:?}");
     }
     Ok(())
 }
@@ -114,31 +120,47 @@ fn an_attribute_that_is_missing_or_not_understood_is_not_an_answer() -> io::Resu
 fn a_device_whose_name_leads_to_another_device_is_not_named() -> io::Result<()> {
     let tree = Tree::with_task("renamed", "412\n")?;
     fs::remove_file(tree.0.join("class/block/loop3"))?;
-    assert_eq!(tree.observe()?, None);
+    assert_eq!(tree.observe()?, Err(Step::DeviceName));
     symlink(
         "../../devices/other/loop3",
         tree.0.join("class/block/loop3"),
     )?;
-    assert_eq!(tree.observe()?, None);
+    assert_eq!(tree.observe()?, Err(Step::DeviceName));
 
     fs::remove_file(tree.0.join("dev/block/7:3"))?;
-    assert_eq!(tree.observe()?, None);
+    assert_eq!(tree.observe()?, Err(Step::DeviceName));
     Ok(())
 }
 
 #[test]
-fn an_unreadable_sysfs_is_refused_with_the_device() {
-    let outcome = admit_through(directory(EXTENTS_FLAG), || {
-        Err(io::ErrorKind::PermissionDenied.into())
-    });
-
-    assert_eq!(
-        refusal(outcome),
+fn an_observation_that_is_withheld_is_refused_with_the_step_and_the_error() -> io::Result<()> {
+    let refused = |step, os_error| {
         Some(Refusal::Ext4JournalUnobserved {
             device_major: MAJOR,
             device_minor: MINOR,
+            step,
+            os_error,
         })
-    );
+    };
+    for errno in [Errno::ACCESS, Errno::PERM, Errno::NOENT] {
+        let outcome = admit_through(directory(EXTENTS_FLAG), || Err(errno.into()));
+        let expected = refused(Step::Sysfs, Some(errno.raw_os_error()));
+        assert_eq!(refusal(outcome), expected);
+    }
+    // Something else is mounted there.
+    let outcome = admit_through(directory(EXTENTS_FLAG), || {
+        Err(io::ErrorKind::Unsupported.into())
+    });
+    assert_eq!(refusal(outcome), refused(Step::Sysfs, None));
+
+    let missing = Some(Errno::NOENT.raw_os_error());
+    let tree = Tree::create("withheld")?;
+    let outcome = admit_through(directory(EXTENTS_FLAG), || tree.open());
+    assert_eq!(refusal(outcome), refused(Step::JournalState, missing));
+    fs::remove_file(tree.0.join("dev/block/7:3"))?;
+    let outcome = admit_through(directory(EXTENTS_FLAG), || tree.open());
+    assert_eq!(refusal(outcome), refused(Step::DeviceName, missing));
+    Ok(())
 }
 
 /// `openat2` answers `EAGAIN` for a path with `..` below a fixed directory when
@@ -160,7 +182,7 @@ fn a_rename_elsewhere_does_not_disturb_the_observation() -> io::Result<()> {
         });
         let unobserved = (0..20_000)
             .map(|_| tree.observe())
-            .filter(|observed| !matches!(observed, Ok(Some(Journal::InUse))))
+            .filter(|observed| !matches!(observed, Ok(Ok(Journal::InUse))))
             .count();
         ended.store(true, Ordering::Relaxed);
 
@@ -169,4 +191,50 @@ fn a_rename_elsewhere_does_not_disturb_the_observation() -> io::Result<()> {
             .join()
             .map_err(|_| io::Error::other("the renaming thread panicked"))?
     })
+}
+
+/// A process that runs out of descriptors or memory, or a device that fails, says
+/// nothing about the filesystem. The caller gets the error it would get elsewhere.
+#[test]
+fn a_failure_that_says_nothing_about_the_filesystem_stays_an_io_error() -> io::Result<()> {
+    for errno in [Errno::MFILE, Errno::NFILE, Errno::NOMEM, Errno::IO] {
+        let outcome = admit_through(directory(EXTENTS_FLAG), || Err(errno.into()));
+        assert_eq!(code(&outcome), Some(errno.raw_os_error()), "{outcome:?}");
+    }
+
+    // The attribute opens, and reading it fails.
+    let tree = Tree::create("unreadable")?;
+    fs::create_dir(tree.0.join("fs/ext4/loop3/journal_task"))?;
+    let outcome = admit_through(directory(EXTENTS_FLAG), || tree.open());
+    let expected = Some(Errno::ISDIR.raw_os_error());
+    assert_eq!(code(&outcome), expected, "{outcome:?}");
+    Ok(())
+}
+
+fn code(outcome: &io::Result<()>) -> Option<i32> {
+    outcome.as_ref().err()?.raw_os_error()
+}
+
+/// Each text says what Keep needs and where to look.
+#[test]
+fn a_refusal_says_what_keep_needs_and_what_to_check() -> io::Result<()> {
+    let without_journal = Tree::with_task("text", "<none>\n")?;
+    let texts = [
+        admit_through(directory(0), || without_journal.open()),
+        admit_through(directory(EXTENTS_FLAG), || without_journal.open()),
+        admit_through(directory(EXTENTS_FLAG), || Err(Errno::ACCESS.into())),
+    ]
+    .map(|outcome| {
+        outcome
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default()
+    });
+
+    for (text, check) in texts.iter().zip(["extents", "noload", "/sys"]) {
+        assert!(text.contains("needs ext4 with a journal in use"), "{text}");
+        assert!(text.contains(check), "{text}");
+    }
+    assert!(texts[2].contains("os error 13"), "{}", texts[2]);
+    Ok(())
 }
