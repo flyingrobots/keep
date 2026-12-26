@@ -153,3 +153,49 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use crate::test_directory::TestDirectory;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn evidence_read_refuses_a_symlink_at_open() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = TestDirectory::create("collection-file")?;
+        let original = directory.path().join("original");
+        let link = directory.path().join("link");
+        fs::write(&original, b"abc")?;
+        symlink(&original, &link)?;
+        assert_eq!(read(&original, 3)?, b"abc");
+        let result = read(&link, 3);
+        assert!(
+            matches!(&result,Err(Error::Io{action:"export retention evidence",source})
+            if source.raw_os_error()==Some(rustix::io::Errno::LOOP.raw_os_error())),
+            "{result:?}"
+        );
+        directory.close()?;
+        Ok(())
+    }
+
+    #[test]
+    fn observation_requires_a_resolved_first_reader() -> Result<(), Box<dyn std::error::Error>> {
+        let case = key(cases().next().ok_or("missing coordinate")?);
+        let path = format!("artifacts/{case}-first-reader.json");
+        let expected = format!("invalid retention observation {case} first");
+        for first in [
+            Value::Null,
+            json!({"path":path}),
+            json!({"path":path,"length":2,"blake3":digest(b"{}")}),
+        ] {
+            let row = json!({"run":"run","plan":"plan","key":case,"first":first,"boundary":null,"reached":null,"supervisor":null,"recovered":null,"final":null});
+            let files = BTreeMap::from([(format!("cases/{case}.json"), row)]);
+            let result = check_cases(&files, "run", "plan");
+            assert!(
+                matches!(&result,Err(Error::Io{action:"export retention evidence",source}) if source.to_string()==expected),
+                "{result:?}"
+            );
+        }
+        Ok(())
+    }
+}

@@ -39,3 +39,15 @@ fn retention_collection_rejects_an_unbound_or_missing_outer_report() -> io::Resu
     );
     directory.close()
 }
+
+#[test]
+fn evidence_usage_separates_retention_from_plain_sequence_selection() {
+    let args = ["--sequence", "head", "--freeze-plan", "plan.json"].map(OsString::from);
+    let result = run(std::path::Path::new("."), args.into_iter());
+    assert!(matches!(result, Err(DurabilityCrashMatrixError::Usage)));
+    let usage = DurabilityCrashMatrixError::Usage.to_string();
+    assert!(
+        usage.contains("initialization> | --sequence retention [--export"),
+        "{usage}"
+    );
+}
