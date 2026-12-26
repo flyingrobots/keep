@@ -63,6 +63,33 @@ accepts the label alphabet except periods. Each attempt receives a fresh random 
 directories are refused. After any error retain the partial attempt and
 start a new one. Never combine cases across attempts.
 
+## Require an independent launcher record
+
+The exporter seals `index.json` before the outer launcher rechecks placement,
+checks scratch use and releases the filesystem. A complete index alone
+cannot qualify an attempt. The trusted runner must retain the following
+record separately from the candidate bundle after the outer command ends.
+
+- Bind the exact command, runner identity, candidate commit and independently
+  approved plan digest to the run ID from `index.json` and the BLAKE3 digest
+  of the exact `index.json` bytes.
+- Record the outer process exit status or signal and the digest of its
+  complete provisioning report. Keep the original report in trusted
+  storage. It can contain local paths.
+- Require an actual ext4 provisioning event, initial placement for both
+  scratch roots, both post-run directory identities on their admitted
+  mounts, `TMPDIR was used`, successful cleanup and outer exit zero.
+  Reject skipped campaigns. The [campaign checks](../testing/enforcement.md#provisioned-filesystem-campaigns)
+  describe those observations.
+
+The reviewer must obtain the record from the trusted runner independently,
+recompute the index and report digests, match the run ID and check each
+observation. Refuse acceptance if the record is missing, belongs to another
+attempt, differs from the bundle or shows any failure. For example, if
+the child completed all 51 cases but the launcher then refused a moved
+scratch directory, preserve the attempt and reject it. Neither the exporter
+nor this review procedure assigns a producer verdict to a case.
+
 ## Inspect the bundle offline
 
 The [version 1 profile](retention-export/rationale.md) uses compact UTF-8 JSON with ASCII field names in ascending byte
