@@ -22,3 +22,20 @@ fn export_never_reuses_an_existing_run() -> io::Result<()> {
     );
     directory.close()
 }
+
+#[test]
+fn retention_collection_rejects_an_unbound_or_missing_outer_report() -> io::Result<()> {
+    let directory = TestDirectory::create("no-launcher-record")?;
+    let args = [
+        OsString::from("--sequence"),
+        OsString::from("retention"),
+        OsString::from("--collect"),
+        directory.path().as_os_str().to_owned(),
+    ];
+    let result = run(directory.path(), args.into_iter());
+    assert!(
+        matches!(&result,Err(DurabilityCrashMatrixError::Io{source,..}) if source.kind()==io::ErrorKind::NotFound),
+        "expected missing post-run evidence, got {result:?}"
+    );
+    directory.close()
+}
