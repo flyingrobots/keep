@@ -1,5 +1,7 @@
 //! This module owns immutable attempts for the retention evidence v1 format.
 
+mod collection;
+pub(super) use collection::collect;
 mod encoding;
 use encoding::encode;
 mod observation;
@@ -143,6 +145,11 @@ impl Run {
     }
 
     fn write(&mut self, path: &str, bytes: &[u8]) -> Result<Value, Error> {
+        if self.entries.len() >= 2048 || bytes.len() > 65_536 {
+            return Err(io_error(io::Error::other(
+                "retention output exceeds file or byte budget",
+            )));
+        }
         create(&self.output.join(path), bytes)?;
         let entry = json!({"path":path,"length":bytes.len(),"blake3":digest(bytes)});
         self.entries.insert(path.to_owned(), entry.clone());

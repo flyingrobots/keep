@@ -519,6 +519,64 @@ jobs:
       - name: Provision and observe default Btrfs
         run: cargo xtask filesystem-campaign btrfs --required
 
+      # Opt in only on a same-repository evidence branch. Use the binary built
+      # above and keep all candidate output off stdout until collection.
+      - name: Collect a bounded retention replay on provisioned ext4
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && endsWith(github.head_ref, '-retention-evidence')
+        timeout-minutes: 10
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root=$(mktemp -d "$RUNNER_TEMP/retention.XXXXXXXX")
+          binary="$PWD/target/debug/xtask"
+          measure_retention_budget() {
+            local free build data logs
+            free=$(df -B1 --output=avail / "$RUNNER_TEMP" "$PWD" | awk 'NR>1' | sort -n | head -1)
+            build=$(du -sb -c target "$HOME/.cargo" | tail -1 | cut -f1)
+            data=$(du -sb "$root" | cut -f1)
+            logs=$(stat -c %s "$root/launcher.log")
+            echo "KEEP_RESOURCE free=$free build=$build data=$data logs=$logs"
+            (( free >= 51*1024**3 && build < 20*1024**3 && data < 1024**3 && logs < 1048576 ))
+          }
+          touch "$root/launcher.log"
+          measure_retention_budget
+          revision=$(git rev-parse HEAD)
+          formatter=$(mkfs.ext4 -V 2>&1 | awk 'NR==1 {print $2}')
+          export KEEP_EVIDENCE_REVISION="$revision"
+          "$binary" durability-crash-matrix --sequence retention --freeze-plan "$root/trusted.json"
+          plan=$(sha256sum < "$root/trusted.json" | cut -d' ' -f1)
+          echo "KEEP_RETENTION_PLAN head=$PR_HEAD revision=$revision plan_sha256=$plan"
+          sudo -n systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            --working-directory="$PWD" --property=RuntimeMaxSec=420 --property=TimeoutStopSec=20 \
+            --property=KillMode=control-group --property=MemoryMax=4G --property=CPUQuota=200% \
+            --property=TasksMax=128 --property=TemporaryFileSystem=/tmp:size=1536M,mode=1777 \
+            --setenv=TMPDIR=/tmp --setenv=KEEP_EVIDENCE_REVISION="$revision" \
+            --setenv=KEEP_EVIDENCE_PLAN="$root/trusted.json" --setenv=KEEP_EVIDENCE_MKFS="$formatter" \
+            --setenv=KEEP_EVIDENCE_RUNNER="actions-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            "$binary" filesystem-campaign ext4 --required --uses TMPDIR -- \
+            "$binary" durability-crash-matrix --sequence retention --export "$root/attempt" \
+            2>&1 | head -c 1048576 > "$root/launcher.log"
+          printf '%s\n' "${PIPESTATUS[0]}" > "$root/exit"
+          measure_retention_budget
+          test "$plan" = "$(sha256sum < "$root/attempt/plan.json" | cut -d' ' -f1)"
+          report=$(sha256sum < "$root/launcher.log" | cut -d' ' -f1)
+          index=$(sha256sum < "$root/attempt/index.json" | cut -d' ' -f1)
+          grep -qx 'TMPDIR was used' "$root/launcher.log"
+          grep -q '^released ' "$root/launcher.log"
+          "$binary" durability-crash-matrix --sequence retention --collect "$root"
+          jq -jr .launcher.report "$root/packet.json" | sed "s|@scratch-|/tmp/keep-fs-|g; s|@loop-|/dev/loop|g" | cmp - "$root/launcher.log"
+          gzip -n -c "$root/packet.json" > "$root/packet.gz"
+          (( $(stat -c %s "$root/packet.gz") <= 2097152 ))
+          gzip -dc "$root/packet.gz" | cmp - "$root/packet.json"
+          measure_retention_budget
+          archive=$(sha256sum < "$root/packet.gz" | cut -d' ' -f1)
+          jq -c '{run,index_blake3,plan_blake3,launcher_blake3,launcher}' "$root/packet.json"
+          echo "KEEP_RETENTION_OUTER exit=0 index_sha256=$index report_sha256=$report archive_sha256=$archive"
+          base64 -w 1024 "$root/packet.gz" | sed 's/^/KEEP_RETENTION_V1 /'
+          echo KEEP_RETENTION_END
+
   # The large-input lane: the allocation laws at sizes too large for the
   # default suite (tests/large_input_lane.rs). Its budget and owner are in
   # docs/testing/enforcement.md, "Large-input release lane".

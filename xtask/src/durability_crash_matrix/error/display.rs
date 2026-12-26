@@ -254,7 +254,7 @@ fn format_command(
         DurabilityCrashMatrixError::Usage => formatter.write_str(
             "usage: cargo xtask durability-crash-matrix \
              [--case <KEEP-CRASH-NNN> <before|during|after> [<occurrence>] \
-             | --sequence <segment|catalog|head|recovery-discard|retention|retained-catalog|initialization> [--export NEW_RETENTION_RUN_DIR | --freeze-plan NEW_PLAN_FILE]]",
+             | --sequence <segment|catalog|head|recovery-discard|retention|retained-catalog|initialization> [--export NEW_RETENTION_RUN_DIR | --freeze-plan NEW_PLAN_FILE | --collect CAMPAIGN_DIR]]",
         ),
         _ => Err(fmt::Error),
     }

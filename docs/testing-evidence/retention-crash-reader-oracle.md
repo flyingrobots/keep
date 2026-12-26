@@ -90,6 +90,43 @@ the child completed all 51 cases but the launcher then refused a moved
 scratch directory, preserve the attempt and reject it. Neither the exporter
 nor this review procedure assigns a producer verdict to a case.
 
+## Collect a hosted run
+
+A same-repository pull request branch ending in `-retention-evidence`
+opts into an extra step in **Provisioned filesystem campaigns**. Review
+the workflow, collector and planned laws at the tested revision before
+trusting the record. The hosted checkout can be a test merge. Match both
+the pull request head and the tested revision. A plan hash printed before
+execution binds that input, but does not independently approve its laws.
+
+The step measures free space, build caches, campaign data and launcher
+output. It requires 51 GiB free, including 1 GiB of headroom above the
+50 GiB floor. A transient service runs as the runner account, with a
+1.5 GiB private temporary filesystem, a 1 GiB ext4 image, two CPUs,
+4 GiB of memory, 128 tasks and a 420 second deadline. The exporter
+limits indexed output to 2,048 files of at most 65,536 bytes each.
+The launcher log must fit below 1 MiB. A failed guard or absent receipt
+leaves the campaign unverified.
+
+Obtain the job log directly from the trusted workflow run. Retain
+`KEEP_RETENTION_PLAN`, the launcher record and `KEEP_RETENTION_OUTER`
+separately. For the same step, concatenate only the base64 payloads
+following `KEEP_RETENTION_V1` in order. Require `KEEP_RETENTION_END`.
+Decode, check the archive SHA-256 and the 2 MiB compressed limit, then
+decompress gzip. In `keep.campaign/1`, encode the `index` object and
+each JSON member of `files` with the canonical encoding below. Decode
+each binary and marker string from hexadecimal. Validate every indexed
+length and digest before using these bytes.
+
+The collector only transports public fixture bytes, their allowed write
+prefixes and exact boundary markers. The launcher report uses two
+substitutions for the fixed temporary directory and loop device prefixes.
+To recompute its original digest, replace `@scratch-` with
+`/tmp/keep-fs-` and `@loop-` with `/dev/loop` in `launcher.report`.
+Preserve its final newline. Check the report, index and plan against
+the runner hashes and review the outer observations as above. The
+packet cannot establish its own authenticity.
+
 ## Inspect the bundle offline
 
 The [version 1 profile](retention-export/rationale.md) uses compact UTF-8 JSON with ASCII field names in ascending byte
