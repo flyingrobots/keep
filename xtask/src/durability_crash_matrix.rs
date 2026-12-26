@@ -124,3 +124,6 @@ fn run_case(
 ) -> Result<(), DurabilityCrashMatrixError> {
     process::run(repository_root, case).map_err(|source| source.at_case(case))
 }
+
+#[cfg(test)]
+mod export_tests;
