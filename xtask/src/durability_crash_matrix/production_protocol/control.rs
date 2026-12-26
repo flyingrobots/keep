@@ -70,3 +70,32 @@ impl CrashControl {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CrashControl, DuringTiming};
+    use std::io::Read;
+    use std::net::Shutdown;
+    use std::os::unix::net::UnixStream;
+    use xtask::{
+        DurabilityCrashCase, DurabilityCrashPoint as Point, DurabilityCrashPosition as Position,
+    };
+
+    #[test]
+    fn retention_handshake_names_the_reached_boundary() -> Result<(), Box<dyn std::error::Error>> {
+        let case = DurabilityCrashCase::new(Point::ReplaceRetentionHead, Position::During, None)?;
+        let (child, mut parent) = UnixStream::pair()?;
+        parent.shutdown(Shutdown::Write)?;
+        let mut control = CrashControl::new(case, child);
+        assert!(
+            control
+                .after(Point::ReplaceRetentionHead, DuringTiming::After)
+                .is_err()
+        );
+        drop(control);
+        let mut frame = Vec::new();
+        parent.read_to_end(&mut frame)?;
+        assert_eq!(frame, b"rKEEP-CRASH-048\tduring\n");
+        Ok(())
+    }
+}

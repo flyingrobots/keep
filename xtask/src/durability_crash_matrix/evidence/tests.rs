@@ -122,6 +122,10 @@ fn immutable_reader_bytes_survive_a_later_publication() -> Test {
     )?;
     let expected = row(&plan, &key(case))?;
     assert_eq!(
+        judge(expected.get("recovered").ok_or("missing law")?, &recovered),
+        Ok(())
+    );
+    assert_eq!(
         recovered.pointer("/root/blake3"),
         expected.pointer("/recovered/root")
     );
@@ -261,5 +265,47 @@ fn wrong_marker_and_missing_diagnostic_preserve_supervisor_evidence() -> Test {
     );
     case_root.close()?;
     directory.close()?;
+    Ok(())
+}
+
+#[test]
+fn two_runs_with_the_same_directory_name_have_distinct_ids() -> Test {
+    let directory = TestDirectory::create("unique-attempts")?;
+    let mut ids = BTreeSet::new();
+    for parent in ["one", "two"] {
+        let output = directory.path().join(parent).join("attempt");
+        fs::create_dir_all(&output)?;
+        let run = Run::new(&output, &json!({}), &plan::inventory("synthetic")?)?;
+        assert!(ids.insert(run.id.clone()));
+    }
+    directory.close()?;
+    Ok(())
+}
+
+#[test]
+fn plan_binds_typed_refusals_preservation_and_final_state() -> Test {
+    let plan = plan::inventory("synthetic")?;
+    let partial = row(&plan, "KEEP-CRASH-046-during-0")?;
+    let refusal =
+        json!({"reason":"incomplete-stage","stage":"head.next","expected":144,"observed":100});
+    assert_eq!(partial.get("recovery"), Some(&refusal));
+    assert_eq!(partial.get("retry"), Some(&refusal));
+    assert_eq!(partial.get("preserve"), Some(&json!(true)));
+    assert_eq!(partial.pointer("/final/generation"), Some(&Value::Null));
+    let complete = row(&plan, "KEEP-CRASH-046-after-0")?;
+    assert_eq!(complete.get("retry"), Some(&json!("already-committed")));
+    assert_eq!(
+        complete.pointer("/recovery/steps"),
+        Some(&json!([
+            "finalize-head",
+            "remove-root-stage",
+            "remove-manifest-stage"
+        ]))
+    );
+    assert_eq!(complete.pointer("/final/generation"), Some(&json!(1)));
+    assert_eq!(
+        plan.pointer("/required_placement/kind"),
+        Some(&json!("ext4"))
+    );
     Ok(())
 }
