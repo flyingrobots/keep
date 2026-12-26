@@ -4,7 +4,7 @@ mod expectation;
 mod initialization;
 mod recorded_catalog;
 mod retained_catalog;
-mod retention;
+pub(super) mod retention;
 mod retention_incomplete;
 mod retention_snapshot;
 mod semantic;

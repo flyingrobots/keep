@@ -33,7 +33,7 @@ pub(super) fn run(
 
 /// Creates the bundle store through the public writer, then reopens it and
 /// returns retention authority over it.
-pub(super) fn bundle_authority(
+pub(in crate::durability_crash_matrix) fn bundle_authority(
     store_root: &Path,
 ) -> Result<FilesystemRetentionPublicationAuthority, DurabilityCrashMatrixError> {
     populated_store::create_bundle_store(store_root)?;

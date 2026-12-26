@@ -34,13 +34,11 @@ pub(crate) struct ChildDiagnostic {
 
 impl ChildDiagnostic {
     /// Returns the final bytes the child wrote, at most [`RETAINED_BYTES`].
-    #[cfg(test)]
     pub(crate) fn retained(&self) -> &[u8] {
         &self.retained
     }
 
     /// Returns how many bytes the child wrote in total.
-    #[cfg(test)]
     pub(crate) const fn observed(&self) -> u64 {
         self.observed
     }

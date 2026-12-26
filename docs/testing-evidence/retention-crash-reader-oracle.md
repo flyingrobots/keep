@@ -27,3 +27,65 @@ Both workspace Clippy configurations with `-D warnings`, formatting, and the sou
 This is product runtime evidence delivered by repository tooling: the assertions read Keep's public outputs after killing and reaping a real child, rather than asserting harness case counts or implementation structure.
 
 The crash coordinate is the deterministic replay artifact; the sequence covers the runner's declared before/during/after positions for initial retention publication, not arbitrary schedules, successor publication, stacked faults, or power-loss behavior.
+
+## Export retention observations
+
+The opt-in export covers the retention sequence on provisioned ext4. The
+[filesystem conformance RFC](../rfcs/filesystem-conformance.md) defines the
+review question. A run with no export option keeps the existing behavior.
+
+The following Linux example is illustrative. Use a guarded campaign runner
+with loop devices and the mount permissions required by `filesystem-campaign`.
+Build the candidate from a clean checkout first. Supply its full lowercase
+commit name. Freeze the plan outside the checkout. Have the reviewer check
+its inventory and retain its BLAKE3 digest independently before the run.
+
+```sh
+export KEEP_EVIDENCE_REVISION="$(git rev-parse HEAD)"
+export KEEP_EVIDENCE_PLAN="$HOME/retention-plan.json"
+cargo xtask durability-crash-matrix --sequence retention --freeze-plan "$KEEP_EVIDENCE_PLAN"
+b3sum "$KEEP_EVIDENCE_PLAN"
+```
+
+Set `KEEP_EVIDENCE_RUNNER` and `KEEP_EVIDENCE_MKFS` to the runner label and
+the installed mkfs.ext4 version. Use 1 to 96 ASCII letters, digits, periods,
+hyphens or underscores. These labels and the source revision are operator
+claims. Keep measures the binary and observes the kernel and scratch mount.
+The mount driver alone cannot distinguish ext2 from ext4. Retain the outer
+campaign provisioning report with the attempt.
+
+```sh
+cargo xtask filesystem-campaign ext4 --required --uses TMPDIR -- cargo xtask durability-crash-matrix --sequence retention --export "$HOME/attempt-001"
+```
+
+Use a fresh child of the same output directory for every attempt. Its name
+is the run ID and accepts the label alphabet except periods. Existing
+directories are refused. After any error retain the partial attempt and
+start a new one. Never combine cases across attempts.
+
+## Inspect the bundle offline
+
+The [version 1 profile](retention-export/rationale.md) uses compact UTF-8 JSON with ASCII field names in ascending byte
+order, shortest decimal integers and no trailing newline. Each document
+names its schema. References give a relative path, byte length and lowercase
+BLAKE3 digest of the exact file. Check the following before using the data.
+
+1. Compare `plan.json` with the independently reviewed digest. The exporter
+   also requires exact equality with the supplied file before the first case.
+2. Compare `index.json` against every file except the index itself. Require
+   the full planned case set and matching run and plan identifiers. Missing
+   files, an interrupted case or a missing index leave an incomplete run.
+3. Check `environment.json` and the outer placement report. This harness uses
+   a repository-only writer reopen. The observations provide no production
+   admission evidence.
+4. For each case, follow the boundary marker and supervisor event. Check the
+   point, position, occurrence, readiness byte and actual termination signal.
+   The diagnostic summary retains the byte count and digest of the bounded
+   stderr tail to avoid publishing raw diagnostic paths.
+5. Read the `first` and `recovered` observations under `artifacts/`. Compare
+   generation, raw head digest and selected root digest together with the
+   corresponding plan tuple. Check artifact bytes independently. At
+   `KEEP-CRASH-046-after-0` the first reader sees no head or root. Recovery
+   exposes generation one with the frozen root. Substituting a valid
+   generation-two root breaks that pair. A later retry cannot supply either
+   missing observation.

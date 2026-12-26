@@ -4,6 +4,7 @@ mod child;
 mod child_diagnostic;
 mod child_exit;
 mod error;
+mod evidence;
 mod process;
 mod production_protocol;
 mod readiness;
@@ -33,7 +34,19 @@ pub(crate) fn run(
     };
     if flag == OsStr::new(SEQUENCE_ARGUMENT) {
         let sequence = parse_sequence(&mut arguments)?;
-        refuse_extra(&mut arguments)?;
+        if let Some(option) = arguments.next() {
+            if sequence != DurabilityCrashSequence::Retention
+                || (option != "--export" && option != "--freeze-plan")
+            {
+                return Err(DurabilityCrashMatrixError::Usage);
+            }
+            let output = arguments.next().ok_or(DurabilityCrashMatrixError::Usage)?;
+            refuse_extra(&mut arguments)?;
+            if option == "--freeze-plan" {
+                return evidence::freeze(Path::new(&output));
+            }
+            return evidence::export(repository_root, Path::new(&output));
+        }
         for case in DurabilityCrashCase::in_sequence(sequence) {
             run_case(repository_root, case)?;
         }

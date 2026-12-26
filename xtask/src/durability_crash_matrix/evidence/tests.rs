@@ -1,0 +1,265 @@
+//! This module owns offline controls for the versioned retention observations.
+
+use super::super::production_protocol::{
+    fixture::GoldenFixture,
+    retention::{bundle_authority, preparation},
+};
+use super::{Run, cases, digest, encode, key, plan};
+use crate::test_directory::TestDirectory;
+use serde_json::{Value, json};
+use std::{collections::BTreeSet, error::Error, fs, io, path::Path};
+use xtask::{DurabilityCrashPoint as Point, DurabilityCrashPosition as Position};
+
+type Test = Result<(), Box<dyn Error>>;
+
+fn row<'a>(plan: &'a Value, key: &str) -> io::Result<&'a Value> {
+    plan.get("cases")
+        .and_then(Value::as_array)
+        .and_then(|rows| {
+            rows.iter()
+                .find(|row| row.get("key").and_then(Value::as_str) == Some(key))
+        })
+        .ok_or_else(|| io::Error::other("missing coordinate"))
+}
+
+fn judge(expected: &Value, reader: &Value) -> Result<(), &'static str> {
+    if reader.get("retry_started") != Some(&Value::Bool(false)) {
+        return Err("missing first reader");
+    }
+    for field in ["generation", "head", "root"] {
+        if reader.get(field).is_none() || expected.get(field) != reader.get(field) {
+            return Err("outside legal pair");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn inventory_distinguishes_the_two_reopens() -> Test {
+    let plan = plan::inventory("synthetic")?;
+    let expected = cases().map(key).collect::<BTreeSet<_>>();
+    let rows = plan
+        .get("cases")
+        .and_then(Value::as_array)
+        .ok_or("missing rows")?;
+    assert_eq!(expected.len(), rows.len());
+    for coordinate in expected {
+        row(&plan, &coordinate)?;
+    }
+    // At a complete head stage only recovery can expose generation one.
+    let stage = row(&plan, "KEEP-CRASH-046-after-0")?;
+    assert_eq!(stage.pointer("/first/generation"), Some(&Value::Null));
+    assert_eq!(stage.pointer("/recovered/generation"), Some(&json!(1)));
+    let replacement = row(&plan, "KEEP-CRASH-048-during-0")?;
+    assert_eq!(replacement.get("first"), stage.get("recovered"));
+    Ok(())
+}
+
+#[test]
+fn missing_reader_and_substituted_root_are_distinct_refusals() -> Test {
+    let plan = plan::inventory("synthetic")?;
+    let expected = row(&plan, "KEEP-CRASH-048-after-0")?
+        .get("first")
+        .ok_or("missing first")?;
+    let mut reader = expected.clone();
+    reader
+        .as_object_mut()
+        .ok_or("missing tuple")?
+        .insert("retry_started".into(), json!(false));
+    assert_eq!(judge(expected, &reader), Ok(()));
+    assert_eq!(
+        judge(expected, &json!({"summary":"green"})),
+        Err("missing first reader")
+    );
+    reader
+        .as_object_mut()
+        .ok_or("missing tuple")?
+        .insert("root".into(), json!(second_root_digest()?));
+    assert_eq!(judge(expected, &reader), Err("outside legal pair"));
+    Ok(())
+}
+
+fn read(path: &Path) -> Result<Value, Box<dyn Error>> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
+#[test]
+fn immutable_reader_bytes_survive_a_later_publication() -> Test {
+    let directory = TestDirectory::create("retention-export")?;
+    let store = directory.path().canonicalize()?.join("store");
+    fs::create_dir(&store)?;
+    let mut authority = bundle_authority(&store)?;
+    let plan = plan::inventory("synthetic")?;
+    let mut run = Run::new(
+        directory.path(),
+        &json!({"schema":"keep.environment/1"}),
+        &plan,
+    )?;
+    let case = cases()
+        .find(|case| case.point() == Point::WriteHeadStage && case.position() == Position::After)
+        .ok_or("missing case")?;
+    let mut attempt = run.start(case);
+    attempt.reader(&store, "first")?;
+    let root = GoldenFixture::retention_root()?;
+    let prepared = preparation(root.bytes())?;
+    let _published = keep::execute_retention_publication(&mut authority, &prepared)?;
+    attempt.reader(&store, "recovered")?;
+    attempt.finish(false)?;
+    run.seal()?;
+    let first = read(
+        &directory
+            .path()
+            .join(format!("artifacts/{}-first-reader.json", key(case))),
+    )?;
+    assert_eq!(
+        encode(&first)?,
+        br#"{"generation":null,"head":null,"retry_started":false,"root":null}"#
+    );
+    let recovered = read(
+        &directory
+            .path()
+            .join(format!("artifacts/{}-recovered-reader.json", key(case))),
+    )?;
+    let expected = row(&plan, &key(case))?;
+    assert_eq!(
+        recovered.pointer("/root/blake3"),
+        expected.pointer("/recovered/root")
+    );
+    assert_eq!(
+        recovered.pointer("/head/blake3"),
+        expected.pointer("/recovered/head")
+    );
+    let index = read(&directory.path().join("index.json"))?;
+    for entry in index
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or("no index")?
+    {
+        let file = entry
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or("missing path")?;
+        let bytes = fs::read(directory.path().join(file))?;
+        assert_eq!(entry.get("length"), Some(&json!(bytes.len())));
+        assert_eq!(entry.get("blake3"), Some(&json!(digest(&bytes))));
+    }
+    directory.close()?;
+    Ok(())
+}
+
+fn second_root_digest() -> Result<String, Box<dyn Error>> {
+    let golden = GoldenFixture::retention_root()?;
+    let first = keep::AdmittedRetentionRoot::decode(golden.bytes())?;
+    let root = first.root();
+    let second = keep::RetentionRoot::new(
+        root.namespace().clone(),
+        keep::RootGeneration::new(2)?,
+        keep::RetentionPolicy::new(root.profile(), root.limits()),
+        Some(first.digest()),
+        root.anchors().to_vec(),
+    )?;
+    let encoded = keep::CanonicalRetentionRoot::from_root(&second)?;
+    let admitted = keep::AdmittedRetentionRoot::decode(encoded.encoded())?;
+    assert_eq!(admitted.root().generation(), keep::RootGeneration::new(2)?);
+    Ok(digest(encoded.encoded()))
+}
+
+#[test]
+fn failed_attempt_remains_separate_from_the_next_run() -> Test {
+    let directory = TestDirectory::create("retention-runs")?;
+    let plan = plan::inventory("synthetic")?;
+    let case = cases().next().ok_or("no cases")?;
+    let mut ids = BTreeSet::new();
+    for (name, interrupted) in [("attempt-a", true), ("attempt-b", false)] {
+        let output = directory.path().join(name);
+        fs::create_dir(&output)?;
+        let mut run = Run::new(&output, &json!({"schema":"keep.environment/1"}), &plan)?;
+        let mut attempt = run.start(case);
+        attempt.event("retry", if interrupted { "refused" } else { "Published" })?;
+        attempt.finish(interrupted)?;
+        run.seal()?;
+        let index = read(&output.join("index.json"))?;
+        assert!(
+            ids.insert(
+                index
+                    .get("run")
+                    .and_then(Value::as_str)
+                    .ok_or("missing run")?
+                    .to_owned()
+            )
+        );
+    }
+    let record = read(
+        &directory
+            .path()
+            .join(format!("attempt-a/cases/{}.json", key(case))),
+    )?;
+    assert_eq!(record.get("error"), Some(&json!("campaign-interrupted")));
+    assert_eq!(record.get("retry"), Some(&json!("refused")));
+    assert!(record.get("passed").is_none());
+    directory.close()?;
+    Ok(())
+}
+
+#[test]
+fn only_exact_frozen_plan_bytes_can_start_an_export() -> Test {
+    let directory = TestDirectory::create("frozen-retention")?;
+    let trusted = directory.path().join("trusted.json");
+    let plan = plan::inventory("original")?;
+    fs::write(&trusted, encode(&plan)?)?;
+    super::check_plan(&trusted, &plan)?;
+    assert!(super::check_plan(&trusted, &plan::inventory("changed")?).is_err());
+    let mut appended = encode(&plan)?;
+    appended.push(b' ');
+    fs::write(&trusted, appended)?;
+    assert!(super::check_plan(&trusted, &plan).is_err());
+    directory.close()?;
+    Ok(())
+}
+
+#[test]
+fn wrong_marker_and_missing_diagnostic_preserve_supervisor_evidence() -> Test {
+    use std::os::unix::process::ExitStatusExt;
+    let directory = TestDirectory::create("failed-supervision")?;
+    let case = cases().next().ok_or("no cases")?;
+    let plan = plan::inventory("synthetic")?;
+    let mut run = Run::new(
+        directory.path(),
+        &json!({"schema":"keep.environment/1"}),
+        &plan,
+    )?;
+    let mut attempt = run.start(case);
+    let status = std::process::ExitStatus::from_raw(rustix::process::Signal::KILL.as_raw());
+    attempt.supervise(Some("r"), Some(&status), None)?;
+    let marker = b"wrong boundary";
+    let case_root = TestDirectory::create("observed-marker")?;
+    fs::write(case_root.path().join("prepared-case"), marker)?;
+    assert!(matches!(
+        super::super::process::verify_marker(case_root.path(), case, Some(&mut attempt)),
+        Err(super::Error::ArtifactBytesMismatch { .. })
+    ));
+    attempt.finish(true)?;
+    run.seal()?;
+    let event = read(
+        &directory
+            .path()
+            .join(format!("artifacts/{}-supervisor.json", key(case))),
+    )?;
+    assert_eq!(Some(&event), plan.get("termination"));
+    assert_eq!(
+        fs::read(
+            directory
+                .path()
+                .join(format!("artifacts/{}-boundary.txt", key(case)))
+        )?,
+        marker
+    );
+    let record = read(&directory.path().join(format!("cases/{}.json", key(case))))?;
+    assert_eq!(
+        record.pointer("/diagnostic/error"),
+        Some(&json!("capture-unavailable"))
+    );
+    case_root.close()?;
+    directory.close()?;
+    Ok(())
+}

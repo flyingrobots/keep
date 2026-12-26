@@ -21,14 +21,32 @@ pub(super) fn run(
     repository_root: &Path,
     case: DurabilityCrashCase,
 ) -> Result<(), DurabilityCrashMatrixError> {
+    run_observed(repository_root, case, None)
+}
+
+pub(super) fn run_observed(
+    repository_root: &Path,
+    case: DurabilityCrashCase,
+    mut evidence: Option<&mut super::evidence::Attempt<'_>>,
+) -> Result<(), DurabilityCrashMatrixError> {
     let directory = TestDirectory::create("durability-crash")
         .map_err(|source| DurabilityCrashMatrixError::io("create crash-case directory", source))?;
     let socket_path = directory.path().join("ready.sock");
     let listener = listener(&socket_path)?;
     let command = child_command(repository_root, directory.path(), &socket_path, case)?;
-    await_readiness(&listener, command)?;
-    verify_marker(directory.path(), case)?;
-    restart::verify(&directory.path().join("store"), case)?;
+    let end = await_readiness(&listener, command, evidence.as_deref_mut());
+    if evidence.is_none() && end.is_err() {
+        return end;
+    }
+    let marker = verify_marker(directory.path(), case, evidence.as_deref_mut());
+    end?;
+    marker?;
+    let store = directory.path().join("store");
+    if let Some(attempt) = evidence {
+        attempt.observe(&store, case)?;
+    } else {
+        restart::verify(&store, case)?;
+    }
     drop(listener);
     fs::remove_file(&socket_path)
         .map_err(|source| DurabilityCrashMatrixError::io("remove readiness socket", source))?;
@@ -83,6 +101,7 @@ fn child_command(
 fn await_readiness(
     listener: &UnixListener,
     mut command: Command,
+    evidence: Option<&mut super::evidence::Attempt<'_>>,
 ) -> Result<(), DurabilityCrashMatrixError> {
     let deadline = readiness::deadline()?;
     command.stderr(Stdio::piped());
@@ -97,9 +116,17 @@ fn await_readiness(
     let diagnostic = capture
         .collect()
         .map_err(|source| Box::new(collection_failure(source)));
+    if let Some(attempt) = evidence {
+        attempt.supervise(
+            readiness.as_ref().ok().map(|_| "r"),
+            status.as_ref().ok(),
+            diagnostic.as_ref().ok(),
+        )?;
+    }
     match readiness {
         Ok(_readiness_stream) => {
-            admit_killed(status?)?;
+            let exit = status?;
+            admit_killed(exit)?;
             diagnostic.map(drop).map_err(|source| *source)
         }
         Err(readiness) => Err(DurabilityCrashMatrixError::ChildNotReady {
@@ -195,12 +222,16 @@ fn admit_killed(status: ExitStatus) -> Result<(), DurabilityCrashMatrixError> {
     }
 }
 
-fn verify_marker(
+pub(super) fn verify_marker(
     case_root: &Path,
     case: DurabilityCrashCase,
+    evidence: Option<&mut super::evidence::Attempt<'_>>,
 ) -> Result<(), DurabilityCrashMatrixError> {
     let observed = fs::read(case_root.join("prepared-case"))
         .map_err(|source| DurabilityCrashMatrixError::io("read crash-case marker", source))?;
+    if let Some(attempt) = evidence {
+        attempt.boundary(&observed)?;
+    }
     if observed == marker(case) {
         Ok(())
     } else {

@@ -14,7 +14,7 @@ mod error;
 mod filesystem_kind;
 mod held_directory;
 mod image_workspace;
-mod mount_observation;
+pub(crate) mod mount_observation;
 mod mount_table_watch;
 mod provisioned_filesystem;
 mod scratch_roots;
