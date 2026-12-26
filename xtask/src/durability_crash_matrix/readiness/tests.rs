@@ -157,3 +157,23 @@ fn a_copy_closed_after_the_child_exits_still_yields_the_read_end_of_file()
     assert!(idled >= 2, "the parent idled only {idled} times");
     Ok(())
 }
+
+#[test]
+fn wrong_retention_coordinate_refuses_the_protocol_handshake()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    use xtask::{
+        DurabilityCrashCase, DurabilityCrashPoint as Point, DurabilityCrashPosition as Position,
+    };
+    let case = DurabilityCrashCase::new(Point::ReplaceRetentionHead, Position::After, None)?;
+    let (mut sender, mut receiver) = std::os::unix::net::UnixStream::pair()?;
+    receiver.set_nonblocking(true)?;
+    sender.write_all(b"KEEP-CRASH-048\tbefore\n")?;
+    assert!(matches!(
+        super::confirm(&mut receiver, case, super::deadline()?, None),
+        Err(super::DurabilityCrashMatrixError::ArtifactBytesMismatch { .. })
+    ));
+    sender.write_all(b"KEEP-CRASH-048\tafter\n")?;
+    super::confirm(&mut receiver, case, super::deadline()?, None)?;
+    Ok(())
+}

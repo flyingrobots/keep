@@ -31,7 +31,7 @@ const PROTECTED_BOTH: Outcome = Outcome::Protected {
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Retry {
+pub(in crate::durability_crash_matrix) enum Retry {
     Published,
     AlreadyCommitted,
     Refused,
@@ -41,14 +41,29 @@ pub(super) fn verify(
     store_root: &Path,
     case: DurabilityCrashCase,
 ) -> Result<(), DurabilityCrashMatrixError> {
+    verify_observed(store_root, case, None)
+}
+
+pub(in crate::durability_crash_matrix) fn verify_observed(
+    store_root: &Path,
+    case: DurabilityCrashCase,
+    mut attempt: Option<&mut super::super::evidence::Attempt<'_>>,
+) -> Result<(), DurabilityCrashMatrixError> {
     if let Some(stage) = prefix(case).1 {
-        return super::retention_incomplete::verify(store_root, stage);
+        return super::retention_incomplete::verify(store_root, stage, attempt);
     }
     let (steps, outcome, retry) = expected(case);
     let mut authority = reopened_authority(store_root)?;
-    let receipt = authority
-        .recover()
-        .map_err(|source| verification("recover crash retention stages", source))?;
+    let result = authority.recover();
+    if let (Some(record), Err(_)) = (attempt.as_deref_mut(), &result) {
+        record.event("recovery", "refused")?;
+    }
+    let receipt =
+        result.map_err(|source| verification("recover crash retention stages", source))?;
+    if let Some(record) = attempt.as_deref_mut() {
+        record.recovery(receipt.outcome(), receipt.executed())?;
+        record.reader(store_root, "recovered")?;
+    }
     if receipt.executed() != steps.as_slice() || receipt.outcome() != outcome {
         return Err(mismatch(format!(
             "{} {:?}: expected {steps:?} -> {outcome:?}, recovered {:?} -> {:?}",
@@ -62,10 +77,36 @@ pub(super) fn verify(
     let generation = (prefix(case).0 >= 12).then_some(1);
     super::retention_snapshot::verify(store_root, root.bytes(), generation)?;
     let preparation = preparation(root.bytes())?;
-    match (
-        retry,
-        execute_retention_publication(&mut authority, &preparation),
-    ) {
+    let observed = execute_retention_publication(&mut authority, &preparation);
+    if let Some(record) = attempt {
+        let label = match observed
+            .as_ref()
+            .map(keep::RetentionPublicationReceipt::outcome)
+        {
+            Ok(RetentionPublicationOutcome::Published) => "published",
+            Ok(RetentionPublicationOutcome::AlreadyCommitted) => "already-committed",
+            Err(RetentionPublicationError::CurrentVerification { source })
+                if source
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<RetentionCurrentStateRefusal>())
+                    .is_some_and(|e| matches!(e, RetentionCurrentStateRefusal::RetainedStage)) =>
+            {
+                "retained-stage"
+            }
+            Err(_) => "refused",
+        };
+        record.event("retry", label)?;
+        record.reader(store_root, "final")?;
+    }
+    verify_retry(case, retry, observed)
+}
+
+fn verify_retry(
+    case: DurabilityCrashCase,
+    retry: Retry,
+    observed: Result<keep::RetentionPublicationReceipt, RetentionPublicationError>,
+) -> Result<(), DurabilityCrashMatrixError> {
+    match (retry, observed) {
         (Retry::Published, Ok(receipt))
             if receipt.outcome() == RetentionPublicationOutcome::Published => {}
         (Retry::AlreadyCommitted, Ok(receipt))
@@ -94,7 +135,9 @@ fn mismatch(message: String) -> DurabilityCrashMatrixError {
 
 /// The number of completed publication phases and any truncated stage the
 /// coordinate leaves behind.
-fn prefix(case: DurabilityCrashCase) -> (usize, Option<Step>) {
+pub(in crate::durability_crash_matrix) fn prefix(
+    case: DurabilityCrashCase,
+) -> (usize, Option<Step>) {
     let index = ordinal(case.point())
         .zip(ordinal(DurabilityCrashPoint::WriteRootStage))
         .and_then(|(point, first)| point.checked_sub(first))
@@ -137,7 +180,9 @@ const fn atomic(point: DurabilityCrashPoint) -> bool {
 }
 
 /// The documented recovery for the prefix a coordinate leaves behind.
-fn expected(case: DurabilityCrashCase) -> (Vec<Step>, Outcome, Retry) {
+pub(in crate::durability_crash_matrix) fn expected(
+    case: DurabilityCrashCase,
+) -> (Vec<Step>, Outcome, Retry) {
     let (count, _) = prefix(case);
     let (steps, outcome, retry) = match count {
         0 | 1 => (vec![], Outcome::Clean, Retry::Published),

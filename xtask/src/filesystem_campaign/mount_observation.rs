@@ -18,19 +18,19 @@ const MOUNT_TABLE: &str = "/proc/self/mountinfo";
 /// One row of the mount table, with its text exactly as the kernel wrote it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MountObservation {
-    pub(super) id: String,
+    pub(crate) id: String,
     mount_point: String,
-    pub(super) filesystem_type: String,
+    pub(crate) filesystem_type: String,
     source: String,
     mount_options: String,
     filesystem_options: String,
     /// The backing file when the source is a loop device.
-    pub(super) image: Option<String>,
+    pub(crate) image: Option<String>,
 }
 
 impl MountObservation {
     /// Observes the mount that holds the opened directory.
-    pub(super) fn of_opened(opened: &File) -> io::Result<Self> {
+    pub(crate) fn of_opened(opened: &File) -> io::Result<Self> {
         let descriptor = format!("/proc/self/fdinfo/{}", opened.as_raw_fd());
         let description = fs::read_to_string(descriptor)?;
         let id = description

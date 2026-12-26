@@ -15,7 +15,11 @@ use keep::{
 };
 use std::{collections::BTreeMap, fs, io, path::Path};
 
-pub(super) fn verify(store: &Path, interrupted: Step) -> Result<(), DurabilityCrashMatrixError> {
+pub(super) fn verify(
+    store: &Path,
+    interrupted: Step,
+    mut attempt: Option<&mut super::super::evidence::Attempt<'_>>,
+) -> Result<(), DurabilityCrashMatrixError> {
     let (stage, expected) = match interrupted {
         Step::DiscardRootStage => (Stage::Root, 192),
         Step::DiscardManifestStage => (Stage::Manifest, 160),
@@ -25,6 +29,15 @@ pub(super) fn verify(store: &Path, interrupted: Step) -> Result<(), DurabilityCr
     let before = witness(store)?;
     let mut authority = reopened_authority(store)?;
     let result = authority.recover();
+    if let Some(record) = attempt.as_deref_mut() {
+        let refusal = match &result {
+            Err(FilesystemRetentionRecoveryError::Plan { source }) => Some(source),
+            _ => None,
+        };
+        record.disposition("recovery", refusal)?;
+        record.effects(store, "recovered")?;
+        record.reader(store, "recovered")?;
+    }
     if !matches!(result, Err(FilesystemRetentionRecoveryError::Plan { source: RetentionRecoveryRefusal::IncompleteStageRequiresDisposition { stage: actual, expected: minimum, observed: 100 } }) if actual == stage && minimum == expected)
     {
         return Err(failure(&format!(
@@ -40,6 +53,21 @@ pub(super) fn verify(store: &Path, interrupted: Step) -> Result<(), DurabilityCr
     super::retention_snapshot::verify(store, root.bytes(), None)?;
     let preparation = preparation(root.bytes())?;
     let retry = execute_retention_publication(&mut authority, &preparation);
+    if let Some(record) = attempt {
+        let refusal = match &retry {
+            Err(RetentionPublicationError::CurrentVerification { source }) => source
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<RetentionCurrentStateRefusal>())
+                .and_then(|r| match r {
+                    RetentionCurrentStateRefusal::RecoveryRefused { source } => Some(source),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        record.disposition("retry", refusal)?;
+        record.effects(store, "final")?;
+        record.reader(store, "final")?;
+    }
     if !matches!(retry, Err(RetentionPublicationError::CurrentVerification { ref source }) if matches!(source.get_ref().and_then(|cause| cause.downcast_ref::<RetentionCurrentStateRefusal>()), Some(RetentionCurrentStateRefusal::RecoveryRefused { source: RetentionRecoveryRefusal::IncompleteStageRequiresDisposition { stage: actual, expected: minimum, observed: 100 } }) if *actual == stage && *minimum == expected))
     {
         return Err(failure(&format!(

@@ -14,7 +14,7 @@ mod error;
 mod filesystem_kind;
 mod held_directory;
 mod image_workspace;
-mod mount_observation;
+pub(crate) mod mount_observation;
 mod mount_table_watch;
 mod provisioned_filesystem;
 mod scratch_roots;
@@ -163,7 +163,7 @@ fn on_provisioned(
             return Ok(());
         };
         placement.mark_unused()?;
-        start_campaign(command, &roots)
+        start_campaign(command, &roots, kind, placement.mounts())
     };
     admit_then_start(kind, &roots, placement.mounts(), start, report)?;
     if request.command.is_some() {
@@ -193,9 +193,25 @@ fn admit_then_start(
     start()
 }
 
-fn start_campaign(command: &CampaignCommand, roots: &ScratchRoots) -> Result<(), Error> {
+fn start_campaign(
+    command: &CampaignCommand,
+    roots: &ScratchRoots,
+    kind: FilesystemKind,
+    mounts: &[MountObservation; 2],
+) -> Result<(), Error> {
     let mut process = Command::new(&command.program);
     process.args(&command.arguments);
+    let [_, temporary] = mounts;
+    process.env(
+        "KEEP_CAMPAIGN_PLACEMENT",
+        format!(
+            "{}:{}:{}:{}",
+            kind.identifier(),
+            kind.make_program(),
+            temporary.id,
+            IMAGE_BYTES
+        ),
+    );
     for root in roots.roots() {
         process.env(root.variable, &root.path);
     }

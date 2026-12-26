@@ -34,7 +34,7 @@ impl CrashControl {
         if position == Some(DurabilityCrashPosition::Before)
             || position == Some(DurabilityCrashPosition::During) && during == DuringTiming::Before
         {
-            return self.await_process_death();
+            return self.boundary(point);
         }
         Ok(())
     }
@@ -48,7 +48,7 @@ impl CrashControl {
         if position == Some(DurabilityCrashPosition::After)
             || position == Some(DurabilityCrashPosition::During) && during == DuringTiming::After
         {
-            return self.await_process_death();
+            return self.boundary(point);
         }
         Ok(())
     }
@@ -61,12 +61,57 @@ impl CrashControl {
         self.case.occurrence()
     }
 
+    pub(super) fn boundary(&mut self, point: DurabilityCrashPoint) -> io::Result<()> {
+        if point.sequence() != xtask::DurabilityCrashSequence::Retention {
+            return self.await_process_death();
+        }
+        let position = self
+            .position(point)
+            .ok_or_else(|| io::Error::other("wrong publication point"))?;
+        let observed = DurabilityCrashCase::new(point, position, self.occurrence())
+            .map_err(io::Error::other)?;
+        self.readiness.write_all(&[READY])?;
+        self.readiness
+            .write_all(&super::super::child::marker(observed))?;
+        self.wait_for_close()
+    }
+
     pub(super) fn await_process_death(&mut self) -> io::Result<()> {
         self.readiness.write_all(&[READY])?;
+        self.wait_for_close()
+    }
+
+    fn wait_for_close(&mut self) -> io::Result<()> {
         let mut unexpected = [0_u8; 1];
         self.readiness.read_exact(&mut unexpected)?;
         Err(io::Error::other(
             "crash controller resumed a child selected for process death",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CrashControl, DuringTiming};
+    use std::io::Read;
+    use std::net::Shutdown;
+    use std::os::unix::net::UnixStream;
+    use xtask::{
+        DurabilityCrashCase, DurabilityCrashPoint as Point, DurabilityCrashPosition as Position,
+    };
+
+    #[test]
+    fn retention_handshake_names_the_reached_boundary() -> Result<(), Box<dyn std::error::Error>> {
+        let case = DurabilityCrashCase::new(Point::ReplaceRetentionHead, Position::During, None)?;
+        let (child, mut parent) = UnixStream::pair()?;
+        parent.shutdown(Shutdown::Write)?;
+        let mut control = CrashControl::new(case, child);
+        let reply = control.after(Point::ReplaceRetentionHead, DuringTiming::After);
+        assert!(matches!(reply, Err(error) if error.kind()==std::io::ErrorKind::UnexpectedEof));
+        drop(control);
+        let mut frame = Vec::new();
+        parent.read_to_end(&mut frame)?;
+        assert_eq!(frame, b"rKEEP-CRASH-048\tduring\n");
+        Ok(())
     }
 }

@@ -57,7 +57,7 @@ impl<'control> CrashRetentionStorage<'control> {
     ) -> io::Result<()> {
         match self.control.position(point) {
             None => complete(&mut self.inner),
-            Some(DurabilityCrashPosition::Before) => self.control.await_process_death(),
+            Some(DurabilityCrashPosition::Before) => self.control.boundary(point),
             Some(DurabilityCrashPosition::During) => {
                 let partial = bytes.get(..STAGE_INTERRUPTION).ok_or_else(|| {
                     io::Error::other("retention record shorter than the interruption prefix")
@@ -67,11 +67,11 @@ impl<'control> CrashRetentionStorage<'control> {
                     .create_new(true)
                     .open(self.retention.join(stage))?;
                 file.write_all(partial)?;
-                self.control.await_process_death()
+                self.control.boundary(point)
             }
             Some(DurabilityCrashPosition::After) => {
                 complete(&mut self.inner)?;
-                self.control.await_process_death()
+                self.control.boundary(point)
             }
         }
     }
