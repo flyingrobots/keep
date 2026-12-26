@@ -366,3 +366,34 @@ fn controls() -> Test {
     directory.close()?;
     Ok(())
 }
+
+#[test]
+fn nonzero_launcher_retains_an_unsealed_partial_case_without_private_text() -> Test {
+    let directory = TestDirectory::create("failed-launcher")?;
+    let root = directory.path();
+    let output = root.join("attempt");
+    fs::create_dir(&output)?;
+    let mut run = Run::new(&output, &json!({}), &plan::inventory("synthetic")?)?;
+    let case = cases().next().ok_or("missing case")?;
+    let mut attempt = run.start(case);
+    attempt.event("retry", "refused")?;
+    attempt.finish(true)?;
+    fs::write(root.join("exit"), b"7\n")?;
+    fs::write(root.join("launcher.log"), b"failure with /private/path\n")?;
+    fs::write(
+        output.join("artifacts/KEEP-CRASH-036-before-0-reached.txt"),
+        b"/private/path",
+    )?;
+    let args = ["--sequence", "retention", "--collect-failure"].map(std::ffi::OsString::from);
+    super::super::run(root, args.into_iter().chain([root.as_os_str().to_owned()]))?;
+    let failure = read(&root.join("failure.json"))?;
+    assert_eq!(failure.get("launcher_exit"), Some(&json!(7)));
+    assert_eq!(
+        failure.pointer(&format!("/files/cases~1{}.json/error", key(case))),
+        Some(&json!("campaign-interrupted"))
+    );
+    assert!(!failure.to_string().contains("private"));
+    assert!(!root.join("packet.json").exists());
+    directory.close()?;
+    Ok(())
+}
