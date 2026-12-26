@@ -193,6 +193,9 @@ mod tests {
         ] {
             assert!(!permitted(&json!({"nested":[value]})));
         }
-        assert!(public_bytes("unexpected.bin", b"data", &[b"fixture"]).is_err());
+        super::super::super::assert_refusal(
+            public_bytes("unexpected.bin", b"data", &[b"fixture"]),
+            "unrecognized retention payload",
+        );
     }
 }

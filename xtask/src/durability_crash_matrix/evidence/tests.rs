@@ -185,11 +185,15 @@ fn only_exact_frozen_plan_bytes_can_start_an_export() -> Test {
     let plan = plan::inventory("original")?;
     fs::write(&trusted, encode(&plan)?)?;
     super::check_plan(&trusted, &plan)?;
-    assert!(super::check_plan(&trusted, &plan::inventory("changed")?).is_err());
+    let reason = "retention plan differs from independently frozen bytes";
+    super::assert_refusal(
+        super::check_plan(&trusted, &plan::inventory("changed")?),
+        reason,
+    );
     let mut appended = encode(&plan)?;
     appended.push(b' ');
     fs::write(&trusted, appended)?;
-    assert!(super::check_plan(&trusted, &plan).is_err());
+    super::assert_refusal(super::check_plan(&trusted, &plan), reason);
     directory.close()?;
     Ok(())
 }

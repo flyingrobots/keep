@@ -106,11 +106,8 @@ mod tests {
         let (child, mut parent) = UnixStream::pair()?;
         parent.shutdown(Shutdown::Write)?;
         let mut control = CrashControl::new(case, child);
-        assert!(
-            control
-                .after(Point::ReplaceRetentionHead, DuringTiming::After)
-                .is_err()
-        );
+        let reply = control.after(Point::ReplaceRetentionHead, DuringTiming::After);
+        assert!(matches!(reply, Err(error) if error.kind()==std::io::ErrorKind::UnexpectedEof));
         drop(control);
         let mut frame = Vec::new();
         parent.read_to_end(&mut frame)?;

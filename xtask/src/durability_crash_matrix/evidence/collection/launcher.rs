@@ -98,6 +98,7 @@ pub(super) fn observe(bytes: &[u8], mount: &str) -> Result<Value, Error> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::assert_refusal;
     use super::observe;
     #[test]
     fn final_placement_use_and_release_are_required() -> Result<(), Box<dyn std::error::Error>> {
@@ -110,11 +111,25 @@ mod tests {
             KEEP_TEST_SCRATCH_ROOT was not used\nTMPDIR was used\nreleased /tmp/keep-fs-71-0\n";
         let projected = observe(report.as_bytes(), "13")?;
         assert!(!projected.to_string().contains("/tmp"));
-        assert!(observe(report.replace("/tmp", "/private").as_bytes(), "13").is_err());
+        assert_refusal(
+            observe(report.replace("/tmp", "/private").as_bytes(), "13"),
+            "unexpected launcher path",
+        );
         for part in ["TMPDIR was used", "TMPDIR is still", "released"] {
-            assert!(observe(report.replace(part, "missing").as_bytes(), "13").is_err());
+            let cause = if part == "TMPDIR is still" {
+                "missing final placement"
+            } else {
+                "missing post-run use or release"
+            };
+            assert_refusal(
+                observe(report.replace(part, "missing").as_bytes(), "13"),
+                cause,
+            );
         }
-        assert!(observe(report.as_bytes(), "19").is_err());
+        assert_refusal(
+            observe(report.as_bytes(), "19"),
+            "unverified initial placement",
+        );
         Ok(())
     }
 }

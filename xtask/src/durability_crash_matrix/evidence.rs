@@ -232,3 +232,12 @@ fn run_id() -> Result<String, Error> {
         .map_err(io_error)?;
     Ok(digest(&nonce))
 }
+
+#[cfg(test)]
+fn assert_refusal<T>(result: Result<T, Error>, cause: &str) {
+    assert!(
+        matches!(result,Err(Error::Io{action:"export retention evidence",source})
+        if source.kind()==io::ErrorKind::Other && source.to_string()==cause),
+        "expected export retention evidence refusal: {cause}"
+    );
+}

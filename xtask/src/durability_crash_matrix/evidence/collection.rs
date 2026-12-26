@@ -19,13 +19,14 @@ fn refuse(reason: &'static str) -> Error {
 }
 
 fn read(path: &Path, maximum: u64) -> Result<Vec<u8>, Error> {
-    let info = fs::symlink_metadata(path).map_err(io_error)?;
+    let file = open_file(path)?;
+    let info = file.metadata().map_err(io_error)?;
     if !info.is_file() || info.len() > maximum {
         return Err(refuse("invalid retention file size or type"));
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .and_then(|file| file.take(maximum).read_to_end(&mut bytes))
+    file.take(maximum.saturating_add(1))
+        .read_to_end(&mut bytes)
         .map_err(io_error)?;
     if u64::try_from(bytes.len()) != Ok(info.len()) {
         return Err(refuse("incomplete retention file"));
@@ -60,6 +61,11 @@ pub(in crate::durability_crash_matrix) fn collect(root: &Path) -> Result<(), Err
     let index = read(&output.join("index.json"), 524_288)?;
     let manifest = document(&index)?;
     let files = public_files::checked(&output, &manifest)?;
+    if files.get("plan.json") != Some(&document(&plan)?)
+        || files.get("environment.json") != Some(&environment)
+    {
+        return Err(refuse("metadata changed during collection"));
+    }
     let run = manifest
         .get("run")
         .and_then(Value::as_str)
@@ -79,29 +85,107 @@ pub(in crate::durability_crash_matrix) fn collect(root: &Path) -> Result<(), Err
     create(&root.join("packet.json"), &encode(&packet)?)
 }
 
+fn open_file(path: &Path) -> Result<fs::File, Error> {
+    use rustix::fs::{Mode, OFlags, open};
+    let flags =
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY;
+    open(path, flags, Mode::empty())
+        .map(fs::File::from)
+        .map_err(|source| io_error(source.into()))
+}
+
 fn check_cases(files: &BTreeMap<String, Value>, run: &str, plan: &str) -> Result<(), Error> {
     for case in cases() {
+        let coordinate = key(case);
         let record = files
-            .get(&format!("cases/{}.json", key(case)))
+            .get(&format!("cases/{coordinate}.json"))
             .ok_or_else(|| refuse("missing retention coordinate"))?;
         if record.get("run").and_then(Value::as_str) != Some(run)
             || record.get("plan").and_then(Value::as_str) != Some(plan)
+            || record.get("key").and_then(Value::as_str) != Some(&coordinate)
             || record.get("error").is_some()
-            || [
-                "boundary",
-                "reached",
-                "supervisor",
-                "first",
-                "recovered",
-                "final",
-            ]
-            .iter()
-            .any(|name| record.get(name).is_none())
         {
             return Err(refuse("incomplete or mixed retention attempt"));
         }
+        for phase in [
+            "first",
+            "recovered",
+            "final",
+            "boundary",
+            "reached",
+            "supervisor",
+        ] {
+            let reference = record.get(phase);
+            let base = format!("artifacts/{coordinate}-{phase}");
+            let valid = match phase {
+                "boundary" | "reached" => {
+                    resolved(files, reference, &format!("{base}.txt")).is_some()
+                }
+                "supervisor" => {
+                    resolved(files, reference, &format!("{base}.json")).is_some_and(|event| {
+                        event.get("ready").and_then(Value::as_str) == Some("r")
+                            && event.get("signal").and_then(Value::as_u64).is_some()
+                            && event.get("code") == Some(&Value::Null)
+                    })
+                }
+                _ => reader(files, reference, &base, phase),
+            };
+            if !valid {
+                return Err(io_error(io::Error::other(format!(
+                    "invalid retention observation {coordinate} {phase}"
+                ))));
+            }
+        }
     }
     Ok(())
+}
+
+fn reader(
+    files: &BTreeMap<String, Value>,
+    reference: Option<&Value>,
+    base: &str,
+    phase: &str,
+) -> bool {
+    let Some(snapshot) = resolved(files, reference, &format!("{base}-reader.json")) else {
+        return false;
+    };
+    if snapshot.get("retry_started").and_then(Value::as_bool) != Some(phase == "final")
+        || snapshot.get("error").is_some()
+    {
+        return false;
+    }
+    let present = match snapshot.get("generation") {
+        Some(Value::Null) => false,
+        Some(generation) if generation.is_u64() => true,
+        _ => return false,
+    };
+    ["head", "root"].iter().all(|field| {
+        let artifact = snapshot.get(field);
+        if present {
+            resolved(files, artifact, &format!("{base}-{field}.bin")).is_some()
+        } else {
+            artifact == Some(&Value::Null)
+        }
+    })
+}
+
+// Only files already admitted against the exact index are eligible. Bind the
+// reference to their canonical bytes and to this coordinate's prescribed path.
+fn resolved<'a>(
+    files: &'a BTreeMap<String, Value>,
+    reference: Option<&Value>,
+    path: &str,
+) -> Option<&'a Value> {
+    use xtask::protocol_admission::{EmptyHex, decode_lower_hex};
+    let reference = reference?;
+    let payload = files.get(path)?;
+    let bytes = match payload {
+        Value::String(text) => decode_lower_hex(text, 65_536, EmptyHex::Refuse).ok()?,
+        Value::Object(_) => encode(payload).ok()?,
+        _ => return None,
+    };
+    (reference == &json!({"path":path,"length":bytes.len(),"blake3":digest(&bytes)}))
+        .then_some(payload)
 }
 
 #[cfg(test)]
@@ -148,7 +232,10 @@ mod tests {
             }
         }
         fs::write(output.join("environment.json"), b"{}")?;
-        assert!(public_files::checked(&output, &manifest).is_err());
+        super::super::assert_refusal(
+            public_files::checked(&output, &manifest),
+            "retention file does not match index",
+        );
         directory.close()?;
         Ok(())
     }
@@ -161,6 +248,38 @@ mod review_tests {
     use std::os::unix::fs::symlink;
 
     #[test]
+    fn resolved_observation_binds_the_phase_and_nested_artifacts()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base = "artifacts/KEEP-CRASH-046-after-0-recovered";
+        let path = format!("{base}-reader.json");
+        let head = format!("{base}-head.bin");
+        let root = format!("{base}-root.bin");
+        let snapshot = json!({"generation":1,"retry_started":false,
+            "head":{"path":head,"length":1,"blake3":digest(b"h")},
+            "root":{"path":root,"length":1,"blake3":digest(b"r")}});
+        let bytes = encode(&snapshot)?;
+        let reference = json!({"path":path,"length":bytes.len(),"blake3":digest(&bytes)});
+        let mut files = BTreeMap::from([
+            (path, snapshot),
+            (head, json!("68")),
+            (root.clone(), json!("72")),
+        ]);
+        assert!(reader(&files, Some(&reference), base, "recovered"));
+        for (field, value) in [
+            ("length", json!(0)),
+            ("blake3", json!(digest(b"changed"))),
+            ("path", json!("another.json")),
+        ] {
+            let mut bad = reference.clone();
+            *bad.get_mut(field).ok_or("missing reference field")? = value;
+            assert!(!reader(&files, Some(&bad), base, "recovered"));
+        }
+        files.remove(&root);
+        assert!(!reader(&files, Some(&reference), base, "recovered"));
+        Ok(())
+    }
+
+    #[test]
     fn evidence_read_refuses_a_symlink_at_open() -> Result<(), Box<dyn std::error::Error>> {
         let directory = TestDirectory::create("collection-file")?;
         let original = directory.path().join("original");
@@ -168,6 +287,7 @@ mod review_tests {
         fs::write(&original, b"abc")?;
         symlink(&original, &link)?;
         assert_eq!(read(&original, 3)?, b"abc");
+        super::super::assert_refusal(read(&original, 2), "invalid retention file size or type");
         let result = read(&link, 3);
         assert!(
             matches!(&result,Err(Error::Io{action:"export retention evidence",source})

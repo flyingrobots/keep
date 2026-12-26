@@ -68,9 +68,9 @@ mod tests {
             encode(&json!({"z":"\n\u{001f}é","a":[true,null,42]}))?,
             "{\"a\":[true,null,42],\"z\":\"\\n\\u001fé\"}".as_bytes()
         );
-        assert!(encode(&json!(0.5)).is_err());
-        assert!(encode(&json!(-1)).is_err());
-        assert!(encode(&json!({"é":true})).is_err());
+        super::super::assert_refusal(encode(&json!(0.5)), "invalid retention integer");
+        super::super::assert_refusal(encode(&json!(-1)), "invalid retention integer");
+        super::super::assert_refusal(encode(&json!({"é":true})), "non-ASCII retention key");
         Ok(())
     }
 }
