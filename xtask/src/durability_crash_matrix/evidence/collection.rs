@@ -1,5 +1,7 @@
 //! This module owns bounded, path-free transport of a completed CI run.
 
+mod diagnostic;
+pub(in crate::durability_crash_matrix) use diagnostic::failure;
 mod launcher;
 mod public_files;
 

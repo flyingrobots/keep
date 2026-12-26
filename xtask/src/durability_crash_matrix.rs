@@ -36,12 +36,18 @@ pub(crate) fn run(
         let sequence = parse_sequence(&mut arguments)?;
         if let Some(option) = arguments.next() {
             if sequence != DurabilityCrashSequence::Retention
-                || (option != "--export" && option != "--freeze-plan" && option != "--collect")
+                || (option != "--export"
+                    && option != "--freeze-plan"
+                    && option != "--collect"
+                    && option != "--collect-failure")
             {
                 return Err(DurabilityCrashMatrixError::Usage);
             }
             let output = arguments.next().ok_or(DurabilityCrashMatrixError::Usage)?;
             refuse_extra(&mut arguments)?;
+            if option == "--collect-failure" {
+                return evidence::failure(Path::new(&output));
+            }
             if option == "--collect" {
                 return evidence::collect(Path::new(&output));
             }

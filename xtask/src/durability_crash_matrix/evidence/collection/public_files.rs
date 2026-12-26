@@ -78,7 +78,7 @@ pub(super) fn checked(output: &Path, manifest: &Value) -> Result<BTreeMap<String
     Ok(result)
 }
 
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     if matches!(name, "plan.json" | "environment.json") {
         return true;
     }
@@ -91,7 +91,7 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b))
 }
 
-fn public_bytes(name: &str, bytes: &[u8], fixture: &[&[u8]]) -> Result<Value, Error> {
+pub(super) fn public_bytes(name: &str, bytes: &[u8], fixture: &[&[u8]]) -> Result<Value, Error> {
     let permitted = if Path::new(name).extension().is_some_and(|ext| ext == "txt") {
         cases().any(|case| {
             name.starts_with(&format!("artifacts/{}-", key(case))) && bytes == child::marker(case)

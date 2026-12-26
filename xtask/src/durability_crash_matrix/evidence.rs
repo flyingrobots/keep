@@ -1,7 +1,7 @@
 //! This module owns immutable attempts for the retention evidence v1 format.
 
 mod collection;
-pub(super) use collection::collect;
+pub(super) use collection::{collect, failure};
 mod encoding;
 use encoding::encode;
 mod observation;

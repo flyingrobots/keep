@@ -127,6 +127,21 @@ Preserve its final newline. Check the report, index and plan against
 the runner hashes and review the outer observations as above. The
 packet cannot establish its own authenticity.
 
+Before launch the workflow pins the reviewed 51-coordinate inventory
+by SHA-256 after removing only `candidate_commit` and `candidate_binary`
+with `jq -cSj`. It also checks the tested revision and records the full
+plan hash. A changed inventory requires a fresh independent review
+before updating the pin.
+
+A failed launcher or later collection error keeps the step failed.
+Read `KEEP_RETENTION_STATUS` for the launcher and capture exit codes.
+A separate `KEEP_RETENTION_DIAGNOSTIC_V1` stream carries
+`keep.campaign-diagnostic/1`. It can include incomplete attempts without
+an index. The diagnostic preserves available public records, hashes the
+retained log and substitutes a length and digest for rejected file bytes.
+Unsafe names, links, oversized files and inaccessible entries can be
+omitted. Never merge this stream into a complete run or accept it as one.
+
 ## Inspect the bundle offline
 
 The [version 1 profile](retention-export/rationale.md) uses compact UTF-8 JSON with ASCII field names in ascending byte
