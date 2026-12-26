@@ -59,7 +59,7 @@ cargo xtask filesystem-campaign ext4 --required --uses TMPDIR -- cargo xtask dur
 ```
 
 Use a fresh child of the same output directory for every attempt. Its name
-is the run ID and accepts the label alphabet except periods. Existing
+accepts the label alphabet except periods. Each attempt receives a fresh random 256-bit identifier. Existing
 directories are refused. After any error retain the partial attempt and
 start a new one. Never combine cases across attempts.
 
@@ -80,6 +80,8 @@ BLAKE3 digest of the exact file. Check the following before using the data.
    admission evidence.
 4. For each case, follow the boundary marker and supervisor event. Check the
    point, position, occurrence, readiness byte and actual termination signal.
+   Match the prepared coordinate with the frame emitted at the reached storage
+   hook. The parent checks the frame before terminating the blocked child.
    The diagnostic summary retains the byte count and digest of the bounded
    stderr tail to avoid publishing raw diagnostic paths.
 5. Read the `first` and `recovered` observations under `artifacts/`. Compare
@@ -89,3 +91,13 @@ BLAKE3 digest of the exact file. Check the following before using the data.
    exposes generation one with the frozen root. Substituting a valid
    generation-two root breaks that pair. A later retry cannot supply either
    missing observation.
+6. Compare the ordered recovery steps, retry observation and final tuple
+   with the plan. For a truncated stage, check the refusal name, stage,
+   minimum and observed lengths twice. Compare the stored relative names
+   and byte digests before recovery, after recovery and after retry.
+7. Compare the outer provisioning report with the placement record and the
+   opened store, retention directory, bundle segment, catalog and head in
+   each case. The launcher passes the formatted kind, formatter, mount ID and
+   image size to its child. This binds observations within the campaign.
+   The environment alone cannot authenticate a launcher to an outside
+   reviewer.

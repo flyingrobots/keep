@@ -3,6 +3,7 @@
 mod encoding;
 use encoding::encode;
 mod observation;
+mod placement;
 mod plan;
 #[cfg(test)]
 mod tests;
@@ -89,9 +90,11 @@ fn environment() -> Result<Value, Error> {
             "retention export requires an ext4 campaign",
         )));
     }
+    let placement = placement::provision(&mount)?;
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").map_err(io_error)?;
     Ok(
         json!({"schema":"keep.environment/1","arch":std::env::consts::ARCH,
+        "placement":placement,
         "runner":supplied("KEEP_EVIDENCE_RUNNER")?,"mkfs_ext4":supplied("KEEP_EVIDENCE_MKFS")?,
         "kernel":kernel.trim(),"scratch":"TMPDIR","mount_id":mount.id,
         "driver":mount.filesystem_type,"profile":"repository-tasks",
@@ -105,11 +108,12 @@ struct Run {
     id: String,
     plan: String,
     entries: BTreeMap<String, Value>,
+    mount: Option<String>,
 }
 
 impl Run {
     fn new(output: &Path, environment: &Value, plan: &Value) -> Result<Self, Error> {
-        let name = output
+        let _name = output
             .file_name()
             .and_then(|name| name.to_str())
             .filter(|name| {
@@ -125,9 +129,13 @@ impl Run {
         let plan = encode(plan)?;
         let mut run = Self {
             output: output.to_owned(),
-            id: name.to_owned(),
+            id: run_id()?,
             plan: digest(&plan),
             entries: BTreeMap::new(),
+            mount: environment
+                .get("mount_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         };
         run.write("plan.json", &plan)?;
         run.write("environment.json", &encode(environment)?)?;
@@ -206,4 +214,14 @@ fn check_plan(path: &Path, actual: &Value) -> Result<(), Error> {
         )));
     }
     Ok(())
+}
+
+/// Attempt identity belongs to the runner, independent of the reproducible plan.
+fn run_id() -> Result<String, Error> {
+    use std::io::Read;
+    let mut nonce = [0; 32];
+    File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut nonce))
+        .map_err(io_error)?;
+    Ok(digest(&nonce))
 }

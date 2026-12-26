@@ -31,7 +31,7 @@ const PROTECTED_BOTH: Outcome = Outcome::Protected {
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Retry {
+pub(in crate::durability_crash_matrix) enum Retry {
     Published,
     AlreadyCommitted,
     Refused,
@@ -85,6 +85,14 @@ pub(in crate::durability_crash_matrix) fn verify_observed(
         {
             Ok(RetentionPublicationOutcome::Published) => "published",
             Ok(RetentionPublicationOutcome::AlreadyCommitted) => "already-committed",
+            Err(RetentionPublicationError::CurrentVerification { source })
+                if source
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<RetentionCurrentStateRefusal>())
+                    .is_some_and(|e| matches!(e, RetentionCurrentStateRefusal::RetainedStage)) =>
+            {
+                "retained-stage"
+            }
             Err(_) => "refused",
         };
         record.event("retry", label)?;
@@ -172,7 +180,9 @@ const fn atomic(point: DurabilityCrashPoint) -> bool {
 }
 
 /// The documented recovery for the prefix a coordinate leaves behind.
-fn expected(case: DurabilityCrashCase) -> (Vec<Step>, Outcome, Retry) {
+pub(in crate::durability_crash_matrix) fn expected(
+    case: DurabilityCrashCase,
+) -> (Vec<Step>, Outcome, Retry) {
     let (count, _) = prefix(case);
     let (steps, outcome, retry) = match count {
         0 | 1 => (vec![], Outcome::Clean, Retry::Published),

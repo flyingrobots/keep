@@ -22,18 +22,6 @@ fn row<'a>(plan: &'a Value, key: &str) -> io::Result<&'a Value> {
         .ok_or_else(|| io::Error::other("missing coordinate"))
 }
 
-fn judge(expected: &Value, reader: &Value) -> Result<(), &'static str> {
-    if reader.get("retry_started") != Some(&Value::Bool(false)) {
-        return Err("missing first reader");
-    }
-    for field in ["generation", "head", "root"] {
-        if reader.get(field).is_none() || expected.get(field) != reader.get(field) {
-            return Err("outside legal pair");
-        }
-    }
-    Ok(())
-}
-
 #[test]
 fn inventory_distinguishes_the_two_reopens() -> Test {
     let plan = plan::inventory("synthetic")?;
@@ -57,26 +45,7 @@ fn inventory_distinguishes_the_two_reopens() -> Test {
 
 #[test]
 fn missing_reader_and_substituted_root_are_distinct_refusals() -> Test {
-    let plan = plan::inventory("synthetic")?;
-    let expected = row(&plan, "KEEP-CRASH-048-after-0")?
-        .get("first")
-        .ok_or("missing first")?;
-    let mut reader = expected.clone();
-    reader
-        .as_object_mut()
-        .ok_or("missing tuple")?
-        .insert("retry_started".into(), json!(false));
-    assert_eq!(judge(expected, &reader), Ok(()));
-    assert_eq!(
-        judge(expected, &json!({"summary":"green"})),
-        Err("missing first reader")
-    );
-    reader
-        .as_object_mut()
-        .ok_or("missing tuple")?
-        .insert("root".into(), json!(second_root_digest()?));
-    assert_eq!(judge(expected, &reader), Err("outside legal pair"));
-    Ok(())
+    controls()
 }
 
 fn read(path: &Path) -> Result<Value, Box<dyn Error>> {
@@ -122,7 +91,11 @@ fn immutable_reader_bytes_survive_a_later_publication() -> Test {
     )?;
     let expected = row(&plan, &key(case))?;
     assert_eq!(
-        judge(expected.get("recovered").ok_or("missing law")?, &recovered),
+        judge(
+            directory.path(),
+            expected.get("recovered").ok_or("missing law")?,
+            &recovered
+        ),
         Ok(())
     );
     assert_eq!(
@@ -151,7 +124,7 @@ fn immutable_reader_bytes_survive_a_later_publication() -> Test {
     Ok(())
 }
 
-fn second_root_digest() -> Result<String, Box<dyn Error>> {
+fn second_root_bytes() -> Result<Vec<u8>, Box<dyn Error>> {
     let golden = GoldenFixture::retention_root()?;
     let first = keep::AdmittedRetentionRoot::decode(golden.bytes())?;
     let root = first.root();
@@ -165,7 +138,7 @@ fn second_root_digest() -> Result<String, Box<dyn Error>> {
     let encoded = keep::CanonicalRetentionRoot::from_root(&second)?;
     let admitted = keep::AdmittedRetentionRoot::decode(encoded.encoded())?;
     assert_eq!(admitted.root().generation(), keep::RootGeneration::new(2)?);
-    Ok(digest(encoded.encoded()))
+    Ok(encoded.encoded().to_vec())
 }
 
 #[test]
@@ -307,5 +280,89 @@ fn plan_binds_typed_refusals_preservation_and_final_state() -> Test {
         plan.pointer("/required_placement/kind"),
         Some(&json!("ext4"))
     );
+    Ok(())
+}
+
+fn checked_file(directory: &Path, reference: &Value) -> Result<Vec<u8>, &'static str> {
+    let path = reference
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or("missing reference")?;
+    let bytes = fs::read(directory.join(path)).map_err(|_| "missing artifact")?;
+    if reference.get("length") != Some(&json!(bytes.len()))
+        || reference.get("blake3") != Some(&json!(digest(&bytes)))
+    {
+        return Err("artifact mismatch");
+    }
+    Ok(bytes)
+}
+
+fn judge(directory: &Path, expected: &Value, reader: &Value) -> Result<(), &'static str> {
+    if reader.get("retry_started") != Some(&Value::Bool(false)) {
+        return Err("missing first reader");
+    }
+    if reader.get("generation") != expected.get("generation") {
+        return Err("outside legal pair");
+    }
+    for field in ["head", "root"] {
+        let reference = reader.get(field).ok_or("missing reader field")?;
+        let actual = if reference.is_null() {
+            Value::Null
+        } else {
+            json!(digest(&checked_file(directory, reference)?))
+        };
+        if expected.get(field) != Some(&actual) {
+            return Err("outside legal pair");
+        }
+    }
+    Ok(())
+}
+
+fn first_reader(directory: &Path, record: &Value) -> Result<Value, &'static str> {
+    let reference = record.get("first").ok_or("missing first reader")?;
+    let bytes = match checked_file(directory, reference) {
+        Err("missing artifact") => return Err("missing first reader"),
+        other => other?,
+    };
+    serde_json::from_slice(&bytes).map_err(|_| "invalid first reader")
+}
+
+fn controls() -> Test {
+    let directory = TestDirectory::create("reader-controls")?;
+    let output = directory.path();
+    let store = output.canonicalize()?.join("store");
+    fs::create_dir(&store)?;
+    let mut authority = bundle_authority(&store)?;
+    let root = GoldenFixture::retention_root()?;
+    let prepared = preparation(root.bytes())?;
+    let _published = keep::execute_retention_publication(&mut authority, &prepared)?;
+    let plan = plan::inventory("synthetic")?;
+    let mut run = Run::new(output, &json!({}), &plan)?;
+    let case = cases()
+        .find(|c| c.point() == Point::ReplaceRetentionHead && c.position() == Position::After)
+        .ok_or("no replacement case")?;
+    let mut attempt = run.start(case);
+    attempt.reader(&store, "first")?;
+    let second = attempt.artifact("generation-two.bin", &second_root_bytes()?)?;
+    attempt.finish(false)?;
+    run.seal()?;
+    let record = read(&output.join(format!("cases/{}.json", key(case))))?;
+    let reference = record.get("first").ok_or("missing reader")?;
+    let mut reader = first_reader(output, &record)?;
+    let law = row(&plan, &key(case))?.get("first").ok_or("missing law")?;
+    assert_eq!(judge(output, law, &reader), Ok(()));
+    reader
+        .as_object_mut()
+        .ok_or("missing tuple")?
+        .insert("root".into(), second);
+    assert_eq!(judge(output, law, &reader), Err("outside legal pair"));
+    let path = reference
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or("missing path")?;
+    fs::remove_file(output.join(path))?;
+    fs::write(output.join("summary.json"), br#"{"status":"green"}"#)?;
+    assert_eq!(first_reader(output, &record), Err("missing first reader"));
+    directory.close()?;
     Ok(())
 }

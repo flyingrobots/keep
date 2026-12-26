@@ -32,6 +32,14 @@ impl Attempt<'_> {
         Ok(())
     }
 
+    pub(in crate::durability_crash_matrix) fn reached(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<(), Error> {
+        let marker = self.artifact("reached.txt", bytes)?;
+        self.attach("reached", marker)
+    }
+
     pub(in crate::durability_crash_matrix) fn boundary(
         &mut self,
         bytes: &[u8],
@@ -45,12 +53,17 @@ impl Attempt<'_> {
         store: &Path,
         case: Case,
     ) -> Result<(), Error> {
-        self.effects(store)?;
+        self.placement(store)?;
+        self.effects(store, "first")?;
         self.reader(store, "first")?;
         restart::retention::verify_observed(store, case, Some(self))
     }
 
-    fn effects(&mut self, store: &Path) -> Result<(), Error> {
+    pub(in crate::durability_crash_matrix) fn effects(
+        &mut self,
+        store: &Path,
+        phase: &str,
+    ) -> Result<(), Error> {
         let mut entries = Vec::new();
         for (number, name) in restart::inventory(store)?.into_iter().enumerate() {
             if !name.starts_with("retention/") {
@@ -61,10 +74,10 @@ impl Attempt<'_> {
                 continue;
             }
             let bytes = fs::read(path).map_err(io_error)?;
-            let artifact = self.artifact(&format!("stored-{number}.bin"), &bytes)?;
+            let artifact = self.artifact(&format!("{phase}-stored-{number}.bin"), &bytes)?;
             entries.push(json!({"name":name,"artifact":artifact}));
         }
-        self.attach("effects", Value::Array(entries))
+        self.attach(&format!("{phase}_effects"), Value::Array(entries))
     }
 
     pub(in crate::durability_crash_matrix) fn reader(
@@ -135,31 +148,58 @@ impl Attempt<'_> {
         outcome: keep::RetentionRecoveryOutcome,
         steps: &[keep::RetentionRecoveryStep],
     ) -> Result<(), Error> {
-        use keep::RetentionRecoveryOutcome as Outcome;
-        use keep::RetentionRecoveryStep as Step;
-        let state = match outcome {
-            Outcome::Clean => json!({"state":"clean"}),
-            Outcome::Committed => json!({"state":"committed"}),
-            Outcome::Protected {
-                root_stage,
-                manifest_stage,
-            } => {
-                json!({"state":"protected","root_stage":root_stage,"manifest_stage":manifest_stage})
+        self.attach("recovery", recovery_value(outcome, steps))
+    }
+}
+
+pub(super) fn recovery_value(
+    outcome: keep::RetentionRecoveryOutcome,
+    steps: &[keep::RetentionRecoveryStep],
+) -> Value {
+    use keep::RetentionRecoveryOutcome as Outcome;
+    use keep::RetentionRecoveryStep as Step;
+    let state = match outcome {
+        Outcome::Clean => json!({"state":"clean"}),
+        Outcome::Committed => json!({"state":"committed"}),
+        Outcome::Protected {
+            root_stage,
+            manifest_stage,
+        } => {
+            json!({"state":"protected","root_stage":root_stage,"manifest_stage":manifest_stage})
+        }
+    };
+    let actions = steps
+        .iter()
+        .map(|step| match step {
+            Step::DiscardRootStage => "discard-root-stage",
+            Step::DiscardManifestStage => "discard-manifest-stage",
+            Step::DiscardHeadStage => "discard-head-stage",
+            Step::LinkRoot => "link-root",
+            Step::LinkManifest => "link-manifest",
+            Step::FinalizeHead => "finalize-head",
+            Step::RemoveRootStage => "remove-root-stage",
+            Step::RemoveManifestStage => "remove-manifest-stage",
+        })
+        .collect::<Vec<_>>();
+    json!({"outcome":state,"steps":actions})
+}
+
+impl Attempt<'_> {
+    pub(in crate::durability_crash_matrix) fn disposition(
+        &mut self,
+        field: &str,
+        refusal: Option<&keep::RetentionRecoveryRefusal>,
+    ) -> Result<(), Error> {
+        let value = match refusal {
+            Some(keep::RetentionRecoveryRefusal::IncompleteStageRequiresDisposition {
+                stage,
+                expected,
+                observed,
+            }) => {
+                json!({"reason":"incomplete-stage","stage":stage.to_string(),"expected":expected,"observed":observed})
             }
+            _ => json!("unexpected-disposition"),
         };
-        let actions = steps
-            .iter()
-            .map(|step| match step {
-                Step::DiscardRootStage => "discard-root-stage",
-                Step::DiscardManifestStage => "discard-manifest-stage",
-                Step::DiscardHeadStage => "discard-head-stage",
-                Step::LinkRoot => "link-root",
-                Step::LinkManifest => "link-manifest",
-                Step::FinalizeHead => "finalize-head",
-                Step::RemoveRootStage => "remove-root-stage",
-                Step::RemoveManifestStage => "remove-manifest-stage",
-            })
-            .collect::<Vec<_>>();
-        self.attach("recovery", json!({"outcome":state,"steps":actions}))
+        self.attach(field, value)
     }
 }

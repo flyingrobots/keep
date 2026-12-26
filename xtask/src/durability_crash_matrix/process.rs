@@ -34,7 +34,7 @@ pub(super) fn run_observed(
     let socket_path = directory.path().join("ready.sock");
     let listener = listener(&socket_path)?;
     let command = child_command(repository_root, directory.path(), &socket_path, case)?;
-    let end = await_readiness(&listener, command, evidence.as_deref_mut());
+    let end = await_readiness(&listener, command, Some(case), evidence.as_deref_mut());
     if evidence.is_none() && end.is_err() {
         return end;
     }
@@ -101,13 +101,22 @@ fn child_command(
 fn await_readiness(
     listener: &UnixListener,
     mut command: Command,
-    evidence: Option<&mut super::evidence::Attempt<'_>>,
+    case: Option<DurabilityCrashCase>,
+    mut evidence: Option<&mut super::evidence::Attempt<'_>>,
 ) -> Result<(), DurabilityCrashMatrixError> {
     let deadline = readiness::deadline()?;
     command.stderr(Stdio::piped());
     let (mut child, group) = spawn(command)?;
     let capture = start_capture(group, &mut child)?;
-    let readiness = readiness::wait_for_ready(listener, &mut child, deadline);
+    let readiness =
+        readiness::wait_for_ready(listener, &mut child, deadline).and_then(|mut stream| {
+            if let Some(target) =
+                case.filter(|c| c.point().sequence() == xtask::DurabilityCrashSequence::Retention)
+            {
+                readiness::confirm(&mut stream, target, deadline, evidence.as_deref_mut())?;
+            }
+            Ok(stream)
+        });
     if readiness.is_err() {
         readiness::await_exit(&mut child, deadline);
     }

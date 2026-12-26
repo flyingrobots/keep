@@ -47,7 +47,7 @@ fn readiness_refusal(
     let socket = directory.path().join("ready.sock");
     let listener = listener(&socket)?;
     let command = command_for(&socket)?;
-    let outcome = await_readiness(&listener, command, None);
+    let outcome = await_readiness(&listener, command, None, None);
     drop(listener);
     directory.close()?;
     outcome

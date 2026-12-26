@@ -25,7 +25,7 @@ pub(crate) struct MountObservation {
     mount_options: String,
     filesystem_options: String,
     /// The backing file when the source is a loop device.
-    pub(super) image: Option<String>,
+    pub(crate) image: Option<String>,
 }
 
 impl MountObservation {

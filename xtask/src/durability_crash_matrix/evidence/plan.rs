@@ -40,13 +40,17 @@ pub(super) fn inventory(binary: &str) -> Result<Value, Error> {
     let inventory = cases()
         .map(|case| {
             let (completed, _) = prefix(case);
+            let (recovery,retry,preserve)=law(case);
+            let published_final=matches!(retry.as_str(),Some("published"|"already-committed"));
             json!({"key":key(case),
+            "recovery":recovery,"retry":retry,"preserve":preserve,"final":if published_final {&published} else {&absent},
             "first":if completed >= 14 {&published} else {&absent},
             "recovered":if completed >= 12 {&published} else {&absent}})
         })
         .collect::<Vec<_>>();
     Ok(
         json!({"schema":"keep.plan/1","sequence":"retention","profile":"linux-ext4",
+        "required_placement":{"kind":"ext4","tool":"mkfs.ext4","loop":true,"image_bytes":1_073_741_824,"objects":["store","retention","catalog","segment","head"]},
         "termination":{"ready":"r","signal":rustix::process::Signal::KILL.as_raw(),"code":null},
         "policy":"keep.retention-process-death/1","required_environment":["arch","kernel","driver","runner","mount_id","mkfs_ext4","scratch"],
         "repetitions":1,"hash":"blake3","candidate_binary":binary,
@@ -56,5 +60,32 @@ pub(super) fn inventory(binary: &str) -> Result<Value, Error> {
         "fixture":{"root":digest(root.bytes()),"segment":digest(GoldenFixture::bundle_segment()?.bytes()),
         "head":digest(GoldenFixture::bundle_head()?.bytes()),"catalog":digest(GoldenFixture::bundle_catalog()?.bytes())},
         "controls":["missing-reader","mixed-generation"],"cases":inventory}),
+    )
+}
+
+fn law(case: super::Case) -> (Value, Value, bool) {
+    use super::super::restart::retention::{Retry, expected};
+    use keep::RetentionRecoveryStep as Step;
+    if let Some(stage) = prefix(case).1 {
+        let (path, minimum) = match stage {
+            Step::DiscardRootStage => ("root.next", 192),
+            Step::DiscardManifestStage => ("manifest.next", 160),
+            Step::DiscardHeadStage => ("head.next", 144),
+            _ => return (Value::Null, Value::Null, false),
+        };
+        let refusal =
+            json!({"reason":"incomplete-stage","stage":path,"expected":minimum,"observed":100});
+        return (refusal.clone(), refusal, true);
+    }
+    let (steps, outcome, retry) = expected(case);
+    let label = match retry {
+        Retry::Published => "published",
+        Retry::AlreadyCommitted => "already-committed",
+        Retry::Refused => "retained-stage",
+    };
+    (
+        super::observation::recovery_value(outcome, &steps),
+        json!(label),
+        false,
     )
 }

@@ -141,3 +141,45 @@ fn idle_until(deadline: Instant) -> Result<(), DurabilityCrashMatrixError> {
 #[cfg(test)]
 #[path = "readiness/tests.rs"]
 mod tests;
+
+/// Retention sends the coordinate from the reached storage hook, before the
+/// supervisor terminates the process. A malformed frame is a readiness failure.
+pub(super) fn confirm(
+    stream: &mut UnixStream,
+    case: xtask::DurabilityCrashCase,
+    deadline: Instant,
+    evidence: Option<&mut super::evidence::Attempt<'_>>,
+) -> Result<(), DurabilityCrashMatrixError> {
+    let expected = super::child::marker(case);
+    let mut observed = Vec::new();
+    let mut byte = [0; 1];
+    while observed.len() < 64 {
+        match stream.read_exact(&mut byte) {
+            Ok(()) => {
+                observed.extend_from_slice(&byte);
+                if byte == [b'\n'] {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => idle_until(deadline)?,
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => break,
+            Err(error) => {
+                return Err(DurabilityCrashMatrixError::io(
+                    "read reached boundary",
+                    error,
+                ));
+            }
+        }
+    }
+    if let Some(attempt) = evidence {
+        attempt.reached(&observed)?;
+    }
+    if observed != expected {
+        return Err(DurabilityCrashMatrixError::artifact_bytes(
+            "reached boundary",
+            &expected,
+            &observed,
+        ));
+    }
+    Ok(())
+}
