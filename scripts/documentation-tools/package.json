@@ -3,6 +3,6 @@
   "private": true,
   "dependencies": {
     "ajv": "8.20.0",
-    "markdownlint-cli2": "0.24.2"
+    "markdownlint-cli2": "0.25.0"
   }
 }
